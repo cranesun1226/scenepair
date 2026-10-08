@@ -148,6 +148,40 @@ class ValidationPolicyTests(unittest.TestCase):
                 plan(root, base)["commands"],
                 [["scripts/check", "backend", "matching.tests_contract"]],
             )
+            source.write_text(
+                "class ContractTests(IsolatedMigrationTests):\n"
+                "    def test_contract(self): pass\n"
+            )
+            runtime = source.with_name("collaboration_state.py")
+            runtime.write_text("VALUE = 1\n")
+            self.assertEqual(
+                plan(root, base)["commands"],
+                [["scripts/check", "backend", "matching"]],
+            )
+            runtime.unlink()
+            cross_app = root / "ptr_django/accounts/tests_fixture.py"
+            cross_app.parent.mkdir()
+            cross_app.write_text("from matching.tests_contract import ContractTests\n")
+            self.assertEqual(
+                plan(root, base)["commands"], [["scripts/check", "backend"]]
+            )
+            cross_app.unlink()
+            consumer = source.with_name("tests_consumer.py")
+            for imported in (
+                "from matching.tests_contract import ContractTests",
+                "from .tests_contract import ContractTests",
+                "from matching import tests_contract",
+                "import matching.tests_contract",
+            ):
+                with self.subTest(imported=imported):
+                    consumer.write_text(
+                        imported + "\nclass ConsumerTests(TestCase):\n"
+                        "    def test_fixture(self): pass\n"
+                    )
+                    self.assertEqual(
+                        plan(root, base)["commands"],
+                        [["scripts/check", "backend"]],
+                    )
 
     def test_new_or_removed_authorization_checks_cannot_hide_in_an_ordinary_module(
         self,

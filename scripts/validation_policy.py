@@ -66,6 +66,37 @@ def test_module(root, path):
     )
 
 
+def shared_test_module(root, path):
+    """Imported fixtures/base classes require application-wide discovery."""
+    module = ".".join(Path(path).with_suffix("").parts[1:])
+    for consumer in (root / "ptr_django").rglob("*.py"):
+        if consumer == root / path:
+            continue
+        try:
+            tree = ast.parse(consumer.read_text())
+        except (SyntaxError, UnicodeError):
+            return True  # An uncertain consumer cannot justify narrowing.
+        package = list(consumer.relative_to(root / "ptr_django").parts[:-1])
+        for node in ast.walk(tree):
+            imported = []
+            if isinstance(node, ast.Import):
+                imported = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                prefix = node.module or ""
+                if node.level:
+                    parent = package[: len(package) - node.level + 1]
+                    prefix = ".".join(parent + ([prefix] if prefix else []))
+                imported = [prefix] + [
+                    ".".join(filter(None, (prefix, alias.name)))
+                    for alias in node.names
+                ]
+            if any(
+                name == module or name.startswith(module + ".") for name in imported
+            ):
+                return True
+    return False
+
+
 def sensitive(path):
     testing = test_file(path)
     parts = Path(path).parts
@@ -227,7 +258,8 @@ def plan(root=ROOT, base=None):
         code = [p for p in paths if not p.endswith(".md")]
         areas = sorted({Path(p).parts[1] for p in code})
         shared_worker = any("/management/commands/" in p for p in code)
-        if not shared_worker and set(areas).issubset(
+        shared_tests = any(test_file(p) and shared_test_module(root, p) for p in code)
+        if not shared_worker and not shared_tests and set(areas).issubset(
             {"accounts", "billing", "compliance", "creators", "matching"}
         ):
             tests_only = all(test_module(root, p) for p in code)
@@ -237,17 +269,11 @@ def plan(root=ROOT, base=None):
                 )
             else:
                 command.extend(areas)
-                transaction_test_changed = any(
-                    test_file(p)
-                    and (
-                        not test_module(root, p)
-                        or "TransactionTestCase" in (root / p).read_text()
-                    )
-                    for p in code
-                )
-                if not transaction_test_changed:
+                # Changed test code can inherit transaction cases indirectly.
+                # Retain both groups whenever any test input changed.
+                if not any(test_file(p) for p in code):
                     command.append("--regular-only")
-        # Shared commands also have cross-app worker progress regressions.
+        # Shared commands and test fixtures have cross-app regressions.
     if check == "full" and smoke != "none":
         command.append("--build-in-smoke")
     return {
