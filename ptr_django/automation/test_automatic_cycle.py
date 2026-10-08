@@ -17,6 +17,7 @@ from automation.models import (
     CollectionJob,
     CollectorState,
 )
+from matching.advertisers import advertiser_data, visible_advertisers
 from matching.models import CompanyDirectoryEntry, CompanyDirectoryLogo
 
 
@@ -87,7 +88,24 @@ class AutomaticCycleTests(TestCase):
         self.assertEqual(company.status, "DRAFT")
         self.assertEqual(company.evidence.count(), 2)
         self.assertEqual(CompanyDirectoryLogo.objects.filter(entry=company).count(), 1)
-        self.assertFalse(AutomaticEvidence.objects.filter(active=True).exists())
+        self.assertEqual(AutomaticEvidence.objects.filter(active=True).count(), 2)
+        self.assertFalse(visible_advertisers().filter(pk=company.pk).exists())
+
+    @override_settings(ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=True)
+    def test_verified_promotion_http_cycle_publishes_and_replays_without_duplication(self):
+        lease, _ = self.leased()
+        body = {**lease, **self.promotion_payload()}
+        first = self.post("automatic-results", body)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.json()["completed"], 1)
+        self.assertEqual(self.post("automatic-results", body).json(), first.json())
+        company = visible_advertisers().get(name="법인A")
+        self.assertEqual(company.status, "PUBLISHED")
+        self.assertEqual(CompanyDirectoryLogo.objects.filter(entry=company).count(), 1)
+        self.assertTrue(AutomaticEvidence.objects.get().active)
+        self.assertEqual(len(advertiser_data(company)["evidence"]), 1)
+        self.assertEqual(CollectionBatch.objects.count(), 1)
+        self.assertEqual(AutomaticObservation.objects.get().state, "VERIFIED")
 
     def test_expired_lease_reclaim_rejects_old_worker_and_preserves_receipt(self):
         lease, _ = self.leased()
