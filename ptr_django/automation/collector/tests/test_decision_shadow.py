@@ -154,3 +154,17 @@ def test_expired_snapshots_and_comparison_are_deleted_by_store(tmp_path, monkeyp
         store.purge()
     assert not (tmp_path / "abcdefghijk-input.json").exists()
     assert not (tmp_path / "comparison.json").exists()
+
+
+def test_hundred_video_checkpoint_and_resume_without_api_calls(tmp_path, monkeypatch):
+    baseline, new = setup_reviews(monkeypatch)
+    rows = [{**records()[0], "video_id": f"v{index:010d}"} for index in range(100)]
+    with Store(tmp_path) as store:
+        cache = AutomaticCache(store)
+        result = evaluate(rows, tmp_path, model(), model(), cache)
+        assert summarize(result)["both_complete"] == 100
+        assert baseline.call_count == new.call_count == 100
+        restarted = evaluate(rows, tmp_path, model(), model(), cache)
+        assert restarted == result
+        assert baseline.call_count == new.call_count == 100
+    assert len(list(tmp_path.glob("*-input.json"))) == 100
