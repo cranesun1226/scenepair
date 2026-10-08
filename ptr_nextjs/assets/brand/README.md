@@ -10,3 +10,5 @@
 `ptr_nextjs`에서 `pnpm generate:brand`를 실행하면 호환용 PNG 원본 두 개, 공개 심볼 세 버전, 원형·maskable 아이콘, Apple 아이콘, 파비콘을 재생성한다. PNG 파생 파일을 개별 편집하지 않는다.
 
 워드마크의 기준 원본은 `wordmark-source.png`다. 심볼 수정 시 글자 형태를 함께 바꾸지 않는다.
+
+검색용 파비콘은 `/brand/favicon-porturun.png`(96×96), 구조화 데이터 로고는 `/brand/logo-porturun.png`(512×512)를 고정 URL로 사용한다. 둘 다 승인된 SVG 심볼에서 생성한다. 기존 파비콘·로고 URL과 앱 설치 아이콘은 호환을 위해 유지한다. 검색엔진에 이미 저장된 아이콘은 홈 재수집 후에도 처리 시간이 필요하다.

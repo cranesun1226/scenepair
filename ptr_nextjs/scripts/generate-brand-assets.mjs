@@ -100,8 +100,11 @@ await writeFile(
 );
 await writeFile(
   path.join(app, "icon.png"),
-  await circleIcon(48, { circleFraction: 0.94, markFraction: 0.68 }),
+  await circleIcon(96, { circleFraction: 0.94, markFraction: 0.68 }),
 );
+// Stable current-brand URLs separate search discovery from cached legacy icon URLs.
+await writeFile(path.join(out, "favicon-porturun.png"), await circleIcon(96));
+await writeFile(path.join(out, "logo-porturun.png"), await circleIcon(512));
 // Preserve the old public URL for bookmarks or consumers referencing it directly.
 await writeFile(path.join(out, "porturun-logo.png"), await circleIcon(512));
 
