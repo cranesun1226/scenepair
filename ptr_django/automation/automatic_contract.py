@@ -126,8 +126,36 @@ def official_host_matches(url, website):
 
 
 def identity(legal_name, website):
-    host = (urlsplit(website).hostname or "").lower().removeprefix("www.")
-    return fingerprint([canonical(legal_name), host])
+    parsed = urlsplit(website)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    # 경로는 공유 호스팅의 입점자 식별일 수 있다. 회사명·host만으로 버리지 않는다.
+    scope = parsed.path.rstrip("/") + ("?" + parsed.query if parsed.query else "")
+    values = [canonical(legal_name), host]
+    if scope:
+        values.append(scope)
+    return fingerprint(values)
+
+
+def company_source_identity(result):
+    """서로 다른 홈페이지 경로를 연결할 때 이미 검증된 운영 법인 출처를 재사용한다."""
+    if not isinstance(result, dict) or not all(
+        isinstance(result.get(k), str) and result[k]
+        for k in ("legal_name", "website", "source_url", "legal_excerpt")
+    ):
+        return None
+    site, source = urlsplit(result["website"]), urlsplit(result["source_url"])
+    site_host = (site.hostname or "").lower().removeprefix("www.")
+    source_host = (source.hostname or "").lower().removeprefix("www.")
+    return fingerprint(
+        [
+            canonical(result["legal_name"]),
+            site_host,
+            source_host,
+            source.path.rstrip("/"),
+            source.query,
+            canonical(result["legal_excerpt"]),
+        ]
+    )
 
 
 def relation_source(record, field):

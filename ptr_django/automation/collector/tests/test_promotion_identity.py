@@ -133,9 +133,7 @@ def test_service_aliases_are_one_research_unit_with_all_original_proofs():
     assert mock.ask.call_count == 2
 
 
-@pytest.mark.parametrize(
-    "change", ["missing", "bad_index", "other_name", "cycle", "different_target"]
-)
+@pytest.mark.parametrize("change", ["missing", "bad_index", "other_name", "different_target"])
 def test_uncertain_identity_does_not_discard_or_block_candidates(change):
     data = identity_video()
     checks = [
@@ -148,8 +146,6 @@ def test_uncertain_identity_does_not_discard_or_block_candidates(change):
         checks[1]["identity_segments"] = [99]
     elif change == "other_name":
         checks[1]["identity_segments"] = [2]
-    elif change == "cycle":
-        checks[0]["same_advertiser_as"] = 1
     else:
         checks[1]["same_advertiser_as"] = 9
     result = review_promotions(model(["브랜드A", "서비스B"], checks), data)
@@ -334,3 +330,60 @@ def test_service_name_with_korean_copula_remains_a_grounded_promotion():
     assert len(result["findings"]) == 1
     data["video_links"] = result["findings"]
     assert checked_link(data, 0)[0]["related_promotions"][0]["brand"] == "서비스B"
+
+
+def test_mutual_alias_pointers_are_normalized_without_an_extra_llm_call():
+    data = identity_video()
+    mock = model(
+        ["브랜드A", "서비스B"],
+        [
+            check(same_advertiser_as=1, identity_kind="SAME_ENTITY", identity_segments=[1]),
+            check(1, same_advertiser_as=0, identity_kind="SERVICE_ALIAS", identity_segments=[1]),
+        ],
+    )
+    result = review_promotions(mock, data)
+    assert len(result["findings"]) == 1
+    assert result["findings"][0]["brand"] == "브랜드A"
+    assert result["findings"][0]["related_promotions"][0]["brand"] == "서비스B"
+    assert mock.ask.call_count == 2
+    data["video_links"] = result["findings"]
+    checked_link(data, 0)
+
+
+def test_unproved_mutual_pointers_keep_both_candidates():
+    data = identity_video()
+    result = review_promotions(
+        model(
+            ["브랜드A", "서비스B"],
+            [
+                check(same_advertiser_as=1, identity_kind="SAME_ENTITY"),
+                check(1, same_advertiser_as=0, identity_kind="SERVICE_ALIAS"),
+            ],
+        ),
+        data,
+    )
+    assert [f["brand"] for f in result["findings"]] == ["브랜드A", "서비스B"]
+
+
+def test_identity_chain_does_not_create_an_unsupported_transitive_member():
+    data = {
+        **video(),
+        "description": "브랜드A가 운영하는 서비스B입니다.\n서비스B의 상품C를 소개합니다.\nhttps://brand.example/buy",
+    }
+    result = review_promotions(
+        model(
+            ["브랜드A", "서비스B", "상품C"],
+            [
+                check(),
+                check(
+                    1, same_advertiser_as=0, identity_kind="SERVICE_ALIAS", identity_segments=[1]
+                ),
+                check(
+                    2, same_advertiser_as=1, identity_kind="BRAND_PRODUCT", identity_segments=[2]
+                ),
+            ],
+        ),
+        data,
+    )
+    assert [f["brand"] for f in result["findings"]] == ["브랜드A", "상품C"]
+    assert [f["brand"] for f in result["findings"][0]["related_promotions"]] == ["서비스B"]

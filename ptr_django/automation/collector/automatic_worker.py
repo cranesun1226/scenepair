@@ -29,7 +29,7 @@ from automation.collector.transcript_source import (
 
 CACHE_VERSION = 17
 RELATION_VERSION = 7
-COMPANY_VERSION = 3
+COMPANY_VERSION = 4
 
 
 def relation_retention_days(record):

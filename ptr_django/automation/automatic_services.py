@@ -28,6 +28,7 @@ from .automatic_contract import (
     VERSION,
     brand_identity_matches,
     canonical,
+    company_source_identity,
     fingerprint,
     identity,
     korean_video,
@@ -271,18 +272,26 @@ def ingest(job, body):
                 CompanyDirectoryEntry.objects.select_for_update().filter(dedup_key=dedup).first()
             )
             if entry is None:
-                # 동일한 공식 법인·호스트는 홈페이지 경로가 달라도 같은 객체다.
-                # 유사 이름·공유 판매처 호스트로 합치지 않고 기존 사람 편집값은 보존한다.
-                entry = next(
-                    (
-                        existing
-                        for existing in CompanyDirectoryEntry.objects.select_for_update()
-                        .filter(name__iexact=result["legal_name"])
-                        .order_by("created_at", "pk")
-                        if identity(existing.name, existing.website) == company_key
-                    ),
-                    None,
-                )
+                source_key = company_source_identity(result)
+                # 경로가 다른 공유 입점자를 host만으로 합치지 않는다. 새 승인·조회가
+                # 아니라 이미 검증·저장한 동일 운영 법인 출처로 재사용 여부만 판단한다.
+                for existing in (
+                    CompanyDirectoryEntry.objects.select_for_update()
+                    .filter(name__iexact=result["legal_name"])
+                    .order_by("created_at", "pk")
+                ):
+                    if (
+                        identity(existing.name, existing.website) == company_key
+                        or source_key
+                        and any(
+                            company_source_identity(peer.payload) == source_key
+                            for peer in existing.automatic_brands.filter(
+                                expires_at__gt=timezone.now()
+                            )
+                        )
+                    ):
+                        entry = existing
+                        break
             if entry is None:
                 entry = CompanyDirectoryEntry(
                     name=result["legal_name"],

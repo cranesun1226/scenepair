@@ -387,6 +387,28 @@ class AutomaticTests(TestCase):
         self.assertEqual(AutomaticBrand.objects.count(), 2)
         self.assertEqual(AutomaticEvidence.objects.count(), 2)
 
+    def test_same_named_shared_host_tenants_remain_separate(self):
+        for video_id, tenant in (("ABCDEFGHIJK", "tenant-a"), ("LMNOPQRSTUV", "tenant-b")):
+            body = self.payload(video_id=video_id)
+            company = body["result"]["relations"][0]["company"]
+            site = "https://shared.example/" + tenant
+            company.update(website=site, source_url=site + "/about")
+            company["logo"].update(url=site + "/logo.png", source_url=site)
+            ingest(self.job, body)
+        self.assertEqual(CompanyDirectoryEntry.objects.filter(name="법인A").count(), 2)
+        self.assertEqual(AutomaticBrand.objects.count(), 2)
+
+    def test_different_operator_sources_on_same_host_do_not_merge_paths(self):
+        ingest(self.job, self.payload())
+        body = self.payload(video_id="LMNOPQRSTUV")
+        company = body["result"]["relations"][0]["company"]
+        company.update(
+            website="https://brand.example/another-store",
+            source_url="https://brand.example/another-store/legal",
+        )
+        ingest(self.job, body)
+        self.assertEqual(CompanyDirectoryEntry.objects.filter(name="법인A").count(), 2)
+
     def test_same_legal_name_on_other_official_host_is_not_merged(self):
         ingest(self.job, self.payload())
         body = self.payload(video_id="LMNOPQRSTUV")

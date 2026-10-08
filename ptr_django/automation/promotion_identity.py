@@ -67,43 +67,42 @@ def names_linked_in_proof(proofs, left, right):
 
 
 def consolidate_promotions(record, findings, segments):
-    """같은 영상의 조사 단위를 합친다. 공식 법인 별칭을 자동 승인하지 않는다."""
+    """근거가 있는 연결의 방향은 코드가 정리한다. 전이 관계는 추측하지 않는다."""
     by_index = {f["verification"]["index"]: f for f in findings}
-    groups = {}
+    edges = []
     for finding in findings:
         check = finding["verification"]
         target = check.get("same_advertiser_as", -1)
         representative = by_index.get(target) if type(target) is int else None
         if representative is None or representative is finding:
             continue
-        # 모델의 순환·연쇄 통합을 따라가지 않는다. 잘못된 통합은 원래 후보로 남긴다.
-        if representative["verification"].get("same_advertiser_as", -1) not in {-1, target}:
-            continue
         kind = check.get("identity_kind")
         proofs = selected_proofs(segments, check.get("identity_segments"))
-        if kind not in IDENTITY_KINDS or not names_linked_in_proof(
+        if kind in IDENTITY_KINDS and names_linked_in_proof(
             proofs, finding["brand"], representative["brand"]
         ):
-            continue
-        groups.setdefault(target, []).append((finding, kind, proofs))
-    merged_indexes = {
-        f["verification"]["index"] for members in groups.values() for f, _, _ in members
-    }
-    result = []
+            edges.append((check["index"], target, kind, proofs))
+    consumed, result = set(), []
     for finding in findings:
         index = finding["verification"]["index"]
-        if index in merged_indexes:
+        if index in consumed:
             continue
-        members = groups.get(index, [])
-        if members:
-            finding = deepcopy(finding)
-            finding["related_promotions"] = [
+        consumed.add(index)
+        members = []
+        for left, right, kind, proofs in edges:
+            other = right if left == index else left if right == index else None
+            if other is None or other in consumed:
+                continue
+            # 대표와 직접 연결된 근거만 사용한다. A-B, B-C에서 A-C를 만들어내지 않는다.
+            consumed.add(other)
+            members.append(
                 {
-                    **deepcopy(member),
+                    **deepcopy(by_index[other]),
                     "identity_to_representative": {"kind": kind, "evidence": proofs},
                 }
-                for member, kind, proofs in members
-            ]
+            )
+        if members:
+            finding = {**deepcopy(finding), "related_promotions": members}
         result.append(finding)
     return result
 
