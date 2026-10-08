@@ -32,7 +32,11 @@ for (const width of [390, 1440]) {
       await expect(
         page.getByRole("button", { name: "YouTube 채널 연결", exact: true }),
       ).toHaveCount(0);
-      await expect(page.getByPlaceholder("기업명·사업·제품 검색")).toBeEnabled();
+      await expect(
+        page
+          .locator('.console-content:visible input[placeholder="기업명·사업·제품 검색"]:visible')
+          .first(),
+      ).toBeEnabled();
     } finally {
       release();
     }
@@ -76,7 +80,11 @@ test("채널 조회 실패는 탐색을 막지 않고 다시 조회할 수 있�
   await page.goto(`${creatorUrl}/?tab=market`);
   const retry = page.getByRole("button", { name: "채널 다시 불러오기", exact: true });
   await expect(retry).toBeVisible();
-  await expect(page.getByPlaceholder("기업명·사업·제품 검색")).toBeEnabled();
+  await expect(
+    page
+      .locator('.console-content:visible input[placeholder="기업명·사업·제품 검색"]:visible')
+      .first(),
+  ).toBeEnabled();
   await expect(
     page.locator(".console-content:visible .discovery-count:visible .loading-count:visible"),
   ).toHaveCount(0);
@@ -91,6 +99,8 @@ test("채널 연결 후보 조회 중에도 선택 화면을 유지하고 기존
   page,
 }) => {
   await creatorLogin(page, "qa-local-creator-empty");
+  // 이전 홈 문서에서 늦게 시작하는 요청은 연결 화면의 요청에 포함하지 않는다.
+  await page.goto("about:blank");
   let channelReads = 0;
   page.on("request", (request) => {
     if (new URL(request.url()).pathname === "/api/channels/") channelReads++;
@@ -125,7 +135,11 @@ test("필수 동의 복구 후 같은 문서에서 서버 확인을 거쳐 콘�
   await creatorLogin(page);
   // 서버 HTML이 보이는 것만으로는 이벤트 처리기가 준비됐다고 판단하지 않는다.
   await page.getByRole("button", { name: "탐색", exact: true }).click();
-  await expect(page.getByPlaceholder("기업명·사업·제품 검색")).toBeVisible();
+  await expect(
+    page
+      .locator('.console-content:visible input[placeholder="기업명·사업·제품 검색"]:visible')
+      .first(),
+  ).toBeVisible();
   await page.getByRole("button", { name: "채팅", exact: true }).click();
   const me = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
   let reads = 0;
