@@ -219,7 +219,7 @@ def main():
                 "django-check",
                 ["ruff check .", "ruff format --check ."],
             )
-        elif backend and not args.labels:
+        elif backend:
             shell(
                 "backend.static",
                 "django-check",
@@ -238,6 +238,7 @@ def main():
                 "--noinput",
                 "--timing",
                 "--keepdb",
+                "--settings=config.test_settings",
                 "--testrunner",
                 "config.test_runner.GroupedDiscoverRunner",
             ]

@@ -173,6 +173,7 @@ if os.environ["DOCKER_CONTEXT"] == "fail" and "regular" in sys.argv:
         self.assertEqual(len(tests), 1)
         self.assertEqual(tests[0][tests[0].index("--group") + 1], "all")
         self.assertIn("accounts.test_entry", tests[0])
+        self.assertIn("--settings=config.test_settings", tests[0])
         self.assertIn("down", calls[-1]["args"])
 
     def test_targeted_groups_use_one_image_build_and_do_not_inherit_credentials(self):
