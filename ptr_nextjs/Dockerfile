@@ -17,7 +17,19 @@ ENV NEXT_TELEMETRY_DISABLED=1
 EXPOSE 3000
 CMD ["pnpm", "dev"]
 
-FROM development AS builder
+# Production compilation depends on shipped source, not browser/unit tests.
+FROM deps AS builder
+
+ARG NEXT_PUBLIC_SITE_URL=http://localhost:3000
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL NEXT_TELEMETRY_DISABLED=1
+COPY next.config.ts tsconfig.json ./
+COPY src ./src
+COPY apps ./apps
+COPY public ./public
+COPY scripts/check-preload-manifest.mjs scripts/check-auth-contract.mjs scripts/product-app.mjs scripts/prepare-runtime.mjs ./scripts/
+
+# 같은 도구·보안 잠금을 사용하되 각 제품은 독립된 앱 산출물을 만든다.
+ARG WEB_PRODUCT=compat
 
 ARG API_ORIGIN=http://django:8000
 ENV API_ORIGIN=$API_ORIGIN
@@ -50,15 +62,13 @@ RUN --mount=type=cache,id=porturun-next-build,target=/app/.next/cache,sharing=lo
     if [ -s /run/secrets/sentry_auth_token ]; then \
       export SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token)"; \
     fi; \
-    pnpm build
+    pnpm build:product "$WEB_PRODUCT" && node scripts/prepare-runtime.mjs "$WEB_PRODUCT"
 
 FROM node:26-slim AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
-COPY --from=builder --chown=node:node /app/.next/standalone ./
-COPY --from=builder --chown=node:node /app/.next/static ./.next/static
-COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder --chown=node:node /app/runtime ./
 COPY --from=builder --chown=node:node /app/src/lib/auth-config.ts ./src/lib/auth-config.ts
 COPY --from=builder --chown=node:node /app/scripts/check-auth-contract.mjs ./scripts/check-auth-contract.mjs
 USER node

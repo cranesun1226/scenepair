@@ -17,6 +17,7 @@ FUNCTIONS = (
 )
 
 MOCKS = r'''
+scripts/time-step() { shift; "$@"; }
 DEPLOY_PROJECT=synthetic
 base=(synthetic_base)
 old_slot=blue

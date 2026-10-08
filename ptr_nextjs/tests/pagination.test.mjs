@@ -52,7 +52,7 @@ test("콘솔은 알림 종 없이 채팅으로 안내를 확인한다", () => {
   const shell = readFileSync(join(root, "src/components/app-shell.tsx"), "utf8");
   assert.doesNotMatch(shell, /NotificationBell/);
   assert.doesNotMatch(shell, /bellOpen/);
-  for (const file of ["src/components/creator-app.tsx", "src/components/business-app.tsx"]) {
+  for (const file of ["src/products/creator/app.tsx", "src/products/advertiser/app.tsx"]) {
     const source = readFileSync(join(root, file), "utf8");
     assert.doesNotMatch(source, /\/notifications\//);
     assert.doesNotMatch(source, /unreadCount/);

@@ -93,6 +93,9 @@ migrate:
 test-backend *labels:
     scripts/check backend "$@"
 
+check-backend-lint:
+    scripts/check backend-lint
+
 check-backend:
     scripts/check backend-static
 
@@ -144,5 +147,11 @@ check-fast:
 check:
     scripts/check full
 
-test-production-current:
-    scripts/test-production --current
+
+# 비교 기준부터 현재 변경까지 검사 범위를 읽기만 한다.
+validation-plan *args:
+    scripts/validation-plan {{args}}
+
+# 선택된 검사를 잠금 대기 후 한 번 순차 실행한다.
+verify-release *args:
+    scripts/verify-release {{args}}

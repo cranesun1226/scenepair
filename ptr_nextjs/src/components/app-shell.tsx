@@ -502,7 +502,7 @@ export function AppShell({
         <div className="console-entry-brand">
           <a
             className="console-entry-home"
-            href={`${mainHomeUrl}/?select=1`}
+            href={`${mainHomeUrl}/`}
             aria-label="포투런 홈으로 이동"
           >
             <Brand variant="wordmark" className="console-entry-logo" decorative priority />

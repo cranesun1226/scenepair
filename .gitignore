@@ -32,3 +32,7 @@ ptr_django/automation/collector/**/channels.txt
 
 # Legacy local collector credentials/data remain untouched after source relocation.
 ptr_manage/
+
+ptr_nextjs/apps/*/next-env.d.ts
+ptr_nextjs/runtime/
+ptr_nextjs/apps/*/app/favicon.ico

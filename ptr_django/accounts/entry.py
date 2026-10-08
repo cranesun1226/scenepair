@@ -38,6 +38,7 @@ from .models import (
     KakaoIdentity,
     VerifiedPhone,
 )
+from .product_routes import product_return_target
 from .signup import member_destination
 from .views import body, digest, has_surface_role, stamped, surface
 
@@ -669,6 +670,10 @@ def kakao_start(request):
     request_limit(request, "kakao", 60)
     state, browser = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
     request.session["entry_kakao_browser"] = browser
+    if "next" in request.POST:
+        request.session["entry_kakao_next"] = product_return_target("creator", request.POST["next"])
+    else:
+        request.session.pop("entry_kakao_next", None)
     request.session.cycle_key()
     KakaoAttempt.objects.create(
         state_hash=digest(state),
@@ -683,8 +688,15 @@ def kakao_start(request):
 @require_GET
 @sensitive_variables()
 def kakao_callback(request):
+    target = request.session.pop("entry_kakao_next", None)
+
     def failed(code="AUTH_RETRY"):
-        return HttpResponseRedirect(entry_base(request) + "/?notice=" + code)
+        path = (
+            "/login?" + urlencode({"next": target, "notice": code})
+            if target
+            else "/?notice=" + code
+        )
+        return HttpResponseRedirect(entry_base(request) + path)
 
     with transaction.atomic():
         attempt = (
@@ -753,7 +765,8 @@ def kakao_callback(request):
         return failed("ENTRY_ROLE_MISMATCH" if error.status == 403 else "AUTH_RETRY")
     except IntegrityError:
         return failed()
-    return HttpResponseRedirect(entry_base(request) + "/?auth=continue")
+    path = "/login?" + urlencode({"next": target}) if target else "/?auth=continue"
+    return HttpResponseRedirect(entry_base(request) + path)
 
 
 @protected(main=False)
@@ -765,6 +778,7 @@ def bridge_start(request):
     state = secrets.token_urlsafe(48)
     request.session["entry_bridge"] = {
         "state": state,
+        "next": product_return_target(role, request.GET["next"]) if "next" in request.GET else "/",
         "expires": (timezone.now() + timedelta(minutes=2)).timestamp(),
     }
     return HttpResponseRedirect(
@@ -834,4 +848,4 @@ def bridge_finish(request):
         ticket.save(update_fields=["consumed"])
         request.session.pop("entry_bridge", None)
         login(request, ticket.user)
-    return stamped(role, "set", member_destination(ticket.user))
+    return stamped(role, "set", member_destination(ticket.user, pending.get("next", "/")))

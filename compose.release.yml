@@ -87,6 +87,7 @@ services:
       test: [CMD, python, -c, "import pathlib,time; assert time.time()-float(pathlib.Path('/tmp/collector-progress').read_text())<240"]
       interval: 30s
       start_period: 30s
+      start_interval: 1s
       retries: 4
     stop_grace_period: 30s
 
@@ -101,6 +102,7 @@ services:
       timeout: 5s
       retries: 12
       start_period: 15s
+      start_interval: 1s
 
   next:
     <<: *runtime
@@ -144,6 +146,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+      start_period: 15s
+      start_interval: 1s
     depends_on:
       django:
         condition: service_healthy
@@ -171,6 +175,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+      start_period: 15s
+      start_interval: 1s
 
   youtube-worker:
     <<: *backend

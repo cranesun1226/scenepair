@@ -25,6 +25,9 @@ import { AdvertiserPlaceholderRows } from "./advertiser-discovery-loading";
 
 type Props = {
   channels: Channel[];
+  channelsLoading?: boolean;
+  channelError?: string;
+  onRetryChannels?: () => void;
   selectedChannel?: string;
   csrf: string;
   onChanged: () => Promise<void>;
@@ -34,6 +37,9 @@ type Props = {
 };
 export function CompanyList({
   channels,
+  channelsLoading = false,
+  channelError,
+  onRetryChannels,
   selectedChannel,
   csrf,
   onChanged,
@@ -321,7 +327,19 @@ export function CompanyList({
               </button>
             </div>
           ) : null}
-          {!activeChannel ? (
+          {channelError ? (
+            <p className="notice" role="alert">
+              {channelError}
+              <button type="button" className="inline-action" onClick={onRetryChannels}>
+                채널 다시 불러오기
+              </button>
+            </p>
+          ) : channelsLoading ? (
+            <p className="small-muted" role="status">
+              제안할 채널을 확인하고 있습니다…
+            </p>
+          ) : null}
+          {!activeChannel && !channelsLoading && !channelError ? (
             <p className="setup-notice">
               {eligible.length ? (
                 "현재 선택한 채널로는 제안할 수 없습니다. 제안할 채널을 직접 선택해 주세요."

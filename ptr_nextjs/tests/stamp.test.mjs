@@ -71,7 +71,7 @@ test("메인은 단일 역할만 자동 이동하고 겸업은 선택 화면이 
 
 test("콘솔은 로그인·로그아웃·탈퇴에 스탬프를 경유한다", () => {
   assert.match(read("src/components/business-entry.tsx"), /stamp_url/);
-  assert.match(read("src/components/business-app.tsx"), /unstamp_url/);
-  assert.match(read("src/components/creator-app.tsx"), /unstamp_url/);
-  assert.match(read("src/components/creator-app.tsx"), /result\.unstamp_url \|\| "\/"/);
+  assert.match(read("src/products/advertiser/app.tsx"), /unstamp_url/);
+  assert.match(read("src/products/creator/app.tsx"), /unstamp_url/);
+  assert.match(read("src/products/creator/app.tsx"), /result\.unstamp_url \|\| "\/"/);
 });

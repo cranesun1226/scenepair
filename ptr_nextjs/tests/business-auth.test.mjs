@@ -49,7 +49,7 @@ test("광고주 진입 화면은 이메일 인증을 제공하고 입력을 수�
 });
 
 test("광고주 앱은 카카오 진입 대신 이메일 진입을 그린다", () => {
-  const source = read("src/components/business-app.tsx");
+  const source = read("src/products/advertiser/app.tsx");
   assert.match(source, /BusinessEntry/);
   assert.doesNotMatch(source, /RoleEntry/);
 });

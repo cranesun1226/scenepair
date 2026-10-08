@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from check_environment import check_environment
+from check_evidence import CheckEvidence
 
 ROOT = Path(__file__).resolve().parent.parent
 MODES = (
@@ -21,6 +22,7 @@ MODES = (
     "fast",
     "backend",
     "backend-static",
+    "backend-lint",
     "frontend",
     "frontend-fast",
     "automation",
@@ -29,13 +31,38 @@ MODES = (
 
 
 def main():
-    if os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
-        os.execv(sys.executable, [sys.executable, str(ROOT / "scripts/test-lock.py"), "--", sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+    # These two modes have no shared DB/ports/release tags and own their tool
+    # images and caches per checkout. All runtime/build suites stay serialized.
+    scope = (
+        "worktree"
+        if sys.argv[1:2] in (["frontend-fast"], ["backend-lint"])
+        else "global"
+    )
+    if (
+        os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1"
+        or scope == "global"
+        and os.environ.get("PORTURUN_TEST_LOCK_SCOPE") == "worktree"
+    ):
+        os.execv(
+            sys.executable,
+            [
+                sys.executable,
+                str(ROOT / "scripts/test-lock.py"),
+                "--scope",
+                scope,
+                "--",
+                sys.executable,
+                str(Path(__file__).resolve()),
+                *sys.argv[1:],
+            ],
+        )
     interrupted = None
+
     def terminate(signum, _frame):
         nonlocal interrupted
         interrupted = signum
         raise KeyboardInterrupt
+
     previous_int = signal.getsignal(signal.SIGINT)
     previous = signal.signal(signal.SIGTERM, terminate)
     started = time.perf_counter()
@@ -44,7 +71,21 @@ def main():
     parser.add_argument(
         "labels", nargs="*", help="Django test labels (backend mode only)"
     )
+    parser.add_argument(
+        "--build-in-smoke",
+        action="store_true",
+        help="full checks in verify-release: production compilation follows in smoke",
+    )
+    parser.add_argument(
+        "--regular-only",
+        action="store_true",
+        help="planned ordinary backend changes: schema/concurrency boundaries are unchanged",
+    )
     args = parser.parse_args()
+    if args.regular_only and args.mode != "backend":
+        parser.error("--regular-only is only supported with backend")
+    if args.build_in_smoke and args.mode != "full":
+        parser.error("--build-in-smoke is only supported with full")
     if args.labels and args.mode != "backend":
         parser.error("Test labels are supported only in backend mode")
     try:
@@ -66,6 +107,22 @@ def main():
         CHECK_IMAGE_PREFIX=prefix,
         CHECK_CACHE_VOLUME=cache,
         PORTURUN_TIMING_FILE=str(evidence / "timings.jsonl"),
+    )
+    evidence_record = CheckEvidence(
+        ROOT,
+        evidence,
+        f"check.{args.mode}",
+        env,
+        {
+            "processes": processes,
+            "targeted": bool(args.labels),
+            "selection_sha256": hashlib.sha256(
+                json.dumps(args.labels).encode()
+            ).hexdigest(),
+            "lock_scope": scope,
+            "build_in_smoke": args.build_in_smoke,
+            "regular_only": args.regular_only,
+        },
     )
     compose = [
         "docker",
@@ -108,7 +165,7 @@ def main():
     def shell(label, service, commands):
         container(label, service, ["sh", "-ec", "\n".join(commands)])
 
-    backend = args.mode in ("full", "fast", "backend", "backend-static")
+    backend = args.mode in ("full", "fast", "backend", "backend-static", "backend-lint")
     frontend = args.mode in ("full", "fast", "frontend", "frontend-fast")
     automation = args.mode in ("full", "automation")
     operations = args.mode in ("full", "operations")
@@ -143,7 +200,14 @@ def main():
             )
         # advertiser-check uses exactly the same source and target as django-check.
         run("images.build", [*compose, "build", *images])
-        if backend:
+        evidence_record.images(
+            [
+                f"{prefix}-{name}"
+                for name in ("django", "next", "operations")
+                if f"{name}-check" in images
+            ]
+        )
+        if backend and args.mode != "backend-lint":
             run(
                 "database.start",
                 [
@@ -157,7 +221,13 @@ def main():
                     "redis",
                 ],
             )
-        if backend and args.mode != "backend":
+        if args.mode == "backend-lint":
+            shell(
+                "backend.lint",
+                "django-check",
+                ["ruff check .", "ruff format --check ."],
+            )
+        elif backend:
             shell(
                 "backend.static",
                 "django-check",
@@ -176,10 +246,24 @@ def main():
                 "--noinput",
                 "--timing",
                 "--keepdb",
+                "--settings=config.test_settings",
                 "--testrunner",
                 "config.test_runner.GroupedDiscoverRunner",
             ]
-            if processes == 1:
+            if args.regular_only:
+                container(
+                    "backend.test",
+                    "django-check",
+                    [
+                        *command,
+                        "--group",
+                        "regular",
+                        "--parallel",
+                        str(processes),
+                        *args.labels,
+                    ],
+                )
+            elif processes == 1:
                 container(
                     "backend.test",
                     "django-check",
@@ -201,11 +285,18 @@ def main():
                 container(
                     "backend.transaction",
                     "django-check",
-                    [*command, "--group", "transaction", "--parallel", "1", *args.labels],
+                    [
+                        *command,
+                        "--group",
+                        "transaction",
+                        "--parallel",
+                        "1",
+                        *args.labels,
+                    ],
                 )
         if frontend:
             command = ["node", "scripts/check.mjs"]
-            if args.mode in ("full", "frontend"):
+            if args.mode in ("full", "frontend") and not args.build_in_smoke:
                 command.append("--build")
             # Type generation and compilation can reuse results in the same container.
             run(
@@ -220,6 +311,8 @@ def main():
                     f"{evidence}:/metrics",
                     "-e",
                     "PORTURUN_TIMING_FILE=/metrics/timings.jsonl",
+                    "-e",
+                    f"PORTURUN_RUN_ID={env['PORTURUN_RUN_ID']}",
                     "next-check",
                     *command,
                 ],
@@ -243,6 +336,14 @@ def main():
                 "operations.routing",
                 [sys.executable, "scripts/test-production-routing.py"],
             )
+            run(
+                "checks.validation-policy",
+                [sys.executable, "scripts/test-validation-policy.py"],
+            )
+            run(
+                "checks.verification-runner",
+                [sys.executable, "scripts/test-verification-runner.py"],
+            )
             run("checks.lock", [sys.executable, "scripts/test-test-lock.py"])
             run("checks.contracts", [sys.executable, "scripts/test-check-tools.py"])
             container("operations.test", "operations-check", [])
@@ -262,9 +363,17 @@ def main():
             print(f"Cleanup failed; project: {project}", file=sys.stderr)
             if result == 0:
                 result = 1
+        result = evidence_record.finish(result)
         print(f"Check metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
         elapsed = round(time.perf_counter() - started, 3)
-        record = {"stage": f"check.{args.mode}", "seconds": elapsed, "exit": result}
+        record = {
+            "stage": f"check.{args.mode}",
+            "seconds": elapsed,
+            "exit": result,
+            "run_id": env["PORTURUN_RUN_ID"],
+            "started_at": evidence_record.document["started_at"],
+            "finished_at": evidence_record.document["finished_at"],
+        }
         try:
             with Path(env["PORTURUN_TIMING_FILE"]).open("a") as output:
                 output.write(json.dumps(record) + "\n")

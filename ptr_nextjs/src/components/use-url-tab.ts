@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { guardNavigation } from "./use-unsaved-changes";
 import { pruneSelectionsForTab, type ConsoleRole } from "@/lib/console-nav";
+import { productPathTab, writeProductTab, type Product } from "@/lib/product-routing";
 import { markPanelNavigation } from "@/lib/panel-performance";
 
 export const useIsomorphicLayoutEffect =
@@ -27,8 +28,17 @@ export function pushUrlOnce(url: URL) {
   if (url.href !== window.location.href) window.history.pushState(null, "", url);
 }
 
-function readParameter(parameter: string, allowed: readonly string[], fallback: string) {
-  const next = new URL(window.location.href).searchParams.get(parameter) || fallback;
+function readParameter(
+  parameter: string,
+  allowed: readonly string[],
+  fallback: string,
+  product?: Product,
+) {
+  const url = new URL(window.location.href);
+  const next =
+    url.searchParams.get(parameter) ||
+    (product && productPathTab(product, url.pathname)) ||
+    fallback;
   return allowed.includes(next) ? next : fallback;
 }
 
@@ -38,26 +48,33 @@ export function useUrlTab(
   parameter: string,
   allowed: readonly string[],
   fallback: string,
-  options?: { pruneSelections?: ConsoleRole; preserveScroll?: boolean; initial?: string },
+  options?: {
+    pruneSelections?: ConsoleRole;
+    preserveScroll?: boolean;
+    initial?: string;
+    product?: Product;
+  },
 ) {
   const [value, setValue] = useState(
     options?.initial && allowed.includes(options.initial) ? options.initial : fallback,
   );
   const choices = allowed.join(",");
+  const product = options?.product;
   useIsomorphicLayoutEffect(() => {
-    const sync = () => setValue(readParameter(parameter, choices.split(","), fallback));
+    const sync = () => setValue(readParameter(parameter, choices.split(","), fallback, product));
     sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, [parameter, choices, fallback]);
+  }, [parameter, choices, fallback, product]);
   function select(next: string) {
     guardNavigation(() => selectUnchecked(next));
   }
   function selectUnchecked(next: string) {
     if (!allowed.includes(next)) return;
     const url = new URL(window.location.href);
-    const changed = url.searchParams.get(parameter) !== next;
-    url.searchParams.set(parameter, next);
+    const changed = readParameter(parameter, allowed, fallback, product) !== next;
+    if (product) writeProductTab(url, product, next);
+    else url.searchParams.set(parameter, next);
     // 탭이 실제로 바뀔 때만 다른 탭의 선택을 정리한다. 같은 탭 클릭은 손대지 않는다.
     if (changed && options?.pruneSelections)
       pruneSelectionsForTab(url, options.pruneSelections, next);
@@ -73,7 +90,8 @@ export function useUrlTab(
   function replace(next: string) {
     if (!allowed.includes(next)) return;
     const url = new URL(window.location.href);
-    url.searchParams.set(parameter, next);
+    if (product) writeProductTab(url, product, next);
+    else url.searchParams.set(parameter, next);
     window.history.replaceState(null, "", url);
     setValue(next);
   }
