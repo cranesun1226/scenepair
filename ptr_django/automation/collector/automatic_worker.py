@@ -422,7 +422,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                     }
                             if not relations:
                                 result["reason"] = "advertiser_unidentified"
-                            elif not any(r["kind"] == "PAID" for r in relations):
+                            elif not any(r["kind"] in {"PAID", "AD_LINK"} for r in relations):
                                 result["reason"] = "relationship_unconfirmed"
                             for relation in relations:
                                 item = {

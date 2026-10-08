@@ -1,4 +1,4 @@
-"""영상 연결 후보의 서버 재검증. 후보 근거이며 공개 승인이 아니다."""
+"""영상 광고 연결의 서버 재검증. 기업·로고 검증과 공개 설정은 별도다."""
 
 from datetime import datetime, timedelta, timezone
 

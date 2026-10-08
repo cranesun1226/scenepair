@@ -232,6 +232,7 @@ def test_worker_link_candidate_reaches_company_and_logo_research(tmp_path, monke
     assert result["relations"][0]["relation"]["kind"] == "AD_LINK"
     assert result["relations"][0]["company"]["legal_name"] == "법인A"
     assert result["relations"][0]["logo_base64"]
+    assert result["reason"] == ""
 
 
 def test_free_transcript_same_video_korean_and_timestamps():
