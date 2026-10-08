@@ -26,6 +26,8 @@
 
 계정 확인·소유권 검증값·DNS 변경·외부 제출은 실제 접근 권한과 해당 요청 범위에서 진행한다. 검증 토큰을 임의로 만들거나 사이트에 가짜 태그를 넣지 않는다. IndexNow는 참여 검색엔진용 추가 수단이며 Google·네이버 사이트맵 제출을 대신하지 않는다.
 
+소유 확인을 유지하기 위해 `ptr_nextjs/public/navera7790bbcb51aee17d9f6d7a5cdef0cc4.html`의 네이버 공식 확인 파일과 루트 metadata의 Bing `msvalidate.01` 태그를 보존한다. 네이버 파일은 광고주 사이트 등록 화면에서 다운로드했고, Bing 값은 회사 계정의 메인·광고주 등록 화면에서 같은 값임을 확인했다. 이 값은 공개 소유 확인용이며 로그인 자격 증명이 아니다.
+
 ## 변경 검증
 
 `ptr_nextjs/tests/seo.test.mjs`는 URL 정책·구조화 데이터 직렬화·이전 도메인 이동 정책을 검사한다. `ptr_nextjs/e2e/seo.spec.ts`는 실제 HTML의 canonical·검색 지시·구조화 데이터, robots·사이트맵과 익명 내부 화면 응답을 검사한다. 통합 런타임과 역할별 앱의 공개 문서 metadata export를 함께 유지한다. 검사 도구·자원 격리는 [개발 안내](development.md#테스트-자원-격리)를 따른다.

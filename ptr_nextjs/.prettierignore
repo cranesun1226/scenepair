@@ -11,3 +11,6 @@ src/lib/legal-content.json
 
 apps/*/.next/
 apps/*/next-env.d.ts
+
+# Keep the official Naver ownership verification download byte-for-byte.
+public/navera7790bbcb51aee17d9f6d7a5cdef0cc4.html
