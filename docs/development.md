@@ -22,7 +22,7 @@ Docker Compose v2와 `just`가 필요하다. `just setup`은 `.env`와 로컬 Gi
 | `just check-fast` | 정책 동기화, Django 설정·마이그레이션·Ruff, 프런트엔드 lint·포맷·타입·단위 테스트 |
 | `just test-backend accounts.test_entry` | 지정한 Django 모듈·클래스·메서드만 검사 |
 | `just check-frontend-fast` | 프런트엔드 검사, production build 제외 |
-| `just test-production-current` | 현재 코드의 배포·백업 복원·HTTPS·rollback·인증, 과거 버전 5개 제외 |
+| `just test-production-current` | 현재 코드의 배포·백업 복원·HTTPS·rollback·인증, 과거 버전 6개 제외 |
 | `just check`와 `scripts/test-production` | PR 전 필수 전체 검사와 과거 버전 복구 검증 |
 
 `scripts/check`는 매 실행마다 외부 네트워크가 차단된 독립 Compose 프로젝트와 DB·Redis를 만들며, 개발 `.env`의 서비스 자격 증명을 전달하지 않는다. 종료 시 그 프로젝트의 데이터 볼륨을 제거한다. 기본 Django 검사는 전체 테스트를 한 번에 순차 실행한다. `CHECK_TEST_PROCESSES=4 just test-backend`를 명시하면 일반 테스트를 최대 4개 프로세스로 실행하고, 실제 트랜잭션·마이그레이션·동시성 테스트는 별도 단계에서 순차 실행한다. 각 프로세스는 독립 테스트 DB와 Redis DB를 사용한다. 두 단계 사이에서는 이번 실행에서 만든 테스트 DB를 `--keepdb`로 재사용해 초기 마이그레이션을 반복하지 않는다. 다음 실행이나 다른 작업의 DB를 재사용하지 않는다. 두 그룹의 합집합은 전체 테스트이며 테스트를 생략하지 않는다. 병렬 검사 후 별도 트랜잭션 단계의 실행 비용이 전체 시간을 늘릴 수 있으므로 환경에서 측정한 뒤 병렬 옵션을 선택한다.
