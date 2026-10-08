@@ -23,7 +23,10 @@ for (const provider of ["email", "kakao"] as const) {
         await page.route(destination, async (route) => {
           entered();
           await hold;
-          await route.fulfill({ contentType: "text/html", body: "<main>작업 콘솔</main>" });
+          await route.fulfill({
+            contentType: "text/html; charset=utf-8",
+            body: "<main>작업 콘솔</main>",
+          });
         });
         let completions = 0;
         let phoneRequests = 0;
