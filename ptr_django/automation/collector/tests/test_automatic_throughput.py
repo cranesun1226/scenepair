@@ -337,7 +337,7 @@ def test_long_analysis_collects_new_window_without_waiting_for_entire_backlog(
     client.search.return_value.list.return_value.execute.return_value = {"items": []}
     with Store(tmp_path) as store:
         run = store.new_run(now[0] - timedelta(days=1), now[0], tmp_path / "exports")
-        records = [{**record(), "video_id": str(i)} for i in range(2)]
+        records = [{**record(), "video_id": "OLD%08d" % i} for i in range(2)]
         pages = (
             [
                 {"key": "analysis:" + str(i), "records": [r], "index": 0, "done": False}
@@ -367,7 +367,7 @@ def test_long_analysis_collects_new_window_without_waiting_for_entire_backlog(
             remote, job, store, client, AutomaticBudget(lambda *args: None), lambda *args: None
         ) == ("COMPLETE", "")
         assert client.search.return_value.list.call_count == 2
-        assert calls == ["0", "1"]
+        assert calls == ["OLD00000000", "OLD00000001"]
 
 
 def test_search_quota_cannot_hide_authentication_failure_in_refresh(tmp_path):

@@ -60,7 +60,9 @@ def _upgrade_queue(store, run):
     if run.get("algorithm_version") == CACHE_VERSION:
         return
     for page in store.jobs(run["id"]):
-        if page["key"].startswith("scan:") or "records" not in page:
+        if page["key"].startswith("scan:") or not (
+            "records" in page or page.get("outbox") or page.get("pending_record")
+        ):
             continue
         old = page.pop("outbox", None)
         page.pop("outbox_algorithm", None)
@@ -68,26 +70,70 @@ def _upgrade_queue(store, run):
             page.setdefault("superseded_receipts", []).append(
                 {"key": old["key"], "digest": fingerprint(old["result"]), "superseded_at": stamp()}
             )
+        # 전송 대기 결과만 남은 영상도 회수한다. 캐시가 더 최신이면 그 원문을 사용한다.
+        sources = list(page.get("records", []))
+        if old and isinstance(old.get("result", {}).get("record"), dict):
+            sources.append(old["result"]["record"])
         current = page.pop("pending_record", None)
-        records = [r for r in page["records"] if relation_retention_days(r) > 0]
-        if current and relation_retention_days(current) > 0:
-            records = [r for r in records if r.get("video_id") != current.get("video_id")] + [
-                current
-            ]
-        if not records and page["records"]:
-            ids = list(dict.fromkeys(r["video_id"] for r in page["records"]))
+        if current:
+            sources.append(current)
+        newest = {}
+        for source in sources:
+            video_id = source.get("video_id")
+            if not isinstance(video_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+                continue
+            for candidate in (source, store.video(video_id)):
+                if not candidate:
+                    continue
+                try:
+                    fetched = datetime.fromisoformat(candidate["fetched_at"])
+                    if fetched.tzinfo is None:
+                        continue
+                except (KeyError, TypeError, ValueError):
+                    continue
+                previous = newest.get(video_id)
+                if previous is None or previous[0] is None or fetched >= previous[0]:
+                    newest[video_id] = (fetched, candidate)
+            newest.setdefault(video_id, (None, source))
+        records = [value[1] for value in newest.values() if relation_retention_days(value[1]) > 0]
+        expired = [
+            video_id for video_id, value in newest.items() if relation_retention_days(value[1]) <= 0
+        ]
+        if expired:
             store.save_job(
-                run["id"], {"key": "refresh:upgrade:" + page["key"], "ids": ids, "done": False}
+                run["id"], {"key": "refresh:upgrade:" + page["key"], "ids": expired, "done": False}
             )
         page.update(records=records, index=0, done=not records)
         page.pop("retry_at", None)
         page.pop("retry_reason", None)
-        page["turn"] = 0
+        page.pop("turn", None)
         store.save_job(run["id"], page)
     run["algorithm_version"] = CACHE_VERSION
     run["automatic_version"] = RUN_VERSION
     run["complete"] = False
     store.save_run(run)
+
+
+def _next_page(ready, run):
+    """최신 구간과 고정된 방문 순환을 교대한다. 새 작업이 현재 순환을 늘리지 않는다."""
+    by_key = {page["key"]: page for page in ready}
+    remaining = [key for key in run.get("queue_round", []) if key in by_key]
+    if not remaining:
+        remaining = list(by_key)
+    visits = run.get("queue_visits", 0)
+    urgent = [
+        page
+        for page in ready
+        if page["key"].startswith("refresh:")
+        and any(
+            not record.get("available") or record.get("paid_promotion") is not True
+            for record in page.get("records", [])[page.get("index", 0) :]
+        )
+    ]
+    page = urgent[0] if urgent else (by_key[remaining[0]] if visits % 2 == 0 else ready[-1])
+    run["queue_round"] = [key for key in remaining if key != page["key"]]
+    run["queue_visits"] = visits + 1
+    return page
 
 
 def run_automatic(remote, job, store, client, budget, heartbeat):
@@ -253,21 +299,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             ready = [p for p in ready if "records" in p or p.get("outbox")]
             if not ready:
                 break
-            # 각 묶음에서 한 영상만 처리한다. 새 구간/기존 대기열을 번갈아 방문한다.
-            turn = min(p.get("turn", 0) for p in ready)
-            choices = [p for p in ready if p.get("turn", 0) == turn]
-            urgent = [
-                p
-                for p in choices
-                if p["key"].startswith("refresh:")
-                and any(
-                    not r.get("available") or r.get("paid_promotion") is not True
-                    for r in p.get("records", [])[p.get("index", 0) :]
-                )
-            ]
-            visits = run.get("queue_visits", 0)
-            page = (urgent or choices)[0 if visits % 2 == 0 else -1]
-            run["queue_visits"] = visits + 1
+            page = _next_page(ready, run)
             store.save_run(run)
             page = store.job(run["id"], page["key"])
             transmit(page)
@@ -277,6 +309,21 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 page["done"] = True
                 store.save_job(run["id"], page)
                 continue
+            if page["key"].startswith("refresh:"):
+                index = page.get("index", 0)
+                urgent_index = next(
+                    (
+                        offset
+                        for offset in range(index, len(page["records"]))
+                        if not page["records"][offset].get("available")
+                        or page["records"][offset].get("paid_promotion") is not True
+                    ),
+                    index,
+                )
+                if urgent_index != index:
+                    # 기존 outbox를 같은 영수증으로 접수한 뒤 남은 원문만 재배치한다.
+                    page["records"].insert(index, page["records"].pop(urgent_index))
+                    store.save_job(run["id"], page)
             record = page["records"][page.get("index", 0)]
             store.save_video(record)
             result = {
@@ -352,6 +399,15 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                             else "relationship_unconfirmed"
                         )
                 except LLMError as exc:
+                    if str(exc) in {
+                        "llm_auth_failed",
+                        "llm_model_unavailable",
+                        "llm_not_configured",
+                    }:
+                        # 설정 오류는 모든 영상에 공통이다. 원문·대기열을 유지해 수정 후 재개한다.
+                        store.save_job(run["id"], page)
+                        heartbeat(budget.stats, {"run_id": run["id"]})
+                        return "FAILED", str(exc)
                     if exc.provider_limited:
                         pause = cache.get("llm-pause")
                         if not pause or datetime.fromisoformat(pause["retry_at"]) <= utcnow():
@@ -379,7 +435,6 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                         retry_at=(
                             utcnow() + timedelta(seconds=min(1800, 60 * 2 ** min(attempts - 1, 5)))
                         ).isoformat(),
-                        turn=page.get("turn", 0) + 1,
                     )
                     store.save_job(run["id"], page)
                     discovery_reason = discovery_reason or str(exc)
@@ -389,7 +444,6 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     page.update(
                         retry_reason=exc.reason,
                         retry_at=(utcnow() + timedelta(minutes=5)).isoformat(),
-                        turn=page.get("turn", 0) + 1,
                     )
                     store.save_job(run["id"], page)
                     continue
@@ -398,7 +452,6 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             page.pop("retry_attempts", None)
             page["outbox"] = {"key": str(uuid.uuid4()), "result": result}
             page["outbox_algorithm"] = CACHE_VERSION
-            page["turn"] = page.get("turn", 0) + 1
             store.save_job(run["id"], page)
             transmit(page)
             comment_errors = result.get("diagnostics", {}).get("comments", {}).get("errors", [])

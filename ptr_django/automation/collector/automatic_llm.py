@@ -14,6 +14,7 @@ from automation.youtube_advertiser_contract import (
     MAX_ADVERTISERS,
     MAX_ALIASES,
     extract_source_links,
+    product_in_source,
     validate_video_advertisers,
     youtube_source,
 )
@@ -127,6 +128,10 @@ class ResearchLLM:
                 headers={"Authorization": "Bearer " + self.key},
                 json=payload,
             )
+            if response.status_code in {401, 403}:
+                raise LLMError("llm_auth_failed")
+            if response.status_code == 404:
+                raise LLMError("llm_model_unavailable")
             if response.status_code in {402, 429}:
                 try:
                     code = response.json().get("error", {}).get("code", "")
@@ -243,13 +248,7 @@ class ResearchLLM:
                     key: raw[key] for key in ("name", "product", "kind", "link_indexes", "keywords")
                 }
                 product = candidate["product"]
-                if (
-                    isinstance(product, str)
-                    and product
-                    and not any(
-                        canonical(product) in canonical(part["excerpt"]) for part in segments
-                    )
-                ):
+                if isinstance(product, str) and product and not product_in_source(record, product):
                     candidate["product"] = ""
                     reasons.append("invalid_advertiser_product")
                 indexes = candidate["link_indexes"]

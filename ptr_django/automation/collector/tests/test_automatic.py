@@ -10,6 +10,8 @@ from automation.collector.automatic_llm import LLMError, ResearchLLM
 from automation.collector.automatic_worker import (
     CACHE_VERSION,
     RUN_VERSION,
+    _next_page,
+    _upgrade_queue,
     run_automatic,
 )
 from automation.collector.relationship_sources import creator_comments
@@ -144,7 +146,7 @@ def test_invalid_candidate_keeps_other_grounded_advertisers():
 
 def test_invalid_alias_keeps_representative_but_records_review_need():
     llm, _ = model([raw(aliases=[{"name": "브랜드B", "kind": "SERVICE_ALIAS", "source_id": 0}])])
-    result = llm.advertisers({**record(), "description": "브랜드A와 브랜드B를 소개합니다."})
+    result = llm.advertisers({**record(), "description": "브랜드A를 소개합니다."})
     assert result["advertisers"][0]["name"] == "브랜드A"
     assert result["advertisers"][0]["aliases"] == []
     assert result["diagnostics"]["rejected_count"] == 1
@@ -433,3 +435,204 @@ def test_hallucinated_product_is_removed_without_losing_advertiser():
     assert result["advertisers"][0]["name"] == "브랜드A"
     assert result["advertisers"][0]["product"] == ""
     assert result["diagnostics"]["rejected_reasons"] == ["invalid_advertiser_product"]
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [(401, "llm_auth_failed"), (403, "llm_auth_failed"), (404, "llm_model_unavailable")],
+)
+def test_provider_configuration_failure_stops_once_and_retains_remaining_queue(
+    tmp_path, monkeypatch, status, reason
+):
+    requests = []
+
+    def fail(request):
+        requests.append(request)
+        return httpx.Response(status, json={"error": {"message": "private-provider-body"}})
+
+    llm = ResearchLLM(
+        "synthetic-secret", lambda _: None, httpx.Client(transport=httpx.MockTransport(fail))
+    )
+    with Store(tmp_path) as store:
+        run, job = queue(store, [record(), {**record(), "video_id": "BCDEFGHIJKL"}])
+        outcome, remote = invoke(store, job, llm, monkeypatch)
+        assert outcome == ("FAILED", reason)
+        assert len(requests) == 1
+        assert remote.post.call_count == 0
+        assert all(not page["done"] and page["index"] == 0 for page in store.jobs(run["id"]))
+
+
+def test_url_only_product_keeps_grounded_advertiser_and_shared_grounding_diagnostic():
+    llm, _ = model([raw(product="offer", link_indexes=[0])])
+    result = llm.advertisers(
+        {**record(), "description": "브랜드A 홍보 혜택 https://brand.example/offer"}
+    )
+    assert result["advertisers"][0]["name"] == "브랜드A"
+    assert result["advertisers"][0]["product"] == ""
+    assert result["advertisers"][0]["links"] == [
+        {"url": "https://brand.example/offer", "source": "DESCRIPTION"}
+    ]
+    assert result["diagnostics"]["rejected_reasons"] == ["invalid_advertiser_product"]
+
+
+def test_upgrade_recovers_outbox_only_record_using_latest_store_source(tmp_path):
+    with Store(tmp_path) as store:
+        run, _ = queue(store, [], algorithm=17)
+        old = record()
+        latest = {
+            **old,
+            "fetched_at": (utcnow() + timedelta(seconds=1)).isoformat(),
+            "description": "브랜드A 최신 홍보",
+        }
+        store.save_video(latest)
+        store.save_job(
+            run["id"],
+            {
+                "key": "analysis:orphan",
+                "records": [],
+                "index": 0,
+                "done": False,
+                "outbox": {"key": "legacy-key", "result": {"version": 1, "record": old}},
+            },
+        )
+        _upgrade_queue(store, run)
+        page = store.job(run["id"], "analysis:orphan")
+        assert page["records"] == [latest] and not page["done"]
+        assert page["superseded_receipts"][0]["key"] == "legacy-key"
+        assert len(page["superseded_receipts"][0]["digest"]) == 64
+        assert "outbox" not in page
+
+
+def test_upgrade_refreshes_expired_outbox_even_with_another_live_record(tmp_path):
+    with Store(tmp_path) as store:
+        run, _ = queue(store, [], algorithm=17)
+        expired = {**record(), "fetched_at": (utcnow() - timedelta(days=31)).isoformat()}
+        live = {**record(), "video_id": "BCDEFGHIJKL"}
+        store.save_job(
+            run["id"],
+            {
+                "key": "analysis:orphan",
+                "records": [live],
+                "index": 0,
+                "done": False,
+                "outbox": {"key": "legacy-key", "result": {"version": 1, "record": expired}},
+            },
+        )
+        _upgrade_queue(store, run)
+        assert store.job(run["id"], "analysis:orphan")["records"] == [live]
+        assert store.job(run["id"], "refresh:upgrade:analysis:orphan")["ids"] == [
+            expired["video_id"]
+        ]
+
+
+def test_fair_round_serves_old_batch_and_retry_despite_thousands_of_pages_and_continuous_arrivals():
+    old = {"key": "analysis:old", "turn": 1}
+    retry = {"key": "analysis:retry", "turn": 1}
+    ready = [old, retry, *({"key": "analysis:backlog:" + str(i), "turn": 0} for i in range(3000))]
+    run, visits = {}, {old["key"]: [], retry["key"]: []}
+    for tick in range(6010):
+        ready.append({"key": "analysis:new:" + str(tick), "turn": 0})
+        page = _next_page(ready, run)
+        if page["key"] in visits:
+            visits[page["key"]].append(tick)
+        else:
+            ready.remove(page)
+        if all(len(value) == 2 for value in visits.values()):
+            break
+    assert all(len(value) == 2 for value in visits.values())
+    assert all(value[1] < 6010 for value in visits.values())
+    assert ready  # backlog and fresh arrivals still exist when both old pages were revisited.
+
+
+def test_deleted_refresh_behind_good_record_is_delivered_before_any_model_call(
+    tmp_path, monkeypatch
+):
+    from automation.collector import automatic_worker
+
+    monkeypatch.setattr(automatic_worker, "extend_window", lambda *args: None)
+    llm = Mock()
+
+    def stop_after_delete(*args, **kwargs):
+        raise AssertionError("normal video was analyzed before deletion acknowledgement")
+
+    llm.advertisers.side_effect = stop_after_delete
+    with Store(tmp_path) as store:
+        run, job = queue(store, [record()])
+        store.save_job(
+            run["id"],
+            {
+                "key": "refresh:mixed",
+                "records": [
+                    {**record(), "video_id": "GOODVIDEO01"},
+                    {**record(), "video_id": "DELETED0001", "available": False},
+                ],
+                "index": 0,
+                "done": False,
+            },
+        )
+
+        def discover(*args):
+            for index in range(3000):
+                store.save_job(
+                    run["id"],
+                    {
+                        "key": "analysis:new:" + str(index),
+                        "records": [{**record(), "video_id": "NEW%08d" % index}],
+                        "index": 0,
+                        "done": False,
+                    },
+                )
+            return ""
+
+        monkeypatch.setattr(automatic_worker, "discover", discover)
+        remote = Mock()
+        delivered = []
+
+        def acknowledge(endpoint, body):
+            delivered.append(body["result"])
+            raise RuntimeError("test stopped after first delivery")
+
+        remote.post.side_effect = acknowledge
+        with pytest.raises(RuntimeError, match="test stopped"):
+            invoke(store, job, llm, monkeypatch, remote)
+        assert delivered[0]["record"]["video_id"] == "DELETED0001"
+        assert delivered[0]["reason"] == "unavailable"
+        llm.advertisers.assert_not_called()
+
+
+def test_urgent_refresh_preserves_existing_outbox_receipt_before_reordering(tmp_path, monkeypatch):
+    from automation.collector import automatic_worker
+
+    monkeypatch.setattr(automatic_worker, "extend_window", lambda *args: None)
+    monkeypatch.setattr(automatic_worker, "discover", lambda *args: "")
+    llm, remote, deliveries = Mock(), Mock(), []
+    with Store(tmp_path) as store:
+        run, job = queue(store, [])
+        good = record()
+        deleted = {**record(), "video_id": "DELETED0001", "available": False}
+        store.save_job(
+            run["id"],
+            {
+                "key": "refresh:mixed",
+                "records": [good, deleted],
+                "index": 0,
+                "done": False,
+                "outbox_algorithm": CACHE_VERSION,
+                "outbox": {"key": "existing-receipt", "result": {"version": 2, "record": good}},
+            },
+        )
+
+        def acknowledge(endpoint, body):
+            deliveries.append(body)
+            if len(deliveries) == 2:
+                raise RuntimeError("test stopped after deletion")
+            return {"completed": 1}
+
+        remote.post.side_effect = acknowledge
+        with pytest.raises(RuntimeError, match="test stopped"):
+            invoke(store, job, llm, monkeypatch, remote)
+        assert deliveries[0]["key"] == "existing-receipt"
+        assert deliveries[1]["result"]["record"]["video_id"] == deleted["video_id"]
+        page = store.job(run["id"], "refresh:mixed")
+        assert page["index"] == 1 and page["outbox"]["key"] == deliveries[1]["key"]
+        llm.advertisers.assert_not_called()
