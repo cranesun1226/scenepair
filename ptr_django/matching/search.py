@@ -107,14 +107,8 @@ def matching_evidence(term, compact):
 
 def search_advertisers(query, term, compact):
     """이름·소개가 맞거나 표시 가능한 PPL 근거가 맞는 광고주. 이름·브랜드 일치를 먼저 둔다."""
-    from automation.models import AutomaticBrand
-
-    brand = Exists(
-        AutomaticBrand.objects.filter(
-            company=OuterRef("pk"), brand__icontains=term, expires_at__gt=timezone.now()
-        )
-    )
     evidence = matching_evidence(term, compact).filter(entry=OuterRef("pk"))
+    brand = Exists(evidence.filter(automatic_context__brand__brand__icontains=term).values("pk"))
     direct = Exists(evidence.filter(keyword_q(term, compact) | product_q(term)).values("pk"))
     promoted = Exists(evidence.filter(promoted_name_q(term, compact)).values("pk"))
     named = Q(name__icontains=term) | brand | promoted
@@ -136,27 +130,22 @@ def search_advertisers(query, term, compact):
 
 def match_reasons(entries, term, compact):
     """광고주마다 검색어가 맞은 이유 하나. 이름 > 브랜드 > 키워드 > 제품 > 영상 제목 > 소개 순이다."""
-    from automation.models import AutomaticBrand
-
     ids = [entry.pk for entry in entries]
     reasons = {}
     lowered, compact_lowered = term.casefold(), compact.casefold()
     for entry in entries:
         if lowered in entry.name.casefold():
             reasons[entry.pk] = {"field": "name", "value": entry.name}
-    for company, name in AutomaticBrand.objects.filter(
-        company_id__in=ids, brand__icontains=term, expires_at__gt=timezone.now()
-    ).values_list("company_id", "brand"):
-        reasons.setdefault(company, {"field": "brand", "value": name})
     found = {}
     for item in (
         matching_evidence(term, compact)
         .filter(entry_id__in=[pk for pk in ids if pk not in reasons])
-        .select_related("automatic_context", "research_context")
+        .select_related("automatic_context__brand", "research_context")
         .order_by("-checked_on", "-pk")
     ):
         automatic = getattr(item, "automatic_context", None)
         context = getattr(item, "research_context", None)
+        brand = automatic.brand.brand if automatic else ""
         names = automatic.promoted_names if automatic else []
         promoted = next(
             (
@@ -183,7 +172,9 @@ def match_reasons(entries, term, compact):
             None,
         )
         product = (automatic.product if automatic else "") or (context.product if context else "")
-        if promoted:
+        if brand and lowered in brand.casefold():
+            reason = {"field": "brand", "value": brand, "priority": -2}
+        elif promoted:
             reason = {"field": "brand", "value": promoted, "priority": -1}
         elif keyword:
             reason = {"field": "keyword", "value": keyword, "priority": 0}

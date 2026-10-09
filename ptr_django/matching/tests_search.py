@@ -125,6 +125,68 @@ class SearchTests(TestCase):
                     {str(entry.pk), str(related.pk)},
                 )
 
+    def test_brand_search_and_explanation_require_current_public_video_evidence(self):
+        from automation.models import AutomaticBrand, AutomaticEvidence, VideoSnapshot
+
+        entry, (evidence,) = self.company("독립 관리 기업", [("BRAND000002", "제작자", self.today)])
+        name = "영상에서만 확인한 홍보명"
+        automatic = self.automatic(entry, evidence, [], brand=name)
+        now, future = timezone.now(), timezone.now() + timedelta(days=30)
+        snapshot = VideoSnapshot.objects.create(
+            candidate=automatic.candidate,
+            available=True,
+            paid_promotion=True,
+            fetched_at=now,
+            expires_at=future,
+        )
+        self.assertEqual(self.search(name)[0]["match"], {"field": "brand", "value": name})
+        self.assertEqual(self.client.get("/api/matching/videos/", {"q": name}).json()["total"], 1)
+        for state in (
+            "inactive",
+            "evidence_expired",
+            "brand_expired",
+            "ignored",
+            "not_sponsored",
+            "snapshot_expired",
+            "unavailable",
+        ):
+            with self.subTest(state=state):
+                AutomaticEvidence.objects.filter(pk=automatic.pk).update(
+                    active=state != "inactive",
+                    expires_at=now - timedelta(seconds=1)
+                    if state == "evidence_expired"
+                    else future,
+                )
+                AutomaticBrand.objects.filter(pk=automatic.brand_id).update(
+                    expires_at=now - timedelta(seconds=1) if state == "brand_expired" else future
+                )
+                AdvertisingCandidate.objects.filter(pk=automatic.candidate_id).update(
+                    status="IGNORED" if state == "ignored" else "NEW"
+                )
+                VideoSnapshot.objects.filter(pk=snapshot.pk).update(
+                    available=state != "unavailable",
+                    paid_promotion=state != "not_sponsored",
+                    expires_at=now - timedelta(seconds=1)
+                    if state == "snapshot_expired"
+                    else future,
+                )
+                self.assertEqual(self.search(name), [])
+                self.assertEqual(
+                    self.client.get("/api/matching/videos/", {"q": name}).json()["total"], 0
+                )
+                # 독립 수동 기업의 이름과 소개는 PPL이 없어도 계속 찾을 수 있다.
+                manual = self.search(entry.name)[0]
+                self.assertEqual(manual["ppl_videos"], 0)
+                self.assertEqual(manual["match"], {"field": "name", "value": entry.name})
+                CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(
+                    description=f"독립적으로 등록한 {name} 안내"
+                )
+                explained = self.search(name)[0]
+                self.assertEqual(explained["id"], str(entry.pk))
+                self.assertEqual(explained["match"], {"field": "description", "value": ""})
+                self.assertEqual(explained["ppl_videos"], 0)
+                CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(description="")
+
     def test_promoted_alias_names_follow_active_expiry_and_publication_gates(self):
         entry, (evidence,) = self.company("대표 광고주", [("ALIAS000002", "제작자", self.today)])
         automatic = self.automatic(entry, evidence, [])
