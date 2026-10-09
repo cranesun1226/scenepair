@@ -47,3 +47,27 @@ class OfficialFloorTests(TestCase):
         self.assertEqual(self.check(compatible=True), "official-review-v5")
         with self.assertRaises(CommandError):
             self.check(schema_compatible=True)
+
+    def test_source_identity_migration_is_required_even_when_collection_is_off(self):
+        MigrationRecorder(connection).migration_qs.filter(
+            app="advertiser_research", name="0010_youtube_advertiser_sources"
+        ).delete()
+        self.assertEqual(self.check(compatible=True), "official-review-v5")
+        with self.assertRaises(CommandError):
+            self.check(schema_compatible=True)
+
+    def test_identity_anchor_table_missing_fails_schema(self):
+        from automation.models import AutomaticIdentityAnchor
+
+        table_names = connection.introspection.table_names
+
+        def without_anchors(cursor=None, **kwargs):
+            return [
+                name
+                for name in table_names(cursor, **kwargs)
+                if name != AutomaticIdentityAnchor._meta.db_table
+            ]
+
+        with patch.object(connection.introspection, "table_names", side_effect=without_anchors):
+            with self.assertRaises(CommandError):
+                self.check(schema_compatible=True)

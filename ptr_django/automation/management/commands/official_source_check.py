@@ -9,6 +9,7 @@ from automation.models import (
     AutomaticBrand,
     AutomaticDecision,
     AutomaticEvidence,
+    AutomaticIdentityAnchor,
     AutomaticObservation,
     AutomaticSchedule,
     OfficialSourceCandidate,
@@ -42,6 +43,10 @@ class Command(BaseCommand):
             app="advertiser_research", name="0007_automatic_decision_audit"
         ).exists():
             raise CommandError("자동 광고 근거·판정 감사 마이그레이션이 확인되지 않았습니다.")
+        if not recorder.migration_qs.filter(
+            app="advertiser_research", name="0010_youtube_advertiser_sources"
+        ).exists():
+            raise CommandError("YouTube advertiser source migration is required.")
         with connection.cursor() as cursor:
             tables = set(connection.introspection.table_names(cursor))
             for model in (
@@ -49,6 +54,7 @@ class Command(BaseCommand):
                 OfficialSourceReview,
                 AutomaticBrand,
                 AutomaticEvidence,
+                AutomaticIdentityAnchor,
                 AutomaticDecision,
                 AutomaticObservation,
                 AutomaticSchedule,
