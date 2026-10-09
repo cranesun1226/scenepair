@@ -82,11 +82,13 @@ def safe_source_url(value, *, _depth=0):
             "pid",
             "product",
             "product_id",
+            "product_no",
             "item",
             "item_id",
             "goodsNo",
             "goods_no",
             "category_id",
+            "cate_no",
         }
         for key, content in parse_qsl(parsed.query):
             if (

@@ -704,6 +704,20 @@ class YouTubeSourceContractTests(TestCase):
             "https://brand.example/product?id=5&sku=A_B",
         )
 
+    def test_public_store_product_and_category_numbers_preserve_destination_without_secrets(self):
+        self.assertEqual(
+            safe_source_url(
+                "https://coreup.kr/product/detail.html?product_no=42&cate_no=17&token=private&email=private@example.com"
+            ),
+            "https://coreup.kr/product/detail.html?product_no=42&cate_no=17",
+        )
+        self.assertEqual(
+            safe_source_url(
+                "https://coreup.kr/product/detail.html?product_no=private&cate_no=17-token&session=private"
+            ),
+            "https://coreup.kr/product/detail.html",
+        )
+
     def test_private_or_viewer_comment_links_are_not_extracted(self):
         record = {
             "description": "https://brand.example/a https://127.0.0.1/private",
