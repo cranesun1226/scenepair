@@ -11,6 +11,14 @@
   flex-direction: column;
   gap: var(--space-1);
 }
+.home-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.home-market {
+  margin-left: auto;
+}
 .home-header h2 {
   margin: 0;
   font-size: var(--text-xl);
@@ -131,6 +139,63 @@
 .home-card .advertiser-thumb {
   width: 100%;
   margin-bottom: var(--space-1);
+}
+.home-card-media {
+  position: relative;
+  margin-bottom: var(--space-1);
+}
+.home-card-media .advertiser-thumb {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+.home-card-source {
+  position: absolute;
+  left: var(--space-2);
+  bottom: var(--space-2);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.6;
+  text-decoration: none;
+  box-shadow: var(--shadow-pop);
+}
+.home-card-source:hover {
+  background: var(--focus-surface);
+}
+.home-card-propose {
+  align-self: flex-start;
+  justify-self: start;
+  margin-top: var(--space-1);
+}
+.home-card--more {
+  align-self: start;
+}
+.home-more {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: var(--control-height);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--neutral-soft);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.home-more:hover {
+  background: var(--focus-surface);
+}
+.home-search-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 .home-card-brand {
   display: flex;
@@ -260,10 +325,20 @@
   .home-card > * {
     grid-column: 2;
   }
+  .home-card .home-card-media,
   .home-card .advertiser-thumb {
     grid-column: 1;
     grid-row: 1 / span 4;
     margin: 0;
+  }
+  .home-card--more {
+    display: block;
+  }
+  .home-more {
+    aspect-ratio: auto;
+  }
+  .home-card--more > * {
+    grid-column: auto;
   }
   .home-columns {
     grid-template-columns: minmax(0, 1fr);
@@ -295,6 +370,7 @@
 }
 .home-search {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 .home-search .filter-keyword {

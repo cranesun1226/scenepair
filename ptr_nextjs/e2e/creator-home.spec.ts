@@ -56,8 +56,9 @@ test("인플루언서는 홈에서 시작하고 새로 확인된 PPL에서 제�
   const { brand } = await homeFixture(page);
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
-  await expect(home.getByRole("heading", { name: "오늘의 PPL" })).toBeVisible();
-  await expect(home).toContainText("최근 24시간 새로 확인 1편");
+  await expect(home.getByRole("heading", { name: "새로 확인된 PPL", exact: true })).toBeVisible();
+  await expect(home).not.toContainText("최근 24시간");
+  await expect(home.getByRole("button", { name: "광고주 탐색", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "홈", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
@@ -66,10 +67,22 @@ test("인플루언서는 홈에서 시작하고 새로 확인된 PPL에서 제�
     "target",
     "_blank",
   );
+  await expect(home.getByRole("link", { name: "PPL 영상 보기: 합성 홈 PPL 영상" })).toContainText(
+    "YouTube",
+  );
   await expect(home.getByRole("heading", { name: "이번 주 PPL이 많은 브랜드" })).toBeVisible();
   await expect(home.getByRole("heading", { name: "포투런에 새로 등장한 브랜드" })).toBeVisible();
   const card = home.locator(".home-card").filter({ hasText: "합성 홈 PPL 영상" });
-  await card.getByRole("button", { name: new RegExp(`${brand.name}.*상세 보기`) }).click();
+  // 썸네일 면을 눌러도 서비스 안에서 광고주 상세가 열리고 새 탭은 열리지 않는다.
+  await card.locator(".home-card-open").click();
+  await expect(page).toHaveURL(new RegExp(`advertiser=${brand.id}`));
+  await expect(page.getByRole("dialog", { name: "광고주 상세" })).toBeVisible();
+  await page
+    .getByRole("dialog", { name: "광고주 상세" })
+    .getByRole("button", { name: "홈으로 돌아가기" })
+    .click();
+  await expect(page).not.toHaveURL(/advertiser=/);
+  await card.getByRole("button", { name: `${brand.name} 제안하기` }).click();
   await expect(page).toHaveURL(new RegExp(`advertiser=${brand.id}`));
   const panel = page.getByRole("dialog", { name: "광고주 상세" });
   await expect(panel.getByRole("button", { name: "홈으로 돌아가기" })).toBeVisible();
@@ -103,6 +116,22 @@ test("인플루언서는 홈에서 시작하고 새로 확인된 PPL에서 제�
   }
 });
 
+test("홈 상단은 제목만 두고 빈 검색은 안내한다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  const { data } = await homeFixture(page);
+  data.feed.new_24h = 0;
+  data.feed.items[0].checked_on = "2026-10-01";
+  await page.route("**/api/matching/home/", (route) => route.fulfill({ json: data }));
+  await page.goto(`${creatorUrl}/console`);
+  const home = page.getByRole("region", { name: "홈" });
+  await expect(home).not.toContainText("마지막 확인");
+  await expect(home).not.toContainText("24시간");
+  await home.getByRole("button", { name: "검색", exact: true }).click();
+  await expect(home.getByText("검색어를 입력해 주세요")).toBeVisible();
+  await expect(home.getByRole("textbox", { name: "브랜드·제품·키워드 검색" })).toBeFocused();
+  expect(new URL(page.url()).pathname).toBe("/console");
+});
+
 test("홈 이전의 대화 주소와 채팅 경로는 채팅을 연다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   await page.goto(`${creatorUrl}/console?thread=offer:00000000-0000-0000-0000-000000000000`);
@@ -133,7 +162,7 @@ test("홈 집계가 실패해도 다시 불러올 수 있다", async ({ page }) 
   fail = false;
   await home.getByRole("button", { name: "다시 불러오기" }).click();
   await expect(home.getByRole("alert")).toHaveCount(0);
-  await expect(home).toContainText("최근 24시간 새로 확인");
+  await expect(home.getByRole("heading", { name: "새로 확인된 PPL", exact: true })).toBeVisible();
 });
 
 test("홈의 키워드와 검색창은 탐색 결과로 이어지고 일치 이유를 보인다", async ({ page }, info) => {
@@ -191,7 +220,7 @@ test("홈의 키워드와 검색창은 탐색 결과로 이어지고 일치 이�
   await page.goto(`${creatorUrl}/console`);
   await home
     .getByRole("searchbox")
-    .or(home.getByRole("textbox", { name: "광고주·PPL 검색" }))
+    .or(home.getByRole("textbox", { name: "브랜드·제품·키워드 검색" }))
     .fill("없는 검색어");
   await home.getByRole("button", { name: "검색", exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("없는 검색어");

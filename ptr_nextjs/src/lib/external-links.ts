@@ -38,9 +38,12 @@ export function youtubeVideoId(value: string | null | undefined): string | null 
 }
 
 /** YouTube가 공개 제공하는 영상 썸네일. 영상 링크와 함께만 표시한다. */
-export function youtubeThumbnail(value: string | null | undefined): string | null {
+export function youtubeThumbnail(
+  value: string | null | undefined,
+  size: "mq" | "hq" = "mq",
+): string | null {
   const id = youtubeVideoId(value);
-  return id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : null;
+  return id ? `https://i.ytimg.com/vi/${id}/${size}default.jpg` : null;
 }
 
 /** 게시일을 우선하고, 게시일이 없거나 같으면 광고 이력 확인일로 비교한다. */
