@@ -17,9 +17,23 @@ if os.environ["SMOKE_RESEARCH_STAGE"] == "actor":
     actor = get_user_model().objects.create_user(username="smoke-research", is_staff=True)
     actor.groups.add(Group.objects.get(name=OPERATIONS_MANAGER))
 elif os.environ["SMOKE_RESEARCH_STAGE"] == "seed":
+    from automation.ppl_policy import POLICY_VERSION
+
     actor = get_user_model().objects.get(username="smoke-research")
     report_capabilities({"policy_version": 2})
-    start_job(get_user_model().objects.get(username="smoke-research"), terms=["식품"])
+    # 업종 키워드 수동 수집은 새로 발급하지 않는다.
+    try:
+        start_job(actor)
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("수동 수집 작업을 새로 발급할 수 없어야 합니다.")
+    # 배포 전에 발급된 수동 작업이 남아 있어도 내부 HTTP로 끝까지 처리되는지 확인한다.
+    CollectionJob.objects.create(
+        requested_by=actor,
+        kind="research",
+        options={"days": 30, "terms": ["식품"], "policy_version": POLICY_VERSION},
+    )
 else:
     actor = get_user_model().objects.get(username="smoke-research")
     job = CollectionJob.objects.get(requested_by=actor)

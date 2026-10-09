@@ -1,6 +1,5 @@
 import gzip
 import io
-import json
 import socket
 import zipfile
 from datetime import timedelta
@@ -11,7 +10,7 @@ import pytest
 from PIL import Image
 
 from automation.collector.company_research import CompanyResearch, parse_page, raster_logo
-from automation.collector.research import APIError, details, perform, start_jobs, video_record
+from automation.collector.research import APIError, details, video_record
 from automation.collector.research_bundle import export_bundle
 from automation.collector.research_detector import suggestions
 from automation.collector.research_http import FetchError, PublicHTTP, public_target
@@ -119,88 +118,6 @@ def fake_researcher():
     researcher = Mock()
     researcher.investigate.side_effect = lambda row: (row, None)
     return researcher
-
-
-def test_windows_budget_duplicate_pages_and_resume(tmp_path):
-    store = Store(tmp_path)
-    until = utcnow()
-    run = store.new_run(until - timedelta(days=90), until, tmp_path / "exports")
-    start_jobs(store, run, ["게임"])
-    assert len(store.jobs(run["id"])) == 6
-    item = {
-        "id": "ABCDEFGHIJK",
-        "snippet": {
-            "title": "게임",
-            "channelId": "UCtest",
-            "publishedAt": stamp(),
-            "description": "유료광고 포함",
-        },
-        "paidProductPlacementDetails": {"hasPaidProductPlacement": True},
-    }
-    # publishedAt는 고정된 수집 종료 시각보다 앞이어야 한다.
-    item["snippet"]["publishedAt"] = run["until"]
-
-    def respond(name, params):
-        if name == "search":
-            return {"items": [{"id": {"videoId": "ABCDEFGHIJK"}}] * 2}
-        if name == "videos":
-            return APIError("forbidden") if params["part"] == "brandPartner" else {"items": [item]}
-        if name == "channels":
-            return {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UUtest"}}}]}
-        return {"items": [{"contentDetails": {"videoId": "ABCDEFGHIJK"}}]}
-
-    api = API(respond)
-    with store.locked():
-        paths = perform(store, run, api, fake_researcher(), budget=1)
-    assert not run["complete"]
-    assert len([call for call in api.calls if call[0] == "search"]) == 1
-    assert not any(name in {"channels", "playlistItems"} for name, _ in api.calls)
-    with zipfile.ZipFile(paths[0]) as bundle:
-        assert len(bundle.read("candidates.jsonl").decode().splitlines()) == 1
-    with store.locked():
-        perform(store, run, api, fake_researcher(), budget=80)
-    assert run["complete"]
-    assert len([call for call in api.calls if call[0] == "search"]) == 6
-    assert all(
-        call[1]["type"] == "video" and "regionCode" not in call[1]
-        for call in api.calls
-        if call[0] == "search"
-    )
-
-
-def test_quota_resume_reuses_discovered_page(tmp_path):
-    store = Store(tmp_path)
-    run = store.new_run(utcnow() - timedelta(days=1), utcnow(), tmp_path / "exports")
-    store.save_job(
-        run["id"],
-        {
-            "key": "search:0",
-            "stage": "search",
-            "query": "게임",
-            "paid": True,
-            "since": run["since"],
-            "until": run["until"],
-            "done": False,
-        },
-    )
-    failed = [True]
-
-    def respond(name, params):
-        if name == "search":
-            return {"items": [{"id": {"videoId": "ABCDEFGHIJK"}}]}
-        if failed[0]:
-            return APIError("quotaExceeded")
-        return {"items": []}  # 비공개/삭제 영상 tombstone
-
-    api = API(respond)
-    perform(store, run, api, fake_researcher())
-    assert run["errors"][0]["reason"] == "quotaExceeded"
-    failed[0] = False
-    paths = perform(store, run, api, fake_researcher())
-    assert run["complete"]
-    assert len([name for name, _ in api.calls if name == "search"]) == 1
-    with zipfile.ZipFile(paths[0]) as bundle:
-        assert json.loads(bundle.read("candidates.jsonl"))["available"] is False
 
 
 def test_missing_fields_brand_partner_and_deleted_video():

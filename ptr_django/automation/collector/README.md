@@ -4,7 +4,7 @@
 
 - 평소 운영: [Admin 발굴](#운영-admin에서-광고주-발굴)
 - 수동 조사·복구: [독립 조사와 검수](#독립-조사와-admin-검수)
-- 자동 예약·기업 누적·실제 로고 확보: [자동 PPL 경로](../../../docs/automatic-ppl.md). 새 광고주 발굴은 자동 경로만 사용한다. 이 문서의 업종 키워드·수동 수집 설명은 이전 작업 기록과 CLI 복구 경로를 위한 것이다.
+- 자동 예약·기업 누적·실제 로고 확보: [자동 PPL 경로](../../../docs/automatic-ppl.md). 새 광고주 발굴은 자동 경로만 사용한다. 이 문서의 수동 수집 설명은 이미 발급된 이전 작업의 처리와 보완 조사를 위한 것이다.
 
 ## 운영 Admin에서 광고주 발굴
 
@@ -67,15 +67,14 @@ python manage.py clean_unreviewed_ppl --actor <운영자명> --legacy-job <기�
 
 운영에서는 새 수집·부분 완료·중단·수동 이어하기를 확인한다. 실제 품질 검수 기준은 아래 만료 정리와 품질 확인을 따른다. matching-worker는 시간 단위로 Django API 사본을 정리하고 수집기는 로컬 원문·ZIP·전송 대기 자료를 정리한다. 외부로 복사한 자료도 같은 기한에 정리한다.
 
-## 독립 조사와 Admin 검수
+## 보완 조사와 Admin 검수
 
-`research`와 `enrich`는 독립 SQLite 작업 저장소와 검수 ZIP만 사용한다.
-Google Sheets 연동은 제거했다. 웹서비스 DB·유료 AI에는 연결하지 않는다. 운영 후보 등록은 내부 API를 사용하고, 수동 조사 결과는 Admin에서 검수 ZIP으로 가져온다.
+업종 키워드로 영상을 찾는 CLI `research` 모드와 업종 목록은 제거했다. 새 광고주 발굴은 [자동 PPL 경로](../../../docs/automatic-ppl.md)만 사용한다.
+CLI는 공식 사이트 보완(`enrich`)과 만료 정리(`purge`)만 제공하며 독립 SQLite 작업 저장소와 검수 ZIP만 사용한다.
+Google Sheets 연동은 제거했다. 웹서비스 DB·유료 AI에는 연결하지 않는다. 보완 결과는 Admin에서 검수 ZIP으로 가져온다.
 
 ```bash
 just setup-automation
-just advertiser --mode research --lookback-days 90 --output ptr_django/automation/collector/research-data/exports
-just advertiser --mode research --resume <작업ID>
 just advertiser --mode enrich --input <Admin에서_내려받은_JSON> --output ptr_django/automation/collector/research-data/exports
 just advertiser --mode purge
 ```
@@ -104,11 +103,8 @@ API HUB는 `https://naverapihub.apigw.ntruss.com/search/v1/webkr`와 `X-NCP-APIG
 
 ### 수집과 공식 기업 확인
 
-CLI `research`는 부모 패키지 `automation/research_defaults.py`의 14개 업종 키워드에 `유료광고`·`paid sponsorship` 텍스트 검색을 적용한다. 복구용으로만 남아 있으며 업종 분류 정리 릴리스에서 제거한다.
-처음에는 90일을 30일 구간으로 순회하고, 다음 완료 작업부터는 7일을 겹쳐 수집한다.
-채널 전체 업로드 자동 확장은 하지 않는다. 수동 CLI의 명시적 채널 입력만 별도로 지원한다. 영상 상세는 50개씩 조회한다.
-검색 요청은 재시도를 포함해 실행당 기본 80회(`--search-call-budget 1~80`)로 제한한다.
-상한·할당량에 도달하면 부분 ZIP과 작업 ID를 출력하므로 다음 실행에서 `--resume`을 사용한다.
+이미 발급된 이전 수동 작업은 작업 옵션에 저장된 키워드로 `유료광고`·`paid sponsorship` 텍스트 검색을 끝까지 수행한다. 새 수동 작업은 만들지 않으며, 이 호환 경로와 이전 협업 업종 컬럼은 다음 정리 릴리스에서 제거한다.
+영상 상세는 50개씩 조회하고 검색 요청은 재시도를 포함해 실행당 80회로 제한한다.
 브랜드 보조 필드 미반환·권한 오류는 영상 상세 수집을 막지 않는다. 누락된 프로모션 표시를 false로 바꾸지 않는다.
 
 유료 PPL 고지 판정은 별도 목적 승인 플래그 없이 실행한다.
@@ -164,18 +160,17 @@ API 원문은 마지막 조회 후 30일 내 갱신·삭제해야 한다. 수집
 관리 폴더 밖으로 내려받거나 복사한 ZIP·보완 JSON·백업 사본도 운영자가 같은 기한에 삭제한다.
 Admin에서 가져온 원문은 운영의 `scripts/production manage expire_advertiser_research`로 외부 요청 없이 삭제한다.
 공개 응답에서도 만료된 API 제목·채널명·게시일을 숨긴다. 운영자가 직접 확인한 근거와 독립 기업 공식 자료는 보존한다.
-이미 확정한 영상의 삭제·비공개를 확인하려면 `research` 갱신 ZIP을 다시 가져온다.
+이미 확정한 영상의 삭제·비공개는 자동 경로의 누적 영상 갱신이 확인한다.
 
-실제 운영 시작 전에는 14개 업종에 걸친 영상 100건을 사람이 정상 재생으로 확인하고, 검색·채널 발견 경로별 누락,
+품질 검증에서는 영상 100건을 사람이 정상 재생으로 확인하고, 발견 경로별 누락,
 브랜드 제안 오판, 공식 사이트·법인·업무 문의·로고 확보율, 미확인 건수와 영상별 실제 검수 시간을 각각 기록한다. 영상은 중복 집계하지 않고 확정 기업 UUID의 고유 개수는 별도로 보고한다.
 검색 기간·작업 완료 여부·부분 수집 범위를 함께 보고하고 전수 수집으로 표현하지 않는다.
 자동 테스트의 합성 표본은 이 실제 검증을 대신하지 않는다.
 
 ## 이전 Sheets 작업 정리
 
-구형 `most_popular`·`search`·`channels` 모드와 `--dry-run`은 실행 전에 거부한다.
-인기 영상 기반 시트 작업은 운영 Admin 발굴 또는 `--mode research`로 전환한다.
-추가 채널 목록은 `research --channels-file <파일>`로 지정한다.
+구형 `most_popular`·`search`·`channels`·`research` 모드와 `--dry-run`은 실행 전에 거부한다.
+인기 영상 기반 시트 작업과 추가 채널 목록 조사는 자동 PPL 경로로 대체했다.
 기존 시트 데이터와 인증 파일은 자동 삭제·가져오기를 하지 않는다. Sheets 환경 설정은 더 이상 필요하지 않다.
 
 ## 개발 검증

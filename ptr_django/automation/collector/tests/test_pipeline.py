@@ -1,4 +1,4 @@
-"""구형 Sheets 호출은 외부 실행 전에 거부하고 조사·복구 CLI만 허용한다."""
+"""구형 Sheets 호출과 종료된 업종 키워드 조사는 외부 실행 전에 거부하고 보완·정리 CLI만 허용한다."""
 
 from unittest.mock import Mock
 
@@ -14,10 +14,9 @@ from automation.collector import config, main, research
         ["--mode", "most_popular"],
         ["--mode", "search", "--query", "synthetic"],
         ["--mode", "channels"],
-        ["--mode", "research", "--dry-run"],
-        ["--mode", "research", "--max-results", "1"],
-        ["--mode", "research", "--search-call-budget", "81"],
-        ["--mode", "research", "--lookback-days", "91"],
+        ["--mode", "research"],
+        ["--mode", "research", "--lookback-days", "30"],
+        ["--mode", "enrich", "--channels-file", "channels.txt"],
     ],
 )
 def test_removed_or_invalid_cli_stops_before_settings_and_execution(monkeypatch, arguments):
@@ -33,7 +32,7 @@ def test_removed_or_invalid_cli_stops_before_settings_and_execution(monkeypatch,
     execute.assert_not_called()
 
 
-@pytest.mark.parametrize("mode", ["research", "enrich", "purge"])
+@pytest.mark.parametrize("mode", ["enrich", "purge"])
 def test_supported_cli_routes_without_sheet_settings(monkeypatch, mode):
     monkeypatch.setattr("sys.argv", ["collector", "--mode", mode])
     monkeypatch.setenv("YOUTUBE_API_KEY", "synthetic-key")
@@ -49,15 +48,9 @@ def test_supported_cli_routes_without_sheet_settings(monkeypatch, mode):
 
 
 def test_cli_errors_do_not_expose_secret_values(monkeypatch, capsys):
-    monkeypatch.setattr("sys.argv", ["collector", "--mode", "research"])
+    monkeypatch.setattr("sys.argv", ["collector", "--mode", "purge"])
     monkeypatch.setattr(research, "main", Mock(side_effect=RuntimeError("synthetic-secret")))
     with pytest.raises(SystemExit) as error:
         main.main()
     assert "synthetic-secret" not in str(error.value)
     assert "synthetic-secret" not in capsys.readouterr().err
-
-
-def test_research_channel_list_preserves_order_and_deduplicates(tmp_path):
-    path = tmp_path / "channels.txt"
-    path.write_text("# synthetic comment\nchannel-one\n\nchannel-two\nchannel-one\n")
-    assert main.load_channel_ids(path) == ["channel-one", "channel-two"]
