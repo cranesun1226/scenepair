@@ -1,5 +1,7 @@
 """v1 자동 법인 공개를 원문 광고주 관계로 교체할 때의 좁은 종료 정책."""
 
+from datetime import timedelta
+
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
@@ -28,6 +30,24 @@ def static_origin_q(action):
 def automatic_origin_q():
     return Q(action=LEGACY_PUBLICATION_ACTION, reason=LEGACY_PUBLICATION_REASON) | static_origin_q(
         LEGACY_AUTOMATIC_ORIGIN_ACTION
+    )
+
+
+def current_automatic_source_q(prefix="automatic_context__candidate__"):
+    """자동 관계만 명시적 제외·무효 원문을 숨긴다. 원문 없는 이전 근거는 보존한다."""
+    now = timezone.now()
+    snapshot = prefix + "research_snapshot__"
+    return ~Q(**{prefix + "status": "IGNORED"}) & (
+        Q(**{prefix + "research_snapshot__isnull": True})
+        | Q(
+            **{
+                snapshot + "available": True,
+                snapshot + "paid_promotion": True,
+                snapshot + "expires_at__gt": now,
+                snapshot + "fetched_at__gt": now - timedelta(days=30),
+                snapshot + "fetched_at__lte": now + timedelta(minutes=5),
+            }
+        )
     )
 
 
@@ -107,6 +127,7 @@ def legacy_automatic_profiles(*, queryset=None, company_ids=None, include_curren
         return query
     now = timezone.now()
     current = CompanyAdvertisingEvidence.objects.filter(
+        current_automatic_source_q(),
         entry_id=OuterRef("pk"),
         source="YOUTUBE",
         url__iregex=YOUTUBE_VIDEO_URL_RE,

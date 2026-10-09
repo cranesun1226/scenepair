@@ -252,6 +252,68 @@ class LegacyAutomaticProfileTests(TestCase):
             OperationLog.objects.filter(directory_entry=entry, action="미가입 기업 비공개").exists()
         )
 
+    def test_known_invalid_source_does_not_keep_v1_publication_or_feed_alive(self):
+        from .advertisers import advertiser_data, visible_ppl_q
+
+        for state in [
+            "missing_snapshot",
+            "current",
+            "ignored",
+            "unavailable",
+            "not_paid",
+            "expired",
+            "old_fetched",
+            "future_fetched",
+        ]:
+            with self.subTest(state=state):
+                entry, automatic = self.legacy()
+                managed, managed_automatic = self.legacy()
+                OperationLog.objects.create(
+                    directory_entry=managed,
+                    action=LEGACY_PUBLICATION_ACTION,
+                    actor=self.operator,
+                    reason="독립 공식 기업 자료 확인",
+                )
+                for item in [automatic, managed_automatic]:
+                    if state != "missing_snapshot":
+                        snapshot = VideoSnapshot.objects.create(
+                            candidate=item.candidate,
+                            available=True,
+                            paid_promotion=True,
+                            fetched_at=timezone.now(),
+                            expires_at=timezone.now() + timedelta(days=30),
+                        )
+                        values = {
+                            "unavailable": {"available": False},
+                            "not_paid": {"paid_promotion": False},
+                            "expired": {"expires_at": timezone.now() - timedelta(seconds=1)},
+                            "old_fetched": {"fetched_at": timezone.now() - timedelta(days=31)},
+                            "future_fetched": {"fetched_at": timezone.now() + timedelta(days=1)},
+                        }.get(state)
+                        if values:
+                            VideoSnapshot.objects.filter(pk=snapshot.pk).update(**values)
+                    if state == "ignored":
+                        AdvertisingCandidate.objects.filter(pk=item.candidate_id).update(
+                            status="IGNORED"
+                        )
+                valid = state in {"missing_snapshot", "current"}
+                self.assertEqual(visible_advertisers().filter(pk=entry.pk).exists(), valid)
+                self.assertEqual(
+                    CompanyAdvertisingEvidence.objects.filter(
+                        visible_ppl_q(prefix=""),
+                        pk__in=[automatic.evidence_id, managed_automatic.evidence_id],
+                    ).count(),
+                    2 if valid else 0,
+                )
+                # 독립 관리 기업은 PPL0으로 공개 가능하지만 무효 자동 영상은 상세에도 보이지 않는다.
+                profile = visible_advertisers().get(pk=managed.pk)
+                self.assertEqual(len(advertiser_data(profile)["evidence"]), 1 if valid else 0)
+                self.assertEqual(
+                    retire_legacy_automatic_profiles(self.operator, [entry.pk]),
+                    0 if valid else 1,
+                )
+                self.assertTrue(visible_advertisers().filter(pk=managed.pk).exists())
+
     def test_manual_and_observed_handoff_profiles_with_zero_ppl_are_preserved(self):
         normal, automatic = self.legacy(active=False)
         OperationLog.objects.filter(

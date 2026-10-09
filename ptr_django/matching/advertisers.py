@@ -42,6 +42,8 @@ from .views import offer_data
 
 def visible_ppl_q(prefix="evidence__"):
     """화면에 보일 수 있는 YouTube PPL 근거. 비활성·만료된 자동 근거는 집계하지 않는다."""
+    from .legacy_automatic_profiles import current_automatic_source_q
+
     now = timezone.now()
 
     def field(name):
@@ -61,13 +63,14 @@ def visible_ppl_q(prefix="evidence__"):
                 field("automatic_context__brand__expires_at__gt"): now,
             }
         )
+        & current_automatic_source_q(field("automatic_context__candidate__"))
     )
 
 
 def visible_advertisers(*, summary=False):
     from automation.youtube_advertiser_contract import VERSION
 
-    from .legacy_automatic_profiles import legacy_automatic_profiles
+    from .legacy_automatic_profiles import current_automatic_source_q, legacy_automatic_profiles
 
     now = timezone.now()
     # 원문 프로필의 수동 근거는 새 원문 확인을 대신하지 않는다. 기존 MANUAL 정책은 유지한다.
@@ -100,6 +103,7 @@ def visible_advertisers(*, summary=False):
                 automatic_context__expires_at__gt=now,
                 automatic_context__brand__expires_at__gt=now,
             )
+            & current_automatic_source_q()
         )
         .defer("automatic_context__brand__payload", "automatic_context__brand__logo")
         .order_by(F("published_on").desc(nulls_last=True), "-checked_on", "-pk")
