@@ -824,3 +824,94 @@ def test_explicit_full_names_with_shared_prefix_or_generic_words_are_not_cut():
     assert [item["name"] for item in response["advertisers"]] == names
     assert all(not item["aliases"] for item in response["advertisers"])
     assert response["diagnostics"]["rejected_count"] == 0 and len(requests) == 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("comment_kind", ["PROMOTION", "PAID"])
+def test_same_name_public_candidates_preserve_verified_comment_links_and_metadata(
+    reverse, comment_kind
+):
+    value = record()
+    value["description"] = "브랜드A 추천 혜택 https://brand.example/description"
+    value["supplemental_sources"] = [
+        {
+            "kind": "creator_comment",
+            "text": "브랜드A 신규 요금제 가입 혜택 https://brand.example/comment",
+            "author_channel_id": value["channel_id"],
+            "video_id": value["video_id"],
+            "checked_at": value["fetched_at"],
+        }
+    ]
+    rows = [
+        raw(link_indexes=[0], keywords=["추천"]),
+        raw(
+            source_id=1,
+            kind=comment_kind,
+            product="신규 요금제",
+            link_indexes=[1],
+            keywords=["가입 혜택"],
+        ),
+    ]
+    llm, calls = model(rows[::-1] if reverse else rows)
+    result = llm.advertisers(value)
+    assert len(calls) == 1 and result["diagnostics"]["rejected_count"] == 0
+    assert len(result["advertisers"]) == 1
+    item = result["advertisers"][0]
+    assert item["kind"] == comment_kind and item["product"] == "신규 요금제"
+    assert set(item["keywords"]) == {"추천", "가입 혜택"}
+    assert item["link_indexes"] == [0, 1]
+    assert item["links"] == [
+        {"url": "https://brand.example/description", "source": "DESCRIPTION"},
+        {"url": "https://brand.example/comment", "source": "CREATOR_COMMENT"},
+    ]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_same_name_role_conflict_keeps_public_proof_without_copying_affiliate_link(reverse):
+    value = {
+        **record(),
+        "description": "브랜드A 제휴 수수료 https://affiliate.example/code. 브랜드A 유료광고 혜택 https://brand.example/buy 브랜드B 홍보 혜택",
+    }
+    rows = [
+        raw(kind="AFFILIATE", link_indexes=[0], keywords=["제휴"]),
+        raw(kind="PAID", link_indexes=[1], keywords=["구매"]),
+    ]
+    llm, calls = model((rows[::-1] if reverse else rows) + [raw("브랜드B")])
+    result = llm.advertisers(value)
+    assert len(calls) == 1 and len(result["advertisers"]) == 2
+    assert result["advertisers"][1]["name"] == "브랜드B"
+    item = result["advertisers"][0]
+    assert item["kind"] == "PAID" and item["keywords"] == ["구매"]
+    assert item["links"] == [{"url": "https://brand.example/buy", "source": "DESCRIPTION"}]
+    assert result["diagnostics"] == {
+        "rejected_count": 1,
+        "rejected_reasons": ["conflicting_duplicate_advertiser_role"],
+    }
+
+
+def test_same_name_conflict_is_delivered_once_then_durably_retried_without_success_cache(
+    tmp_path, monkeypatch
+):
+    value = record()
+    llm, calls = model([raw(kind="AFFILIATE"), raw(kind="PAID")])
+    with Store(tmp_path) as store:
+        run, job = queue(store, [value])
+        result, remote = invoke(store, job, llm, monkeypatch)
+        assert result == ("PARTIAL", "analysis_pending") and len(calls) == 1
+        sent = [
+            call.args[1]["result"]
+            for call in remote.post.call_args_list
+            if call.args[0] == "automatic-results"
+        ]
+        assert len(sent) == 1 and sent[0]["advertisers"][0]["kind"] == "PAID"
+        page = store.jobs(run["id"])[0]
+        assert page["index"] == 0 and not page["done"] and page["retry_at"]
+        assert page["validation_feedback"]["rejected_reasons"] == [
+            "conflicting_duplicate_advertiser_role"
+        ]
+        assert (
+            store.connection.execute(
+                "SELECT count(*) FROM automatic_cache WHERE key LIKE 'advertisers:%'"
+            ).fetchone()[0]
+            == 0
+        )

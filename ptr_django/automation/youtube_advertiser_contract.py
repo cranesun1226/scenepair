@@ -183,7 +183,7 @@ def validate_video_advertisers(record, items, *, diagnostics=None):
     """모델 판정의 이름·발췌·링크 연결을 서버와 수집기가 같은 규칙으로 검증한다."""
     if not isinstance(items, list) or len(items) > MAX_ADVERTISERS:
         raise ValueError("invalid_advertisers")
-    links, clean, seen = extract_source_links(record), [], set()
+    links, clean = extract_source_links(record), []
     required = {
         "name",
         "product",
@@ -204,10 +204,6 @@ def validate_video_advertisers(record, items, *, diagnostics=None):
         name = " ".join(name.split())
         if not product_in_source(record, item["product"]):
             raise ValueError("ungrounded_product")
-        key = canonical(name)
-        if key in seen:
-            raise ValueError("duplicate_advertiser")
-        seen.add(key)
         indexes = item["link_indexes"]
         if (
             not isinstance(indexes, list)
@@ -250,14 +246,87 @@ def validate_video_advertisers(record, items, *, diagnostics=None):
                 "promoted_names": names,
             }
         )
-    normalized, reasons = normalize_advertisers(clean)
+    normalized, reasons = normalize_advertisers(clean, links)
     if diagnostics is not None:
         diagnostics.extend(reasons)
     return normalized
 
 
-def normalize_advertisers(items):
-    """검증된 typed alias의 중복만 정리한다. URL·접두사로 관계를 추정하지 않는다."""
+def _coalesce_primary(items, source_links):
+    """이미 개별 검증한 동일 명칭만 모은다. 서로 다른 역할의 링크는 옮기지 않는다."""
+    groups = {}
+    for item in items:
+        groups.setdefault(canonical(item["name"]), []).append(item)
+    clean, reasons = [], []
+    for group in groups.values():
+        if len(group) == 1:
+            clean.extend(group)
+            continue
+        public = [item for item in group if item["kind"] in PUBLIC_KINDS]
+        kinds = {item["kind"] for item in group}
+        conflict = bool(public and len(public) != len(group)) or (not public and len(kinds) > 1)
+        if conflict:
+            reasons.append("conflicting_duplicate_advertiser_role")
+        selected = sorted(
+            public or group,
+            key=lambda item: (
+                0 if item["kind"] == "PAID" else 1 if item["kind"] == "PROMOTION" else 2,
+                item["source_field"] != "description",
+                item["source_field"],
+                item["name"],
+                item["excerpt"],
+                item["product"],
+            ),
+        )
+        base = selected[0]
+        if not public and len(kinds) > 1:
+            base["kind"] = "UNKNOWN"
+        products = {canonical(item["product"]) for item in selected if item["product"]}
+        if len(products) > 1:
+            # 단일 상품은 실제 연속 원문 표기 하나만 유지한다. 합성 문자열을 만들지 않는다.
+            reasons.append("conflicting_duplicate_advertiser_product")
+        if not base["product"]:
+            base["product"] = next((item["product"] for item in selected if item["product"]), "")
+        indexes = sorted({index for item in selected for index in item["link_indexes"]})
+        if len(indexes) > 50:
+            reasons.append("duplicate_advertiser_metadata_limit")
+        base["link_indexes"] = indexes[:50]
+        base["links"] = []
+        linked = set()
+        for index in base["link_indexes"]:
+            link = source_links[index]
+            if link["url"] not in linked:
+                base["links"].append({"url": link["url"], "source": link["source"]})
+                linked.add(link["url"])
+        aliases = {}
+        for item in selected:
+            for alias in item["aliases"]:
+                aliases.setdefault(canonical(alias["name"]), []).append(alias)
+        base["aliases"] = []
+        for name in sorted(aliases):
+            options = aliases[name]
+            if len({alias["kind"] for alias in options}) > 1:
+                reasons.append("conflicting_duplicate_advertiser_alias")
+                continue
+            base["aliases"].append(
+                min(
+                    options,
+                    key=lambda alias: (alias["source_field"], alias["excerpt"], alias["name"]),
+                )
+            )
+        if len(base["aliases"]) > MAX_ALIASES:
+            reasons.append("duplicate_advertiser_metadata_limit")
+            base["aliases"] = base["aliases"][:MAX_ALIASES]
+        keywords = [value for item in selected for value in item["keywords"]]
+        base["keywords"] = clean_keywords(keywords, base["name"])
+        if len({canonical(value).replace(" ", "") for value in keywords}) > len(base["keywords"]):
+            reasons.append("duplicate_advertiser_metadata_limit")
+        clean.append(base)
+    return clean, reasons
+
+
+def normalize_advertisers(items, source_links):
+    """검증된 동일 명칭과 typed alias만 정리한다. URL·접두사로 관계를 추정하지 않는다."""
     clean = [
         {
             **item,
@@ -268,12 +337,13 @@ def normalize_advertisers(items):
         }
         for item in items
     ]
+    clean, reasons = _coalesce_primary(clean, source_links)
     primary = {canonical(item["name"]): item for item in clean}
     claims = {}
     for parent, item in primary.items():
         for alias in item["aliases"]:
             claims.setdefault(canonical(alias["name"]), set()).add(parent)
-    blocked, reasons = set(), []
+    blocked = set()
     for child, parents in claims.items():
         if len(parents) > 1:
             for parent in parents:

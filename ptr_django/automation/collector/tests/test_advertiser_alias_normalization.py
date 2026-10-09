@@ -221,3 +221,83 @@ def test_metadata_limit_preserves_child_without_silently_dropping_source_links()
     assert len(result) == 2 and result[0]["aliases"] == []
     assert len(result[0]["links"]) == 49 and len(result[1]["links"]) == 2
     assert diagnostics == ["advertiser_alias_metadata_limit"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_same_name_product_and_alias_conflicts_keep_valid_name_and_all_links(reverse):
+    text = "브랜드A의 서비스B와 구독권, 요금제를 소개합니다. https://brand.example/a https://brand.example/b"
+    record = video(text)
+    first = item("브랜드A", text, aliases=["서비스B"], product="구독권", link_indexes=[0])
+    second = item("브랜드A", text, aliases=["서비스B"], product="요금제", link_indexes=[1])
+    second["aliases"][0]["kind"] = "BRAND_PRODUCT"
+    rows = [second, first] if reverse else [first, second]
+    before = deepcopy(rows)
+    diagnostics = []
+    result = validate_video_advertisers(record, rows, diagnostics=diagnostics)
+    assert rows == before and len(result) == 1
+    merged = result[0]
+    assert merged["name"] == "브랜드A" and merged["product"] in {"구독권", "요금제"}
+    assert merged["product"] in text and merged["aliases"] == []
+    assert merged["link_indexes"] == [0, 1] and len(merged["links"]) == 2
+    assert set(diagnostics) == {
+        "conflicting_duplicate_advertiser_product",
+        "conflicting_duplicate_advertiser_alias",
+    }
+    assert validate_video_advertisers(record, result) == result
+
+
+def test_same_name_union_limits_are_diagnosed_and_do_not_break_source_revalidation():
+    text = "브랜드A의 가입 혜택 " + " ".join(f"https://b.example/{index}" for index in range(51))
+    record = video(text)
+    rows = [
+        item(
+            "브랜드A", text[:1000], link_indexes=list(range(50)), keywords=["할인", "추천", "배송"]
+        ),
+        item("브랜드A", text[:1000], link_indexes=[50], keywords=["구매", "예약", "가입"]),
+    ]
+    diagnostics = []
+    result = validate_video_advertisers(record, rows, diagnostics=diagnostics)
+    assert len(result) == 1 and len(result[0]["links"]) == 50 and len(result[0]["keywords"]) == 5
+    assert diagnostics and set(diagnostics) == {"duplicate_advertiser_metadata_limit"}
+    assert validate_video_advertisers(record, result) == result
+
+
+def test_same_name_duplicates_still_require_every_source_and_do_not_merge_prefixes():
+    text = "브랜드A와 브랜드A모바일의 홍보 혜택입니다."
+    record = video(text)
+    with pytest.raises(ValueError, match="ungrounded_advertiser"):
+        validate_video_advertisers(record, [item("브랜드A", text), item("브랜드A", "조작된 발췌")])
+    result = validate_video_advertisers(
+        record, [item("브랜드A", text), item("브랜드A모바일", text)]
+    )
+    assert [row["name"] for row in result] == ["브랜드A", "브랜드A모바일"]
+
+
+def test_same_name_alias_union_limit_keeps_grounded_primary_and_requests_review():
+    children = [f"서비스{index:02}" for index in range(21)]
+    text = "브랜드A가 운영하는 " + ", ".join(children) + "의 가입 혜택입니다."
+    record = video(text)
+    diagnostics = []
+    result = validate_video_advertisers(
+        record,
+        [
+            item("브랜드A", text, aliases=children[:20]),
+            item("브랜드A", text, aliases=children[20:]),
+        ],
+        diagnostics=diagnostics,
+    )
+    assert result[0]["name"] == "브랜드A" and len(result[0]["aliases"]) == 20
+    assert diagnostics == ["duplicate_advertiser_metadata_limit"]
+    assert validate_video_advertisers(record, result) == result
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_same_name_conflicting_nonpublic_roles_never_become_public(reverse):
+    text = "브랜드A 판매처 안내와 브랜드A 제휴 수수료 안내입니다."
+    rows = [item("브랜드A", text, kind="RETAILER"), item("브랜드A", text, kind="AFFILIATE")]
+    diagnostics = []
+    result = validate_video_advertisers(
+        video(text), rows[::-1] if reverse else rows, diagnostics=diagnostics
+    )
+    assert len(result) == 1 and result[0]["kind"] == "UNKNOWN"
+    assert diagnostics == ["conflicting_duplicate_advertiser_role"]

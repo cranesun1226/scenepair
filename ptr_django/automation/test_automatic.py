@@ -134,6 +134,42 @@ class AutomaticTests(TestCase):
         self.assertEqual(AutomaticBrand.objects.count(), 1)
         self.assertEqual(AutomaticEvidence.objects.count(), 2)
 
+    def test_duplicate_role_payload_keeps_grounded_public_candidate_and_is_partial(self):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                body = self.payload()
+                public = body["result"]["advertisers"][0]
+                affiliate_text = "브랜드A의 제휴 수수료 안내 https://affiliate.example/code"
+                body["result"]["record"]["description"] += "\n" + affiliate_text
+                affiliate = {
+                    **deepcopy(public),
+                    "kind": "AFFILIATE",
+                    "excerpt": affiliate_text,
+                    "link_indexes": [1],
+                }
+                body["result"]["advertisers"] = (
+                    [public, affiliate] if reverse else [affiliate, public]
+                )
+                counts = ingest(self.job, body)
+                self.assertEqual((counts["completed"], counts["partial"]), (1, 1))
+                self.assertEqual(ingest(self.job, body), counts)
+                self.assertEqual(AutomaticEvidence.objects.count(), 1)
+                edge = AutomaticEvidence.objects.get()
+                self.assertTrue(edge.active)
+                self.assertEqual(
+                    edge.source_links,
+                    [{"url": "https://brand.example/buy", "source": "DESCRIPTION"}],
+                )
+                observation = AutomaticObservation.objects.get()
+                self.assertEqual(observation.state, "PARTIAL")
+                self.assertEqual(
+                    observation.payload["diagnostics"]["normalization"],
+                    ["conflicting_duplicate_advertiser_role"],
+                )
+                self.assertEqual(
+                    AutomaticDecision.objects.get(receipt__key=body["key"]).state, "PARTIAL"
+                )
+
     def test_query_tokens_never_change_identity_or_appear_in_public_links(self):
         first, second = self.payload(), self.payload("LMNOPQRSTUV")
         second["result"]["record"]["description"] = second["result"]["record"][

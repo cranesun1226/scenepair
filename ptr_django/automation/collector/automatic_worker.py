@@ -15,7 +15,7 @@ from automation.collector.research_store import stamp, utcnow
 from automation.youtube_advertiser_contract import VERSION
 
 RUN_VERSION = 3
-CACHE_VERSION = 18
+CACHE_VERSION = 19
 
 
 def relation_retention_days(record):

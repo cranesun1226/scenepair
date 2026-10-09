@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from automation.automatic_contract import MODEL, canonical
+from automation.automatic_contract import MODEL
 from automation.youtube_advertiser_contract import (
     ALIAS_KINDS,
     KINDS,
@@ -241,7 +241,7 @@ class ResearchLLM:
         proposed = value.get("advertisers")
         if not isinstance(proposed, list) or len(proposed) > MAX_ADVERTISERS:
             raise LLMError("invalid_advertisers")
-        checked, reasons, seen = [], [], set()
+        checked, reasons = [], []
         for raw in proposed:
             try:
                 if (
@@ -290,14 +290,10 @@ class ResearchLLM:
                         )[0]
                     except (KeyError, TypeError, ValueError):
                         reasons.append("invalid_advertiser_alias")
-                key = canonical(base["name"])
-                if key in seen:
-                    continue
                 checked.append(base)
-                seen.add(key)
             except (KeyError, TypeError, ValueError) as exc:
                 reasons.append(str(exc) if isinstance(exc, ValueError) else "invalid_advertiser")
-        checked, normalization_reasons = normalize_advertisers(checked)
+        checked, normalization_reasons = normalize_advertisers(checked, links)
         reasons.extend(normalization_reasons)
         return {
             "advertisers": checked,

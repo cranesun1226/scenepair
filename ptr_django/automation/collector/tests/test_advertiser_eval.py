@@ -454,3 +454,14 @@ def test_frozen_unique_alias_duplicate_can_be_repaired_without_quality_failure()
     report = grade([value], {value["id"]: {"advertisers": [parent, child]}})
     assert report["passed"] == 1 and report["unresolved"] == 0
     assert (report["expected"], report["matched"], report["predicted"]) == (1, 1, 1)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_frozen_same_name_role_conflict_keeps_recall_but_is_unresolved(reverse):
+    text = "가온 제휴 수수료 안내와 가온 유료광고 구매 혜택입니다."
+    value = case(expected=["가온"], text=text)
+    rows = [item("가온", text, kind="AFFILIATE"), item("가온", text, kind="PAID")]
+    result = grade([value], {value["id"]: {"advertisers": rows[::-1] if reverse else rows}})
+    assert (result["expected"], result["matched"], result["predicted"]) == (1, 1, 1)
+    assert result["unresolved"] == 1 and result["passed"] == 0
+    assert result["results"][0]["error"] == ""
