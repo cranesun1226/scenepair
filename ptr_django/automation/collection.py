@@ -28,6 +28,9 @@ LEASE_SECONDS = 180
 REASONS = {
     "",
     "budget_exhausted",
+    "llm_rate_limited",
+    "llm_quota_exceeded",
+    "analysis_pending",
     "quotaExceeded",
     "dailyLimitExceeded",
     "network_error",
@@ -280,10 +283,17 @@ def clean_stats(value):
         "llm_search_calls",
         "completed",
         "held",
+        "discovered",
+        "analysis_pending",
+        "llm_input_tokens",
+        "llm_output_tokens",
+        "web_search_calls",
+        "llm_failed_calls",
+        "transcript_calls",
         *("rejected_" + reason for reason in FILTER_REASONS),
     }
     if not isinstance(value, dict) or any(
-        k not in allowed or type(v) is not int or not 0 <= v <= 1000000 for k, v in value.items()
+        k not in allowed or type(v) is not int or v < 0 for k, v in value.items()
     ):
         raise ValidationError("진행 정보 형식을 확인해 주세요.")
     return value
@@ -412,6 +422,13 @@ def internal_view(request, operation):
                 job.lease_token, job.lease_until = None, None
                 job.stats = {**job.stats, **clean_stats(body.get("stats", {}))}
                 job.save()
+                if job.kind == "automatic":
+                    from .models import AutomaticSchedule
+
+                    AutomaticSchedule.objects.filter(pk=1).update(
+                        next_run_at=timezone.now()
+                        + timedelta(minutes=5 if status == "PARTIAL" else 60)
+                    )
                 return JsonResponse({"status": job.status})
         return JsonResponse({"error": "operation"}, status=404)
     except PermissionDenied:

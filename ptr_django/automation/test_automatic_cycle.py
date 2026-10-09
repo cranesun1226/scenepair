@@ -131,7 +131,7 @@ class AutomaticCycleTests(TestCase):
         self.assertEqual(response.json(), {"video_ids": ["ABCDEFGHIJK"], "next_cursor": ""})
         self.assertEqual(self.post("refresh-videos", {**lease, "cursor": "bad"}).status_code, 409)
 
-    def test_partial_checkpoint_survives_daily_rescheduling(self):
+    def test_partial_checkpoint_survives_fast_rescheduling(self):
         import uuid
 
         lease, _ = self.leased()
@@ -148,6 +148,9 @@ class AutomaticCycleTests(TestCase):
             ).status_code,
             200,
         )
+        next_run = AutomaticSchedule.objects.get().next_run_at
+        self.assertGreater(next_run, timezone.now())
+        self.assertLess(next_run, timezone.now() + timedelta(minutes=6))
         AutomaticSchedule.objects.update(next_run_at=timezone.now() - timedelta(seconds=1))
         _, new = self.leased()
         self.assertEqual(new["checkpoint"], {"run_id": run_id})
@@ -188,8 +191,8 @@ class AutomaticCycleTests(TestCase):
             "YOUTUBE_API_KEY": "synthetic-key",
             "RESEARCH_OPENAI_API_KEY": "synthetic-key",
             "RESEARCH_BROWSER": "false",
-            "RESEARCH_LLM_DAILY_CALLS": "100",
-            "RESEARCH_LLM_DAILY_SEARCH_CALLS": "20",
+            "RESEARCH_LLM_DAILY_CALLS": "obsolete",
+            "RESEARCH_LLM_DAILY_SEARCH_CALLS": "obsolete",
             "RESEARCH_TRANSCRIPT_DAILY_CALLS": "0",
             "RESEARCH_LLM_APPROVED": "false",
         }
@@ -230,3 +233,44 @@ class AutomaticCycleTests(TestCase):
         self.assertEqual(response.status_code, 204)
         self.job.refresh_from_db()
         self.assertEqual(self.job.status, "QUEUED")
+
+    def test_new_usage_counts_and_provider_failure_preserve_pending_checkpoint(self):
+        lease, _ = self.leased()
+        stats = {
+            "discovered": 2000,
+            "analysis_pending": 1000,
+            "llm_input_tokens": 2000000,
+            "llm_output_tokens": 2000,
+            "web_search_calls": 30,
+            "llm_failed_calls": 1,
+            "transcript_calls": 50,
+        }
+        response = self.post(
+            "heartbeat",
+            {
+                **lease,
+                **self.caps,
+                "stats": stats,
+                "checkpoint": {"run_id": "00000000-0000-0000-0000-000000000001"},
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        response = self.post(
+            "finish", {**lease, "status": "PARTIAL", "reason": "llm_rate_limited", "stats": stats}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.checkpoint, {"run_id": "00000000-0000-0000-0000-000000000001"})
+        self.assertEqual(self.job.stats, stats)
+        self.assertLess(
+            AutomaticSchedule.objects.get().next_run_at, timezone.now() + timedelta(minutes=6)
+        )
+
+    def test_complete_cycle_checks_new_videos_in_one_hour(self):
+        lease, _ = self.leased()
+        self.assertEqual(
+            self.post("finish", {**lease, "status": "COMPLETE", "reason": ""}).status_code, 200
+        )
+        next_run = AutomaticSchedule.objects.get().next_run_at
+        self.assertGreater(next_run, timezone.now() + timedelta(minutes=59))
+        self.assertLess(next_run, timezone.now() + timedelta(minutes=61))

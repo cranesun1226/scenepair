@@ -33,17 +33,6 @@ class Command(BaseCommand):
             require_manager(actor)
         except PermissionDenied:
             raise CommandError("자동 수집 담당자의 운영 권한을 확인해 주세요.") from None
-        for field, default, minimum in [
-            ("RESEARCH_LLM_DAILY_CALLS", "100", 1),
-            ("RESEARCH_LLM_DAILY_SEARCH_CALLS", "20", 1),
-            ("RESEARCH_TRANSCRIPT_DAILY_CALLS", "30", 0),
-        ]:
-            try:
-                value = int(os.getenv(field, default))
-                if not minimum <= value <= 1000:
-                    raise ValueError
-            except ValueError:
-                raise CommandError("자동 수집 호출 예산을 확인해 주세요.") from None
         if (
             os.getenv("RESEARCH_BROWSER", "false").lower() == "true"
             and os.getenv("RESEARCH_IMAGE_TARGET", "production") != "browser"

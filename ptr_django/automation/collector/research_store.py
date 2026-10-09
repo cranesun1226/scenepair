@@ -99,6 +99,12 @@ class Store:
             )
         ]
 
+    def job(self, run_id, key):
+        row = self.connection.execute(
+            "SELECT payload FROM jobs WHERE run_id=? AND key=?", (run_id, key)
+        ).fetchone()
+        return json.loads(row[0]) if row else None
+
     def save_job(self, run_id, job):
         self.connection.execute(
             "INSERT INTO jobs VALUES (?,?,?) ON CONFLICT(run_id,key) DO UPDATE SET payload=excluded.payload",

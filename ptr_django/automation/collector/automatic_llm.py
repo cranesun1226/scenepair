@@ -22,6 +22,10 @@ class LLMError(Exception):
         super().__init__(reason)
         self.feedback = feedback or {}
 
+    @property
+    def provider_limited(self):
+        return str(self) in {"llm_rate_limited", "llm_quota_exceeded"}
+
 
 def object_schema(properties):
     return {
@@ -105,6 +109,7 @@ class ResearchLLM:
     def __init__(self, key, reserve, client=None):
         self.key, self.reserve = key, reserve
         self.calls = []
+        self.observe = None
         self.last_keywords = {}
         self.client = client or httpx.Client(timeout=90, trust_env=False)
 
@@ -157,6 +162,22 @@ class ResearchLLM:
                 headers={"Authorization": "Bearer " + self.key},
                 json=payload,
             )
+            if response.status_code in {402, 429}:
+                try:
+                    code = response.json().get("error", {}).get("code", "")
+                except (ValueError, AttributeError):
+                    code = ""
+                reason = (
+                    "llm_quota_exceeded"
+                    if code in {"insufficient_quota", "billing_hard_limit_reached"}
+                    or response.status_code == 402
+                    else "llm_rate_limited"
+                )
+                try:
+                    delay = max(1, min(86400, float(response.headers.get("retry-after", "60"))))
+                except ValueError:
+                    delay = 60
+                raise LLMError(reason, {"retry_seconds": delay})
             response.raise_for_status()
             result = response.json()
             if result.get("status") != "completed":
@@ -187,13 +208,19 @@ class ResearchLLM:
                         for a in part.get("annotations", [])
                         if a.get("type") == "url_citation"
                     )
-            measurement.update(status="COMPLETE", usage=result.get("usage", {}))
+            measurement.update(
+                status="COMPLETE",
+                usage=result.get("usage", {}),
+                web_search_calls=sum(item.get("type") == "web_search_call" for item in output),
+            )
             return value, sources
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             # 공급자의 오류 본문/요청/키/제목을 예외와 로그에 넣지 않는다. 과금 불명확 요청은 즉시 반복하지 않는다.
             raise LLMError("llm_request_failed") from None
         finally:
             measurement["seconds"] = round(time.monotonic() - started, 3)
+            if self.observe:
+                self.observe(measurement)
 
     def candidates(self, record):
         data = {key: record.get(key, "") for key in ("title", "description")}

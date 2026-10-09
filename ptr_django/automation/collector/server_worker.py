@@ -174,7 +174,21 @@ class LimitedClient:
                     class Request:
                         def execute(self):
                             budget.before(name, parameters)
-                            return request.execute()
+                            from googleapiclient.errors import HttpError
+
+                            try:
+                                return request.execute()
+                            except HttpError as exc:
+                                failure = getattr(budget, "failed", None)
+                                if failure:
+                                    try:
+                                        reason = json.loads(exc.content)["error"]["errors"][0][
+                                            "reason"
+                                        ]
+                                    except (ValueError, KeyError, IndexError, TypeError):
+                                        reason = "api_error"
+                                    failure(name, reason)
+                                raise
 
                     return Request()
 
@@ -357,7 +371,9 @@ def process(remote, job, directory, settings, client_factory=build_client):
             if response.get("stop"):
                 raise Stopped()
 
-        budget = Budget(heartbeat)
+        from automation.collector.automatic_limits import AutomaticBudget
+
+        budget = AutomaticBudget(heartbeat)
         with Store(Path(directory) / "automatic") as store, store.locked():
             with LeaseHeartbeat(heartbeat, budget.stats) as pulse:
                 budget.heartbeat = pulse

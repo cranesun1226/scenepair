@@ -16,18 +16,19 @@ from automation.automatic_contract import (
     relationship_attributes,
 )
 from automation.collector.automatic_company import AutomaticCompanyResearch
+from automation.collector.automatic_discovery import discover, extend_window, resumable_reason
 from automation.collector.automatic_llm import LLMError, ResearchLLM, grounded_relation
 from automation.collector.relationship_fallback import refine_relationships
 from automation.collector.relationship_sources import company_link_leads, supplement
-from automation.collector.research import APIError, details, execute
+from automation.collector.research import APIError
 from automation.collector.research_http import FetchError
 from automation.collector.research_store import stamp, utcnow
 from automation.collector.transcript_source import (
     CachedTranscript,
     fetch_free_transcript,
-    fetch_transcript,
 )
 
+RUN_VERSION = 2
 CACHE_VERSION = 17
 RELATION_VERSION = 7
 COMPANY_VERSION = 4
@@ -46,10 +47,6 @@ def relation_retention_days(record):
         return max(0, min(30, (fetched + timedelta(days=30) - utcnow()).total_seconds() / 86400))
     except (KeyError, TypeError, ValueError):
         return 0
-
-
-class AutomaticBudgetExceeded(Exception):
-    pass
 
 
 class AutomaticCache:
@@ -97,11 +94,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     if not checkpoint:
         now = utcnow()
         watermark = cache.get("watermark")
-        since = now - timedelta(days=options["days"])
+        since = now - timedelta(days=min(7, options["days"]))
         if watermark and watermark.get("covered_until"):
             # 완료 시각 대신 실제 검색한 상한부터 재개하고 경계를 하루 겹친다.
             covered = datetime.fromisoformat(watermark["covered_until"])
-            since = min(now, covered) - timedelta(days=1)
+            since = max(since, min(now, covered) - timedelta(days=1))
         run = store.new_run(since, now, store.directory / "exports")
         # 한 날짜 구간을 모두 읽고 다음 구간으로 이동한다. 첫 페이지를 반복하지 않는다.
         until = now
@@ -154,41 +151,53 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 },
             )
         heartbeat(budget.stats, {"run_id": run["id"]})
-    if run.get("automatic_version", VERSION) != VERSION:
+    if run.get("automatic_version", VERSION) not in {VERSION, RUN_VERSION}:
         raise LLMError("policy_changed")
-    run["automatic_version"] = VERSION
+    run["automatic_version"] = RUN_VERSION
     run["algorithm_version"] = CACHE_VERSION
+    # 새 대기열을 만든 뒤 실패해도 구 worker가 이 체크포인트를 실행하지 않는다.
+    store.save_run(run)
     credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
     budget.stats.update(llm_calls=0, llm_search_calls=0, completed=0, held=0)
-    day_key = "budget:" + utcnow().date().isoformat()
-    daily = cache.get(day_key) or {"calls": 0, "searches": 0}
-    max_calls = max(1, min(1000, int(os.getenv("RESEARCH_LLM_DAILY_CALLS", "100"))))
-    max_search = max(1, min(1000, int(os.getenv("RESEARCH_LLM_DAILY_SEARCH_CALLS", "20"))))
 
+    # 총량으로 중단하지 않고 시도량만 기록한다. 외부 제공자의 제한은 별도로 처리한다.
     def reserve(search):
         budget.check()
-        if daily["calls"] >= max_calls or search and daily["searches"] + 2 > max_search:
-            raise AutomaticBudgetExceeded
-        # 송신 전에 예산을 예약한다. 재시작·응답 유실도 무제한 과금하지 않는다.
-        daily["calls"] += 1
-        daily["searches"] += 2 if search else 0
-        cache.set(day_key, daily, days=2)
+        pause = cache.get("llm-pause")
+        if pause and datetime.fromisoformat(pause["retry_at"]) > utcnow():
+            raise LLMError(pause["reason"])
         budget.stats["llm_calls"] += 1
-        budget.stats["llm_search_calls"] += 2 if search else 0
+        budget.stats["llm_search_calls"] += int(search)
         heartbeat(budget.stats, {"run_id": run["id"]})
-
-    transcript_limit = max(0, min(1000, int(os.getenv("RESEARCH_TRANSCRIPT_DAILY_CALLS", "30"))))
 
     def reserve_transcript():
         budget.check()
-        if daily.get("transcripts", 0) >= transcript_limit:
-            raise AutomaticBudgetExceeded
-        daily["transcripts"] = daily.get("transcripts", 0) + 1
-        cache.set(day_key, daily, days=2)
         budget.stats["transcript_calls"] = budget.stats.get("transcript_calls", 0) + 1
         heartbeat(budget.stats, {"run_id": run["id"]})
 
+    if hasattr(budget, "bind_cache"):
+        budget.bind_cache(cache)
+    extend_window(store, run, options)
+    discovery_reason = discover(store, run, client, budget, heartbeat)
     llm = ResearchLLM(os.getenv("RESEARCH_OPENAI_API_KEY", ""), reserve)
+
+    def observe(measurement):
+        usage = measurement.get("usage") or {}
+        values = {
+            "llm_input_tokens": usage.get("input_tokens", 0),
+            "llm_output_tokens": usage.get("output_tokens", 0),
+            "web_search_calls": measurement.get("web_search_calls", 0),
+            "llm_failed_calls": int(measurement["status"] != "COMPLETE"),
+        }
+        key = "usage:" + utcnow().date().isoformat()
+        daily = cache.get(key) or {}
+        for field, value in values.items():
+            if type(value) is int and value >= 0:
+                budget.stats[field] = budget.stats.get(field, 0) + value
+                daily[field] = daily.get(field, 0) + value
+        cache.set(key, daily, days=30)
+
+    llm.observe = observe
     researcher = AutomaticCompanyResearch(
         llm, browser=os.getenv("RESEARCH_BROWSER", "false").lower() == "true"
     )
@@ -210,44 +219,34 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         page.pop("outbox", None)
         page.pop("outbox_algorithm", None)
         page["index"] = page.get("index", 0) + 1
+        current = page.pop("pending_record", None)
+        if current:
+            page.update(records=[current], index=0, done=False)
         store.save_job(run["id"], page)
 
+    llm_paused = False
+    next_discovery = utcnow() + timedelta(hours=1)
     try:
         # refresh를 먼저 처리하여 원문 변경 시 오래된 공개 근거를 빨리 차단한다.
         for page in sorted(
-            store.jobs(run["id"]), key=lambda p: not p["key"].startswith("refresh:")
+            (p for p in store.jobs(run["id"]) if not p["key"].startswith("scan:")),
+            key=lambda p: not p["key"].startswith("refresh:"),
         ):
+            # 긴 분석도 다음 날의 YouTube 할당량·최신 영상 확보를 막지 않는다.
+            if utcnow() >= next_discovery:
+                extend_window(store, run, options)
+                discovery_reason = discover(store, run, client, budget, heartbeat)
+                next_discovery = utcnow() + timedelta(hours=1)
+            page = store.job(run["id"], page["key"])
             if page["done"]:
                 continue
             while True:
                 budget.check()
                 transmit(page)
                 if "records" not in page:
-                    if "ids" in page:
-                        ids, token = page["ids"], None
-                    else:
-                        params = {
-                            "part": "snippet",
-                            "type": "video",
-                            "videoPaidProductPlacement": "true",
-                            "order": "viewCount",
-                            "publishedAfter": page["since"],
-                            "publishedBefore": page["until"],
-                            "relevanceLanguage": "ko",
-                            "maxResults": 50,
-                        }
-                        if page.get("token"):
-                            params["pageToken"] = page["token"]
-                        response = execute(client.search().list(**params))
-                        ids = list(
-                            dict.fromkeys(
-                                item["id"]["videoId"] for item in response.get("items", [])
-                            )
-                        )
-                        token = response.get("nextPageToken")
-                    page["records"] = details(client, ids, [page["key"]]) if ids else []
-                    page["next_token"], page["index"] = token, 0
-                    store.save_job(run["id"], page)
+                    # 아직 상세를 받지 못한 갱신은 다음 실행에서 다시 조회한다.
+                    break
+                retry_reason = ""
                 while page["index"] < len(page["records"]):
                     record = page["records"][page["index"]]
                     budget.check()
@@ -256,6 +255,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                         store.save_job(run["id"], page)
                         continue
                     store.save_video(record)
+                    retry_reason = ""
+                    retry_seconds = 60
                     result = {
                         "version": VERSION,
                         "model": MODEL,
@@ -393,24 +394,13 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                             ):
                                 try:
                                     transcript_fetch = None
-                                    key = os.getenv("RESEARCH_TRANSCRIPT_API_KEY", "")
-                                    provider = os.getenv("RESEARCH_TRANSCRIPT_PROVIDER", "youtube")
-                                    if transcript_limit and (
-                                        provider == "youtube" or (provider == "supadata" and key)
-                                    ):
-
-                                        def fetch_source(value):
-                                            return (
-                                                fetch_free_transcript(value, reserve_transcript)
-                                                if provider == "youtube"
-                                                else fetch_transcript(
-                                                    value, key, reserve_transcript
-                                                )
-                                            )
-
-                                        transcript_fetch = CachedTranscript(
-                                            cache, fetch_source, provider
-                                        )
+                                    transcript_fetch = CachedTranscript(
+                                        cache,
+                                        lambda value: fetch_free_transcript(
+                                            value, reserve_transcript
+                                        ),
+                                        "youtube",
+                                    )
 
                                     relations, link_review = refine_relationships(
                                         record,
@@ -428,6 +418,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                         )
                                     result["video_link_review"] = link_review
                                 except (LLMError, ValueError) as exc:
+                                    if str(exc) in {"llm_rate_limited", "llm_quota_exceeded"}:
+                                        raise
                                     result["video_link_review"] = {
                                         "status": "UNRESOLVED",
                                         "reason": str(exc)
@@ -511,7 +503,10 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                             item.update(cached)
                                 except (LLMError, FetchError) as exc:
                                     result["reason"] = str(exc)
-                                    if relation["kind"] in {"PAID", "AD_LINK"}:
+                                    if str(exc) in {"llm_rate_limited", "llm_quota_exceeded"}:
+                                        retry_reason = str(exc)
+                                        retry_seconds = exc.feedback.get("retry_seconds", 60)
+                                    if relation["kind"] in {"PAID", "AD_LINK"} and not retry_reason:
                                         cache.set(
                                             company_key,
                                             {"held_reason": str(exc)},
@@ -526,11 +521,42 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                         )
                         except (LLMError, FetchError) as exc:
                             result["reason"] = str(exc)
+                            if str(exc) in {"llm_rate_limited", "llm_quota_exceeded"}:
+                                retry_reason = str(exc)
+                                retry_seconds = exc.feedback.get("retry_seconds", 60)
+                        except APIError as exc:
+                            retry_reason = resumable_reason(exc)
+                    if retry_reason:
+                        if retry_reason in {"llm_rate_limited", "llm_quota_exceeded"}:
+                            llm_paused = True
+                            pause = cache.get("llm-pause")
+                            # 대기 중 재claim은 공급자가 정한 기한을 단축하거나 연장하지 않는다.
+                            if not pause or datetime.fromisoformat(pause["retry_at"]) <= utcnow():
+                                cache.set(
+                                    "llm-pause",
+                                    {
+                                        "reason": retry_reason,
+                                        "retry_at": (
+                                            utcnow()
+                                            + timedelta(
+                                                seconds=retry_seconds
+                                                if retry_reason == "llm_rate_limited"
+                                                else 3600
+                                            )
+                                        ).isoformat(),
+                                    },
+                                    days=1,
+                                )
+                        discovery_reason = discovery_reason or retry_reason
+                        store.save_job(run["id"], page)
+                        break
                     page["outbox"] = {"key": str(uuid.uuid4()), "result": result}
                     page["outbox_algorithm"] = CACHE_VERSION
                     store.save_job(run["id"], page)
                     transmit(page)
                     heartbeat(budget.stats, {"run_id": run["id"]})
+                if retry_reason:
+                    break
                 token = page.pop("next_token", None)
                 if token:
                     if token in page.get("seen", []):
@@ -543,13 +569,22 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 store.save_job(run["id"], page)
                 if page["done"]:
                     break
+            if llm_paused:
+                break
+        remaining = store.jobs(run["id"])
+        pending = any(not p["done"] for p in remaining)
+        budget.stats["analysis_pending"] = sum(
+            max(0, len(p.get("records", p.get("ids", []))) - p.get("index", 0))
+            for p in remaining
+            if not p["done"] and not p["key"].startswith("scan:")
+        )
+        if pending:
+            store.save_run(run)
+            return "PARTIAL", discovery_reason or "analysis_pending"
         run["complete"] = True
         store.save_run(run)
         cache.set("watermark", {"covered_until": run["until"]}, days=3650)
         return "COMPLETE", ""
-    except AutomaticBudgetExceeded:
-        store.save_run(run)
-        return "PARTIAL", "budget_exhausted"
     finally:
         llm.client.close()
         researcher.http.client.close()

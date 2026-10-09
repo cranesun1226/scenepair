@@ -21,6 +21,8 @@ def refine_relationships(record, relations, llm, transcript_fetch=None, *, infer
         try:
             review = review_promotions(llm, record)
         except LLMError as exc:
+            if isinstance(exc, LLMError) and exc.provider_limited:
+                raise
             review = {"findings": [], "promotion_review_failed": True, "reason": str(exc)}
         promotion_review = dict(review)
         owned_names = {
@@ -54,7 +56,9 @@ def refine_relationships(record, relations, llm, transcript_fetch=None, *, infer
                 review = review_links(
                     llm, retrieve_evidence(record, record["transcript_source"]["text"])
                 )
-            except (LLMError, ValueError):
+            except (LLMError, ValueError) as exc:
+                if isinstance(exc, LLMError) and exc.provider_limited:
+                    raise
                 review["transcript_status"] = "transcript_review_failed"
             advertisements = [
                 f
