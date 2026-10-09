@@ -297,14 +297,11 @@ def list_view(request):
     require_verified_creator(request.user)
     limit, offset = parse_page(request.GET)
     query = visible_advertisers(summary=True).exclude(linked_business__user=request.user)
-    keyword = str(request.GET.get("keyword", "")).strip()[:120]
+    from .search import match_reasons, search_advertisers, search_terms, top_keywords
+
+    keyword, compact = search_terms(request.GET.get("keyword", ""))
     if keyword:
-        query = query.filter(
-            Q(name__icontains=keyword)
-            | Q(website__icontains=keyword)
-            | Q(description__icontains=keyword)
-            | Q(products__icontains=keyword)
-        )
+        query = search_advertisers(query, keyword, compact)
     ordering = request.GET.get("ordering", "recent")
     if ordering not in {"recent", "ppl"}:
         raise ValidationError("정렬 조건을 확인해 주세요.")
@@ -334,7 +331,12 @@ def list_view(request):
         order = (F("last_ppl_checked_on").desc(nulls_last=True), "-ppl_videos")
     else:
         order = ()
+    # 검색 중에는 이름·브랜드 일치, 키워드·제품 일치, 그 밖의 일치 순으로 먼저 놓는다.
+    if keyword:
+        order = ("search_rank", *order)
     entries = list(query.order_by(*order, "-published_at", "pk")[offset : offset + limit])
+    keywords = top_keywords([entry.pk for entry in entries]) if entries else {}
+    reasons = match_reasons(entries, keyword, compact) if keyword and entries else {}
     mine = mine_for(request.user, entries, request.GET.get("channel_id"))
     from .inquiries import directory_contacts
 
@@ -350,6 +352,8 @@ def list_view(request):
                     **advertiser_data(entry),
                     "my_pitch": mine.get(entry.pk),
                     "contact_thread": contacts.get(str(entry.pk)),
+                    "keywords": keywords.get(entry.pk, []),
+                    "match": reasons.get(entry.pk),
                 }
                 for entry in entries
             ],

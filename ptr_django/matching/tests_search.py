@@ -1,0 +1,129 @@
+from datetime import timedelta
+
+from django.test import TestCase
+from django.utils import timezone
+
+from .models import AdvertisingCandidate, CompanyDirectoryEntry
+from .tests_home import HomeTests
+
+
+class SearchTests(TestCase):
+    def setUp(self):
+        HomeTests.setUp(self)
+
+    def company(self, *args, **kwargs):
+        return HomeTests.company(self, *args, **kwargs)
+
+    def automatic(self, entry, evidence, keywords, product="", brand=None):
+        from automation.models import AutomaticBrand, AutomaticEvidence
+
+        video_id = evidence.url.rsplit("=", 1)[1]
+        candidate = AdvertisingCandidate.objects.create(video_id=video_id, url=evidence.url)
+        brand = AutomaticBrand.objects.create(
+            identity_key=video_id,
+            brand=brand or entry.name,
+            company=entry,
+            website=entry.website,
+            verified_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        return AutomaticEvidence.objects.create(
+            evidence=evidence,
+            candidate=candidate,
+            brand=brand,
+            product=product,
+            keywords=keywords,
+            excerpt="원문",
+            verified_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+
+    def search(self, query):
+        response = self.client.get("/api/matching/advertisers/", {"keyword": query})
+        self.assertEqual(response.status_code, 200)
+        return response.json()["advertisers"]
+
+    def test_keywords_products_and_brands_find_advertisers_with_reason(self):
+        sun, (sun_video,) = self.company("햇살화장품", [("AAAAAAAAAA1", "채널 가", self.today)])
+        self.automatic(sun, sun_video, ["선크림", "자외선 차단제"], product="톤업 크림")
+        named, _ = self.company("선크림연구소")
+        app, (app_video,) = self.company("머니랩", [("BBBBBBBBBB1", "채널 나", self.today)])
+        self.automatic(app, app_video, ["가계부 앱"], product="머니플래너", brand="머니플래너")
+
+        rows = self.search("선 크림")
+        self.assertEqual(
+            [(row["name"], row["match"]["field"]) for row in rows],
+            [("햇살화장품", "keyword")],
+        )
+        self.assertEqual(rows[0]["match"]["value"], "선크림")
+        self.assertEqual(rows[0]["keywords"], ["선크림", "자외선 차단제"])
+        # 이름·브랜드 일치가 키워드 일치보다 먼저 온다.
+        rows = self.search("선크림")
+        self.assertEqual([row["name"] for row in rows], ["선크림연구소", "햇살화장품"])
+        self.assertEqual(rows[0]["match"], {"field": "name", "value": "선크림연구소"})
+        self.assertEqual(self.search("톤업")[0]["match"]["field"], "product")
+        self.assertEqual(
+            self.search("머니플래너")[0]["match"], {"field": "brand", "value": "머니플래너"}
+        )
+        self.assertEqual(self.search("가계부")[0]["name"], "머니랩")
+        self.assertEqual(self.search("없는 검색어"), [])
+        self.assertIsNone(
+            self.client.get("/api/matching/advertisers/").json()["advertisers"][0]["match"]
+        )
+        self.assertEqual(named.evidence.filter(source="YOUTUBE").count(), 0)
+
+    def test_hidden_or_expired_sources_are_not_searchable(self):
+        from automation.models import EvidenceContext
+
+        entry, (evidence,) = self.company("조용한 기업", [("CCCCCCCCCC1", "채널 다", self.today)])
+        automatic = self.automatic(entry, evidence, ["무선 청소기"])
+        self.assertEqual(len(self.search("청소기")), 1)
+        automatic.active = False
+        automatic.save()
+        self.assertEqual(self.search("청소기"), [])
+        # 만료된 API 제목은 화면에서 숨기므로 검색 근거로도 쓰지 않는다.
+        other, (titled,) = self.company("제목 기업", [("DDDDDDDDDD1", "채널 라", self.today)])
+        self.assertEqual(self.search("제목 기업 영상")[0]["match"]["field"], "title")
+        candidate = AdvertisingCandidate.objects.create(video_id="DDDDDDDDDD1", url=titled.url)
+        titled.candidate = candidate
+        titled.save()
+        EvidenceContext.objects.create(
+            evidence=titled,
+            candidate=candidate,
+            company=other,
+            reviewed_at=timezone.now(),
+            api_metadata_expires_at=timezone.now() - timedelta(seconds=1),
+        )
+        self.assertEqual(self.search("제목 기업 영상"), [])
+        hidden = CompanyDirectoryEntry.objects.create(
+            name="청소기 비공개", website="https://hidden.example.com"
+        )
+        self.assertNotIn(str(hidden.pk), str(self.search("청소기 비공개")))
+
+    def test_video_search_and_weekly_keywords(self):
+        from .home import home_data
+        from .search import weekly_keywords
+
+        sun, (first,) = self.company("햇살화장품", [("EEEEEEEEEE1", "채널 마", self.today)])
+        self.automatic(sun, first, ["선크림", "자외선 차단제", "톤업 크림"])
+        app, (second,) = self.company("머니랩", [("FFFFFFFFFF1", "채널 바", self.today)])
+        self.automatic(app, second, ["선 크림"])
+        response = self.client.get("/api/matching/videos/", {"q": "선크림"})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["total"], 2)
+        self.assertEqual(data["videos"][0]["keywords"], ["선 크림"])
+        self.assertEqual(
+            self.client.get("/api/matching/videos/", {"q": "가계부"}).json()["total"], 0
+        )
+        self.assertEqual(self.client.get("/api/matching/videos/").json()["total"], 2)
+        since = timezone.now() - timedelta(days=7)
+        entries = CompanyDirectoryEntry.objects.filter(status="PUBLISHED")
+        ranked = weekly_keywords(entries, since, minimum=2)
+        self.assertEqual(ranked["sample"], 2)
+        self.assertEqual(ranked["items"][0], {"keyword": "선크림", "videos": 2})
+        # 표본이 기준보다 적으면 순위를 만들지 않는다.
+        self.assertEqual(home_data(self.user)["keywords"]["items"], [])
+        self.assertEqual(home_data(self.user)["keywords"]["sample"], 2)
+        self.client.logout()
+        self.assertEqual(self.client.get("/api/matching/videos/").status_code, 401)
