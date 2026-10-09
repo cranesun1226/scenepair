@@ -465,3 +465,18 @@ def test_frozen_same_name_role_conflict_keeps_recall_but_is_unresolved(reverse):
     assert (result["expected"], result["matched"], result["predicted"]) == (1, 1, 1)
     assert result["unresolved"] == 1 and result["passed"] == 0
     assert result["results"][0]["error"] == ""
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_frozen_same_name_scope_ambiguity_is_unresolved_even_with_correct_name_and_links(reverse):
+    text = "가온 서울 매장 할인 https://seoul-cafe.example/offer 가온 부산 매장 예약 https://busan-cafe.example/offer"
+    value = case(expected=["가온"], text=text)
+    value["expected_links"] = [
+        ["가온", "https://seoul-cafe.example/offer"],
+        ["가온", "https://busan-cafe.example/offer"],
+    ]
+    rows = [item("가온", text, link_indexes=[0]), item("가온", text, link_indexes=[1])]
+    result = grade([value], {"many": {"advertisers": rows[::-1] if reverse else rows}})
+    assert (result["expected"], result["predicted"], result["matched"]) == (1, 1, 1)
+    assert result["unresolved"] == 1 and result["passed"] == 0
+    assert result["results"][0]["missing_links"] == result["results"][0]["wrong_links"] == []

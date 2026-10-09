@@ -915,3 +915,51 @@ def test_same_name_conflict_is_delivered_once_then_durably_retried_without_succe
             ).fetchone()[0]
             == 0
         )
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_same_excerpt_same_name_different_host_candidates_keep_separate_links(reverse):
+    value = {
+        **record(),
+        "description": "브랜드A 서울 매장 할인 https://seoul-cafe.example/offer 브랜드A 부산 매장 예약 https://busan-cafe.example/offer",
+    }
+    rows = [raw(link_indexes=[0], keywords=["할인"]), raw(link_indexes=[1], keywords=["예약"])]
+    llm, calls = model(rows[::-1] if reverse else rows)
+    result = llm.advertisers(value)
+    assert len(calls) == 1 and len(result["advertisers"]) == 2
+    assert {tuple(row["link_indexes"]) for row in result["advertisers"]} == {(0,), (1,)}
+    assert all(len(row["links"]) == 1 for row in result["advertisers"])
+    assert result["diagnostics"] == {
+        "rejected_count": 1,
+        "rejected_reasons": ["ambiguous_same_name_scope"],
+    }
+
+
+def test_same_name_scope_ambiguity_is_delivered_and_durably_retried_without_success_cache(
+    tmp_path, monkeypatch
+):
+    value = {
+        **record(),
+        "description": "브랜드A 서울 매장 할인 https://seoul-cafe.example/offer 브랜드A 부산 매장 예약 https://busan-cafe.example/offer",
+    }
+    llm, calls = model([raw(link_indexes=[0]), raw(link_indexes=[1])])
+    with Store(tmp_path) as store:
+        run, job = queue(store, [value])
+        result, remote = invoke(store, job, llm, monkeypatch)
+        assert result == ("PARTIAL", "analysis_pending") and len(calls) == 1
+        sent = [
+            call.args[1]["result"]
+            for call in remote.post.call_args_list
+            if call.args[0] == "automatic-results"
+        ]
+        assert len(sent) == 1 and len(sent[0]["advertisers"]) == 2
+        assert {tuple(row["link_indexes"]) for row in sent[0]["advertisers"]} == {(0,), (1,)}
+        page = store.jobs(run["id"])[0]
+        assert page["index"] == 0 and not page["done"] and page["retry_at"]
+        assert page["validation_feedback"]["rejected_reasons"] == ["ambiguous_same_name_scope"]
+        assert (
+            store.connection.execute(
+                "SELECT count(*) FROM automatic_cache WHERE key LIKE 'advertisers:%'"
+            ).fetchone()[0]
+            == 0
+        )

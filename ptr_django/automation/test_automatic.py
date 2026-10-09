@@ -170,6 +170,58 @@ class AutomaticTests(TestCase):
                     AutomaticDecision.objects.get(receipt__key=body["key"]).state, "PARTIAL"
                 )
 
+    def test_same_name_disjoint_scopes_create_two_profiles_for_one_video_and_are_partial(self):
+        first = "브랜드A 서울 매장 할인 https://seoul-cafe.example/offer"
+        second = "브랜드A 부산 매장 예약 https://busan-cafe.example/offer"
+        identities = None
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                body = self.payload()
+                body["result"]["record"]["description"] = first + "\n" + second
+                base = body["result"]["advertisers"][0]
+                rows = [
+                    {**deepcopy(base), "excerpt": first, "link_indexes": [0], "keywords": ["할인"]},
+                    {
+                        **deepcopy(base),
+                        "excerpt": second,
+                        "link_indexes": [1],
+                        "keywords": ["예약"],
+                    },
+                ]
+                body["result"]["advertisers"] = rows[::-1] if reverse else rows
+                counts = ingest(self.job, body)
+                self.assertEqual(
+                    (counts["completed"], counts["videos"], counts["partial"]), (2, 1, 1)
+                )
+                self.assertEqual(ingest(self.job, body), counts)
+                self.assertEqual(AdvertisingCandidate.objects.count(), 1)
+                self.assertEqual(AutomaticEvidence.objects.filter(active=True).count(), 2)
+                profiles = set(
+                    CompanyDirectoryEntry.objects.filter(origin="YOUTUBE").values_list(
+                        "id", flat=True
+                    )
+                )
+                self.assertEqual(len(profiles), 2)
+                if identities is not None:
+                    self.assertEqual(profiles, identities)
+                identities = profiles
+                self.assertEqual(
+                    {
+                        tuple(link["url"] for link in edge.source_links)
+                        for edge in AutomaticEvidence.objects.all()
+                    },
+                    {("https://seoul-cafe.example/offer",), ("https://busan-cafe.example/offer",)},
+                )
+                observation = AutomaticObservation.objects.get()
+                self.assertEqual(observation.state, "PARTIAL")
+                self.assertEqual(
+                    observation.payload["diagnostics"]["normalization"],
+                    ["ambiguous_same_name_scope"],
+                )
+                self.assertEqual(
+                    AutomaticDecision.objects.get(receipt__key=body["key"]).state, "PARTIAL"
+                )
+
     def test_query_tokens_never_change_identity_or_appear_in_public_links(self):
         first, second = self.payload(), self.payload("LMNOPQRSTUV")
         second["result"]["record"]["description"] = second["result"]["record"][

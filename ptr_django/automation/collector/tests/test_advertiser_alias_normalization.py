@@ -301,3 +301,105 @@ def test_same_name_conflicting_nonpublic_roles_never_become_public(reverse):
     )
     assert len(result) == 1 and result[0]["kind"] == "UNKNOWN"
     assert diagnostics == ["conflicting_duplicate_advertiser_role"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("shared_excerpt", [False, True])
+def test_same_name_disjoint_public_host_scopes_stay_independent_and_idempotent(
+    reverse, shared_excerpt
+):
+    first = "브랜드A 서울 매장 할인 https://seoul-cafe.example/offer"
+    second = "브랜드A 부산 매장 예약 https://busan-cafe.example/offer"
+    text = first + "\n" + second
+    record = video(text)
+    rows = [
+        item("브랜드A", text if shared_excerpt else first, link_indexes=[0], keywords=["할인"]),
+        item("브랜드A", text if shared_excerpt else second, link_indexes=[1], keywords=["예약"]),
+    ]
+    before = deepcopy(rows)
+    diagnostics = []
+    result = validate_video_advertisers(
+        record, rows[::-1] if reverse else rows, diagnostics=diagnostics
+    )
+    assert rows == before and diagnostics == ["ambiguous_same_name_scope"]
+    assert len(result) == 2 and all(row["name"] == "브랜드A" for row in result)
+    assert {(row["links"][0]["url"], tuple(row["keywords"])) for row in result} == {
+        ("https://seoul-cafe.example/offer", ("할인",)),
+        ("https://busan-cafe.example/offer", ("예약",)),
+    }
+    assert all(len(row["links"]) == 1 and row["promoted_names"] == ["브랜드A"] for row in result)
+    again = []
+    assert validate_video_advertisers(record, result, diagnostics=again) == result
+    assert again == diagnostics
+
+
+def test_one_model_item_with_two_hosts_does_not_infer_same_name_ambiguity():
+    text = "브랜드A 광고 안내 https://brand.example/info https://service.example/join"
+    diagnostics = []
+    result = validate_video_advertisers(
+        video(text), [item("브랜드A", text, link_indexes=[0, 1])], diagnostics=diagnostics
+    )
+    assert len(result) == 1 and len(result[0]["links"]) == 2 and diagnostics == []
+
+
+def test_ambiguous_group_still_coalesces_same_host_repeats_without_borrowing_other_scope():
+    text = "브랜드A 광고 https://seoul-cafe.example/a https://seoul-cafe.example/b https://busan-cafe.example/a"
+    diagnostics = []
+    result = validate_video_advertisers(
+        video(text),
+        [item("브랜드A", text, link_indexes=[index]) for index in range(3)],
+        diagnostics=diagnostics,
+    )
+    assert len(result) == 2 and diagnostics == ["ambiguous_same_name_scope"]
+    assert {tuple(row["link_indexes"]) for row in result} == {(0, 1), (2,)}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_ambiguous_name_cannot_absorb_aliases_or_be_absorbed_but_unrelated_alias_still_merges(
+    reverse,
+):
+    text = "브랜드A의 서비스B와 브랜드C의 서비스 브랜드A를 안내합니다. 브랜드D의 서비스E 가입 혜택입니다. https://seoul-cafe.example/a https://busan-cafe.example/a https://other.example/e"
+    rows = [
+        item("브랜드A", text, link_indexes=[0], aliases=["서비스B"]),
+        item("브랜드A", text, link_indexes=[1]),
+        item("서비스B", text),
+        item("브랜드C", text, aliases=["브랜드A"]),
+        item("브랜드D", text, aliases=["서비스E"]),
+        item("서비스E", text, link_indexes=[2]),
+    ]
+    diagnostics = []
+    result = validate_video_advertisers(
+        video(text), rows[::-1] if reverse else rows, diagnostics=diagnostics
+    )
+    assert sorted(row["name"] for row in result) == [
+        "브랜드A",
+        "브랜드A",
+        "브랜드C",
+        "브랜드D",
+        "서비스B",
+    ]
+    assert set(diagnostics) == {"ambiguous_same_name_scope", "ambiguous_advertiser_alias"}
+    assert all(not row["aliases"] for row in result if row["name"] != "브랜드D")
+    merged = next(row for row in result if row["name"] == "브랜드D")
+    assert merged["promoted_names"] == ["브랜드D", "서비스E"]
+    assert merged["links"] == [{"url": "https://other.example/e", "source": "DESCRIPTION"}]
+    assert {tuple(row["link_indexes"]) for row in result if row["name"] == "브랜드A"} == {
+        (0,),
+        (1,),
+    }
+    assert validate_video_advertisers(video(text), result) == result
+
+
+def test_same_host_different_https_ports_follow_existing_host_continuity_policy():
+    text = "브랜드A 가입 혜택 https://brand.example/info https://brand.example:8443/join"
+    diagnostics = []
+    result = validate_video_advertisers(
+        video(text),
+        [item("브랜드A", text, link_indexes=[0]), item("브랜드A", text, link_indexes=[1])],
+        diagnostics=diagnostics,
+    )
+    assert len(result) == 1 and result[0]["link_indexes"] == [0, 1] and diagnostics == []
+    assert [link["url"] for link in result[0]["links"]] == [
+        "https://brand.example/info",
+        "https://brand.example:8443/join",
+    ]

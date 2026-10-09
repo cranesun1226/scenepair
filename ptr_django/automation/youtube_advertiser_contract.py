@@ -257,8 +257,8 @@ def _coalesce_primary(items, source_links):
     groups = {}
     for item in items:
         groups.setdefault(canonical(item["name"]), []).append(item)
-    clean, reasons = [], []
-    for group in groups.values():
+    clean, reasons, ambiguous = [], [], set()
+    for name, group in groups.items():
         if len(group) == 1:
             clean.extend(group)
             continue
@@ -267,6 +267,27 @@ def _coalesce_primary(items, source_links):
         conflict = bool(public and len(public) != len(group)) or (not public and len(kinds) > 1)
         if conflict:
             reasons.append("conflicting_duplicate_advertiser_role")
+        hosts = [
+            frozenset(
+                urlsplit(link["url"]).hostname.lower().removeprefix("www.")
+                for link in item["links"]
+            )
+            for item in public
+        ]
+        if any(
+            first and second and first.isdisjoint(second) for first in hosts for second in hosts
+        ):
+            # 같은 900자 근거 구간이어도 동명 광고의 서로 다른 안내 범위를 합치지 않는다.
+            ambiguous.add(name)
+            reasons.append("ambiguous_same_name_scope")
+            scoped = {}
+            for item, scope in zip(public, hosts, strict=True):
+                scoped.setdefault(tuple(sorted(scope)), []).append(item)
+            for scope in sorted(scoped):
+                rows, scoped_reasons, _ = _coalesce_primary(scoped[scope], source_links)
+                clean.extend(rows)
+                reasons.extend(scoped_reasons)
+            continue
         selected = sorted(
             public or group,
             key=lambda item: (
@@ -322,7 +343,7 @@ def _coalesce_primary(items, source_links):
         if len({canonical(value).replace(" ", "") for value in keywords}) > len(base["keywords"]):
             reasons.append("duplicate_advertiser_metadata_limit")
         clean.append(base)
-    return clean, reasons
+    return clean, reasons, ambiguous
 
 
 def normalize_advertisers(items, source_links):
@@ -337,8 +358,22 @@ def normalize_advertisers(items, source_links):
         }
         for item in items
     ]
-    clean, reasons = _coalesce_primary(clean, source_links)
-    primary = {canonical(item["name"]): item for item in clean}
+    clean, reasons, ambiguous = _coalesce_primary(clean, source_links)
+    for item in clean:
+        parent = canonical(item["name"])
+        aliases = [
+            alias
+            for alias in item["aliases"]
+            if parent not in ambiguous and canonical(alias["name"]) not in ambiguous
+        ]
+        if len(aliases) != len(item["aliases"]):
+            reasons.append("ambiguous_advertiser_alias")
+        item["aliases"] = aliases
+        item["promoted_names"] = [item["name"], *[alias["name"].strip() for alias in aliases]]
+    # 동명 범위가 여러 개면 이름→단일 후보 사전과 별칭 흡수에 참여시키지 않는다.
+    primary = {
+        canonical(item["name"]): item for item in clean if canonical(item["name"]) not in ambiguous
+    }
     claims = {}
     for parent, item in primary.items():
         for alias in item["aliases"]:
