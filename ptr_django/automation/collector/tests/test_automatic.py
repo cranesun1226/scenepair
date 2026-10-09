@@ -788,3 +788,39 @@ def test_worker_alias_conflicts_keep_valid_advertisers_with_reanalysis_diagnosti
         "cyclic_advertiser_alias" if alias_cycle else "conflicting_advertiser_alias"
     ]
     assert len(requests) == 1
+
+
+def test_general_name_guidance_does_not_leak_labels_or_silently_strip_grounded_model_names():
+    from automation.collector.advertiser_eval import grade
+    from automation.collector.advertiser_eval_samples import samples
+
+    case = next(case for case in samples() if case["id"] == "repeat_brand_first")
+    parent = case["expected_public"][0]
+    oversized = parent + " 신규 서비스"
+    llm, requests = model([raw(oversized, link_indexes=[0])])
+    response = llm.advertisers(case["record"])
+    instructions = requests[0]["instructions"]
+    assert "일반 상품군 설명·시즌·혜택·구매·가입 유도 문구를 이름에 붙이지 않는다" in instructions
+    assert "별도 고유 이름이 없는 신규 서비스의 홍보는 확인된 브랜드명" in instructions
+    assert (
+        "명시된 전체 고유 명칭은 접두사로 자르거나 일반 단어 포함을 이유로 축약하지 않는다"
+        in instructions
+    )
+    assert parent not in instructions and oversized not in instructions
+    # Grounding accepts both spans; independent name annotations still reject the model mistake.
+    assert response["advertisers"][0]["name"] == oversized
+    report = grade([case], {case["id"]: response})
+    assert report["passed"] == 0 and report["results"][0]["missing"]
+    llm, _ = model([raw(parent, link_indexes=[0])])
+    assert grade([case], {case["id"]: llm.advertisers(case["record"])})["passed"] == 1
+    assert len(requests) == 1
+
+
+def test_explicit_full_names_with_shared_prefix_or_generic_words_are_not_cut():
+    text = "브랜드A 가입 혜택, 브랜드A모바일 할인 혜택을 각각 소개합니다. 별도 브랜드의 고유 이름은 신규서비스플러스입니다. 신규서비스플러스 구매 혜택입니다."
+    names = ["브랜드A", "브랜드A모바일", "신규서비스플러스"]
+    llm, requests = model([raw(name) for name in names])
+    response = llm.advertisers({**record(), "description": text})
+    assert [item["name"] for item in response["advertisers"]] == names
+    assert all(not item["aliases"] for item in response["advertisers"])
+    assert response["diagnostics"]["rejected_count"] == 0 and len(requests) == 1
