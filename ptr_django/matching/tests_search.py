@@ -1,10 +1,44 @@
 from datetime import timedelta
+from itertools import permutations
+from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from .models import AdvertisingCandidate, CompanyDirectoryEntry
 from .tests_home import HomeTests
+
+
+class KeywordSpellingTests(SimpleTestCase):
+    def test_rankings_choose_stable_observed_spelling_and_unique_video_counts(self):
+        from .search import top_keywords, weekly_keywords
+
+        rows = [
+            ("first", "https://www.youtube.com/watch?v=KEYWORD0001", ["선 크림", "VPN"]),
+            ("first", "https://youtu.be/KEYWORD0001", ["선크림", "vpn"]),
+            ("second", "https://www.youtube.com/watch?v=KEYWORD0002", ["  선  크림 ", "ＶＰＮ"]),
+        ]
+        with patch("automation.models.AutomaticEvidence.objects.filter") as filtered:
+            for ordered in permutations(rows):
+                with self.subTest(order=[url for _, url, _ in ordered]):
+                    filtered.return_value.values_list.return_value = ordered
+                    self.assertEqual(
+                        top_keywords(["first", "second"]),
+                        {"first": ["VPN", "선크림"], "second": ["VPN", "선크림"]},
+                    )
+                    filtered.return_value.values_list.return_value = [
+                        (url, keywords) for _, url, keywords in ordered
+                    ]
+                    weekly = weekly_keywords(
+                        CompanyDirectoryEntry.objects.none(),
+                        timezone.now() - timedelta(days=7),
+                        minimum=2,
+                    )
+                    self.assertEqual(weekly["sample"], 2)
+                    self.assertEqual(
+                        weekly["items"],
+                        [{"keyword": "VPN", "videos": 2}, {"keyword": "선크림", "videos": 2}],
+                    )
 
 
 class SearchTests(TestCase):

@@ -4,6 +4,7 @@
 결과 계산에만 쓰고 저장하거나 분석 이벤트로 보내지 않는다.
 """
 
+import unicodedata
 from datetime import timedelta
 
 from django.db import connection
@@ -197,6 +198,14 @@ def match_reasons(entries, term, compact):
     return reasons
 
 
+def keyword_spelling(value, previous=None):
+    """같은 키워드의 관측 표기 중 짧은 정규화 표기를 선택해 조회 순서에 영향받지 않는다."""
+    normalized = " ".join(unicodedata.normalize("NFKC", value).split())
+    if previous is None:
+        return normalized
+    return min(previous, normalized, key=lambda text: (len(text), text.casefold(), text))
+
+
 def top_keywords(entry_ids, limit=KEYWORD_CHIPS):
     """광고주별로 표시 가능한 자동 근거에 많이 붙은 키워드."""
     from automation.models import AutomaticEvidence
@@ -220,7 +229,7 @@ def top_keywords(entry_ids, limit=KEYWORD_CHIPS):
         for value in keywords if isinstance(keywords, list) else []:
             key = keyword_key(value)
             counter.setdefault(key, set()).add(video_id)
-            spelling.setdefault(key, value)
+            spelling[key] = keyword_spelling(value, spelling.get(key))
     return {
         entry_id: [
             spelling[key]
@@ -256,7 +265,7 @@ def weekly_keywords(entries, since, limit=8, minimum=30):
         for value in keywords if isinstance(keywords, list) else []:
             key = keyword_key(value)
             videos.setdefault(key, set()).add(candidate)
-            spelling.setdefault(key, value)
+            spelling[key] = keyword_spelling(value, spelling.get(key))
     sample = len(sample_videos)
     ranked = sorted(videos.items(), key=lambda pair: (-len(pair[1]), spelling[pair[0]]))
     return {
