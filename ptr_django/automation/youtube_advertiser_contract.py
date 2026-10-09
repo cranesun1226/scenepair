@@ -1,0 +1,268 @@
+"""영상 원문에 근거한 광고주 계약. 법인·공식 사이트·소유권은 추정하지 않는다."""
+
+import ipaddress
+import re
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from .automatic_contract import canonical, clean_keywords, fingerprint, relation_source
+
+VERSION = 2
+MODEL = "gpt-6-luna"
+MAX_ADVERTISERS = 50
+MAX_ALIASES = 20
+KINDS = {"PROMOTION", "PAID", "AFFILIATE", "RETAILER", "SELF_PROMO", "UNKNOWN"}
+PUBLIC_KINDS = {"PROMOTION", "PAID"}
+ALIAS_KINDS = {"SERVICE_ALIAS", "BRAND_PRODUCT", "SAME_ENTITY"}
+URL_PATTERN = re.compile(r"https?://[^\s<>\"'`]+", re.I)
+
+
+def youtube_source(record, field):
+    if field == "description":
+        value = record.get("description", "")
+        return value if isinstance(value, str) else None
+    if isinstance(field, str) and re.fullmatch(r"creator_comment:\d+", field):
+        return relation_source(record, field)
+    return None
+
+
+def safe_source_url(value, *, _depth=0):
+    """공개 목적지 주소만 표시한다. 쿼리·fragment·인증 정보는 보관하지 않는다."""
+    if not isinstance(value, str) or not value or len(value) > 2000:
+        return None
+    if "\\" in value or any(ord(char) < 32 for char in value):
+        return None
+    try:
+        parsed = urlsplit(value.rstrip(".,;!?)]}"))
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if (
+            host in {"youtube.com", "www.youtube.com", "m.youtube.com"}
+            and parsed.path == "/redirect"
+            and _depth < 2
+        ):
+            target = dict(parse_qsl(parsed.query)).get("q")
+            return safe_source_url(target, _depth=_depth + 1) if target else None
+        if parsed.scheme.lower() not in {"http", "https"} or parsed.username or parsed.password:
+            return None
+        if (
+            not host
+            or "." not in host
+            and ":" not in host
+            or "%" in host
+            or host == "localhost"
+            or host.endswith((".localhost", ".local", ".internal"))
+        ):
+            return None
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address and not address.is_global:
+            return None
+        if address is None and re.fullmatch(
+            r"(?:[0-9]+|0x[0-9a-f]+)", host.rsplit(".", 1)[-1], re.I
+        ):
+            # 브라우저가 축약·8진·16진 IPv4로 해석하는 주소를 DNS 이름으로 통과시키지 않는다.
+            return None
+        host = host.encode("idna").decode("ascii")
+        port = parsed.port
+        if port and port not in {80, 443}:
+            return None
+        if ":" in host:
+            host = "[" + host + "]"
+        public_query = []
+        numeric = {
+            "id",
+            "no",
+            "pid",
+            "product",
+            "product_id",
+            "item",
+            "item_id",
+            "goodsNo",
+            "goods_no",
+            "category_id",
+        }
+        for key, content in parse_qsl(parsed.query):
+            if (
+                key in numeric
+                and re.fullmatch(r"[0-9]{1,20}", content)
+                or key == "sku"
+                and re.fullmatch(r"[A-Za-z0-9_-]{1,60}", content)
+                or key == "v"
+                and re.fullmatch(r"[A-Za-z0-9_-]{11}", content)
+            ):
+                public_query.append((key, content))
+        return urlunsplit(
+            (parsed.scheme.lower(), host, parsed.path or "/", urlencode(public_query), "")
+        )
+    except (ValueError, UnicodeError):
+        return None
+
+
+def extract_source_links(record):
+    """설명과 검증된 제작자 댓글의 URL을 원문 순서대로 추린다. 외부 요청은 없다."""
+    fields = ["description"]
+    sources = record.get("supplemental_sources", [])
+    if isinstance(sources, list):
+        fields.extend(
+            "creator_comment:" + str(index)
+            for index, source in enumerate(sources)
+            if isinstance(source, dict) and source.get("kind") == "creator_comment"
+        )
+    links = []
+    for field in fields:
+        text = youtube_source(record, field)
+        if not text:
+            continue
+        for match in URL_PATTERN.finditer(text):
+            url = safe_source_url(match.group())
+            if url:
+                links.append(
+                    {
+                        "url": url,
+                        "source_field": field,
+                        "excerpt": match.group(),
+                        "source": "DESCRIPTION" if field == "description" else "CREATOR_COMMENT",
+                    }
+                )
+    return links
+
+
+def name_in_text(name, text):
+    suffix = r"(?=(?:으로부터|로부터|에서는|입니다|이라고|이라는|이에요|예요|이다|에서|에게|으로|부터|까지|은|는|이|가|을|를|의|와|과|로|도|만)?(?:$|[^\w]))"
+    return bool(re.search(r"(?<!\w)" + re.escape(canonical(name)) + suffix, canonical(text)))
+
+
+def grounded_text(record, name, field, excerpt):
+    source = youtube_source(record, field)
+    if (
+        not isinstance(name, str)
+        or not 0 < len(name.strip()) <= 120
+        or not isinstance(excerpt, str)
+        or not 0 < len(excerpt) <= 1000
+        or source is None
+        or excerpt not in source
+        or not name_in_text(name.strip(), excerpt)
+    ):
+        raise ValueError("ungrounded_advertiser")
+    return excerpt
+
+
+def alias_is_explicit(representative, alias, kind, excerpt):
+    """명시한 소속·별칭만 묶는다. 접두사, 목록, 공유 링크는 동일성 근거가 아니다."""
+    left, right, text = map(canonical, (representative, alias, excerpt))
+    if not all(name_in_text(name, text) for name in (left, right)):
+        return False
+    # 소속 관계의 의미는 한 번의 모델 판정에 맡긴다. 서버는 허용한 관계 유형과
+    # 두 이름이 들어 있는 실제 원문을 재확인한다. 표현 목록으로 정상 사례를 막지 않는다.
+    return kind in ALIAS_KINDS
+
+
+def product_in_source(record, product):
+    if not isinstance(product, str):
+        return False
+    if not product:
+        return True
+    fields = ["description"]
+    sources = record.get("supplemental_sources", [])
+    if isinstance(sources, list):
+        fields.extend("creator_comment:" + str(i) for i in range(len(sources)))
+    text = "\n".join(youtube_source(record, field) or "" for field in fields)
+    return canonical(product) in canonical(URL_PATTERN.sub("", text))
+
+
+def validate_video_advertisers(record, items):
+    """모델 판정의 이름·발췌·링크 연결을 서버와 수집기가 같은 규칙으로 검증한다."""
+    if not isinstance(items, list) or len(items) > MAX_ADVERTISERS:
+        raise ValueError("invalid_advertisers")
+    links, clean, seen = extract_source_links(record), [], set()
+    required = {
+        "name",
+        "product",
+        "kind",
+        "source_field",
+        "excerpt",
+        "link_indexes",
+        "aliases",
+        "keywords",
+    }
+    for item in items:
+        if not isinstance(item, dict) or not required.issubset(item):
+            raise ValueError("invalid_advertiser")
+        name, kind = item["name"], item["kind"]
+        if kind not in KINDS or not isinstance(item["product"], str) or len(item["product"]) > 300:
+            raise ValueError("invalid_advertiser")
+        grounded_text(record, name, item["source_field"], item["excerpt"])
+        name = " ".join(name.split())
+        if not product_in_source(record, item["product"]):
+            raise ValueError("ungrounded_product")
+        key = canonical(name)
+        if key in seen:
+            raise ValueError("duplicate_advertiser")
+        seen.add(key)
+        indexes = item["link_indexes"]
+        if (
+            not isinstance(indexes, list)
+            or len(indexes) > 50
+            or any(type(i) is not int or not 0 <= i < len(links) for i in indexes)
+        ):
+            raise ValueError("invalid_advertiser_links")
+        aliases = item["aliases"]
+        if not isinstance(aliases, list) or len(aliases) > MAX_ALIASES:
+            raise ValueError("invalid_advertiser_aliases")
+        names, checked_aliases = [name], []
+        for alias in aliases:
+            if (
+                not isinstance(alias, dict)
+                or set(alias) != {"name", "kind", "source_field", "excerpt"}
+                or alias["kind"] not in ALIAS_KINDS
+            ):
+                raise ValueError("invalid_advertiser_alias")
+            grounded_text(record, alias["name"], alias["source_field"], alias["excerpt"])
+            if not alias_is_explicit(name, alias["name"], alias["kind"], alias["excerpt"]):
+                raise ValueError("ungrounded_advertiser_alias")
+            alias_key = canonical(alias["name"])
+            if alias_key in {canonical(value) for value in names}:
+                raise ValueError("duplicate_advertiser_alias")
+            names.append(alias["name"].strip())
+            checked_aliases.append(alias)
+        selected, linked = [], set()
+        for index in dict.fromkeys(indexes):
+            link = links[index]
+            if link["url"] not in linked:
+                selected.append({"url": link["url"], "source": link["source"]})
+                linked.add(link["url"])
+        clean.append(
+            {
+                **{key: item[key] for key in required},
+                "name": name,
+                "aliases": checked_aliases,
+                "keywords": clean_keywords(item["keywords"], name),
+                "links": selected,
+                "promoted_names": names,
+            }
+        )
+    return clean
+
+
+def link_scope(url):
+    parsed = urlsplit(url)
+    host = parsed.netloc.lower().removeprefix("www.")
+    # 공식 도메인이라고 추정하지 않는다. 공유 호스팅·입점 경로도 원문 그대로 구분한다.
+    return host + parsed.path.rstrip("/") + ("?" + parsed.query if parsed.query else "")
+
+
+def identity_scopes(links, channel_id):
+    scopes = sorted({scope for link in links if (scope := link_scope(link["url"]))})
+    return scopes if scopes else ["channel:" + channel_id]
+
+
+def observed_identity(name, links, channel_id):
+    """정확한 홍보명과 안내 호스트 또는 제작자 범위를 사용한다. 법인을 추정하지 않는다."""
+    return fingerprint(
+        ["youtube-advertiser-v2", canonical(name), identity_scopes(links, channel_id)]
+    )
+
+
+def identity_anchor(name, scope):
+    return fingerprint(["youtube-advertiser-anchor-v2", canonical(name), scope])

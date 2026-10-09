@@ -13,7 +13,7 @@ from automation.models import (
     EvidenceContext,
     VideoSnapshot,
 )
-from matching.models import AdvertisingCandidate, CompanyAdvertisingEvidence
+from matching.models import AdvertisingCandidate, CompanyAdvertisingEvidence, CompanyDirectoryEntry
 
 
 class Command(BaseCommand):
@@ -92,7 +92,21 @@ class Command(BaseCommand):
         stale.update(api_metadata_expires_at=None)
         AutomaticObservation.objects.filter(expires_at__lte=now).update(payload={})
         AutomaticEvidence.objects.filter(expires_at__lte=now).update(
-            active=False, excerpt="", product=""
+            active=False,
+            excerpt="",
+            product="",
+            source_field="",
+            source_links=[],
+            promoted_names=[],
+            keywords=[],
         )
         AutomaticBrand.objects.filter(expires_at__lte=now).update(payload={}, logo=b"")
+        AutomaticBrand.objects.filter(company__origin="YOUTUBE", expires_at__lte=now).update(
+            brand=""
+        )
+        # API에서 얻은 이름도 새 원문 없이 영구 보관하지 않는다. 거래·감사 ID와
+        # 비가역 안내 범위 digest는 남겨 다음 유효한 관측을 같은 프로필에 연결한다.
+        CompanyDirectoryEntry.objects.filter(origin="YOUTUBE").exclude(
+            automatic_brands__expires_at__gt=now
+        ).update(name="영상 광고주 확인 필요", description="", products="")
         self.stdout.write(f"YouTube 원문 만료 처리: 영상 {len(expired_ids)}건")

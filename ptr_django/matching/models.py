@@ -124,6 +124,15 @@ class CompanyDirectoryEntry(models.Model):
         HIDDEN = "HIDDEN", "비공개"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    class Origin(models.TextChoices):
+        MANUAL = "MANUAL", "기존·운영 등록"
+        YOUTUBE = "YOUTUBE", "YouTube 원문 광고주"
+
+    origin = models.CharField(
+        max_length=12, choices=Origin, default=Origin.MANUAL, db_default="MANUAL", editable=False
+    )
+    observed_identity_key = models.CharField(max_length=64, unique=True, null=True, editable=False)
     name = models.CharField("기업명", max_length=120)
     website = models.URLField("공식 사이트", max_length=1000, blank=True)
     description = models.CharField("공개 소개", max_length=300, blank=True)
@@ -202,7 +211,11 @@ class CompanyDirectoryEntry(models.Model):
             and type(self).objects.filter(dedup_key=self.dedup_key).exclude(pk=self.pk).exists()
         ):
             raise ValidationError("기업명과 사이트가 동일한 기업이 이미 등록되어 있습니다.")
-        if self.status == self.Status.PUBLISHED and not self.website:
+        if (
+            self.status == self.Status.PUBLISHED
+            and self.origin != self.Origin.YOUTUBE
+            and not self.website
+        ):
             raise ValidationError({"website": "공개 기업의 공식 사이트를 등록해 주세요."})
 
     @advertiser_write()
@@ -235,6 +248,11 @@ class CompanyAdvertisingEvidence(models.Model):
     def save(self, *args, **kwargs):
         from compliance.advertiser_policy import remember_youtube_origin, youtube_evidence
 
+        from .video_identity import canonical_video_id
+
+        self.video_id = canonical_video_id(self.url) or ""
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"video_id"}
         previous = type(self).objects.filter(pk=self.pk).first() if self.pk else None
         origins = {item.entry_id for item in (self, previous) if item and youtube_evidence(item)}
         for entry_id in sorted(origins):
@@ -256,6 +274,9 @@ class CompanyAdvertisingEvidence(models.Model):
     )
     source = models.CharField("근거 출처", max_length=16, choices=Source)
     url = models.URLField("광고 근거 URL", max_length=1000)
+    video_id = models.CharField(
+        max_length=11, blank=True, default="", db_default="", db_index=True, editable=False
+    )
     checked_on = models.DateField("광고 이력 확인일", default=timezone.localdate)
     internal_note = models.TextField("근거 내부 메모", blank=True)
     title = models.CharField("영상 제목", max_length=300, blank=True, default="", db_default="")

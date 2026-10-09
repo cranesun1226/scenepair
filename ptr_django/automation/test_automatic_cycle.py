@@ -34,12 +34,12 @@ class AutomaticCycleTests(TestCase):
     def setUp(self):
         fixtures.ResearchTests.setUp(self)
         self.job = CollectionJob.objects.create(
-            requested_by=self.operator, kind="automatic", options={"version": 1, "min_views": 10000}
+            requested_by=self.operator, kind="automatic", options={"version": 2, "min_views": 10000}
         )
         self.caps = {
             "policy_version": 2,
             "automatic_ready": True,
-            "video_links_version": 2,
+            "advertiser_identity_version": 2,
             "refresh_feed_version": 1,
         }
 
@@ -67,7 +67,7 @@ class AutomaticCycleTests(TestCase):
 
     def test_lost_response_replay_then_next_cycle_accumulates_without_publication(self):
         lease, job = self.leased()
-        self.assertEqual(job["options"]["video_links_version"], 2)
+        self.assertEqual(job["options"]["advertiser_identity_version"], 2)
         body = {**lease, **self.promotion_payload()}
         first = self.post("automatic-results", body)
         self.assertEqual(first.status_code, 200)
@@ -84,10 +84,10 @@ class AutomaticCycleTests(TestCase):
             video_id="LMNOPQRSTUV", url="https://www.youtube.com/watch?v=LMNOPQRSTUV"
         )
         self.assertEqual(self.post("automatic-results", {**lease2, **body2}).status_code, 200)
-        company = CompanyDirectoryEntry.objects.get(name="법인A")
+        company = CompanyDirectoryEntry.objects.get(name="브랜드A")
         self.assertEqual(company.status, "DRAFT")
         self.assertEqual(company.evidence.count(), 2)
-        self.assertEqual(CompanyDirectoryLogo.objects.filter(entry=company).count(), 1)
+        self.assertEqual(CompanyDirectoryLogo.objects.filter(entry=company).count(), 0)
         self.assertEqual(AutomaticEvidence.objects.filter(active=True).count(), 2)
         self.assertFalse(visible_advertisers().filter(pk=company.pk).exists())
 
@@ -99,9 +99,9 @@ class AutomaticCycleTests(TestCase):
         self.assertEqual(first.status_code, 200)
         self.assertEqual(first.json()["completed"], 1)
         self.assertEqual(self.post("automatic-results", body).json(), first.json())
-        company = visible_advertisers().get(name="법인A")
+        company = visible_advertisers().get(name="브랜드A")
         self.assertEqual(company.status, "PUBLISHED")
-        self.assertEqual(CompanyDirectoryLogo.objects.filter(entry=company).count(), 1)
+        self.assertEqual(CompanyDirectoryLogo.objects.filter(entry=company).count(), 0)
         self.assertTrue(AutomaticEvidence.objects.get().active)
         self.assertEqual(len(advertiser_data(company)["evidence"]), 1)
         self.assertEqual(CollectionBatch.objects.count(), 1)

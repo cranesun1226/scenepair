@@ -58,6 +58,9 @@ def validate_publication(entry):
     from automation.official_sources import validate_official_publication
 
     validate_official_publication(entry)
+    if entry.origin == CompanyDirectoryEntry.Origin.YOUTUBE:
+        validate_youtube_publication(entry)
+        return
     if entry.logo_required:
         from .logo_integrity import LOGO_REQUIRED, validate_stored_logo
 
@@ -179,9 +182,54 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
     return changed
 
 
+def validate_youtube_publication(entry):
+    """영상에 나온 명칭·홍보 관계 공개. 법인·가입 계정 확인을 대신하지 않는다."""
+    from automation.models import AutomaticEvidence
+    from automation.youtube_advertiser_contract import VERSION, grounded_text
+
+    now = timezone.now()
+    if (
+        entry.linked_business_id
+        or entry.website
+        or entry.logo_required
+        or not entry.observed_identity_key
+    ):
+        raise ValidationError("영상 광고주 프로필의 출처와 기업 확인 상태를 다시 확인해 주세요.")
+    for item in AutomaticEvidence.objects.filter(
+        evidence__entry=entry,
+        active=True,
+        policy_version=VERSION,
+        expires_at__gt=now,
+        brand__expires_at__gt=now,
+        candidate__research_snapshot__available=True,
+        candidate__research_snapshot__paid_promotion=True,
+        candidate__research_snapshot__expires_at__gt=now,
+    ).select_related("brand", "candidate__research_snapshot"):
+        if (
+            item.brand.company_id != entry.pk
+            or item.brand.identity_key != entry.observed_identity_key
+        ):
+            continue
+        try:
+            grounded_text(
+                item.candidate.research_snapshot.payload,
+                item.brand.brand,
+                item.source_field,
+                item.excerpt,
+            )
+        except (ValueError, TypeError, KeyError):
+            continue
+        return
+    raise ValidationError("현재 유효한 영상 원문과 광고주 홍보 근거가 필요합니다.")
+
+
 def validate_link(entry, business):
     from urllib.parse import urlsplit
 
+    if entry.origin == CompanyDirectoryEntry.Origin.YOUTUBE:
+        raise ValidationError(
+            "영상에 나온 이름만으로 가입 계정을 연결할 수 없습니다. 운영팀의 기업 확인이 필요합니다."
+        )
     if not business or not entry.website or not business.website:
         raise ValidationError("기업과 계정의 공식 사이트를 먼저 확인해 주세요.")
 
