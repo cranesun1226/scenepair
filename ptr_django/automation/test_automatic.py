@@ -29,6 +29,7 @@ from .models import (
     AutomaticObservation,
     CollectionBatch,
     CollectionJob,
+    EvidenceContext,
 )
 from .tests import ResearchTests
 from .youtube_advertiser_contract import (
@@ -201,6 +202,89 @@ class AutomaticTests(TestCase):
         body["result"]["diagnostics"] = {"rejected_count": 1}
         ingest(self.job, body)
         self.assertFalse(AutomaticEvidence.objects.get().active)
+
+    def test_partial_reclassification_replaces_only_accounted_advertiser(self):
+        first = self.payload()
+        second = deepcopy(first["result"]["advertisers"][0])
+        second.update(name="브랜드B", excerpt="브랜드B의 홍보 혜택을 확인하세요.", link_indexes=[])
+        first["result"]["record"]["description"] += "\n" + second["excerpt"]
+        first["result"]["advertisers"].append(second)
+        for kind in ("SELF_PROMO", "RETAILER", "UNKNOWN"):
+            with self.subTest(kind=kind):
+                current = deepcopy(first)
+                current["key"] = str(uuid.uuid4())
+                current["result"]["record"]["fetched_at"] = timezone.now().isoformat()
+                ingest(self.job, current)
+                refreshed = deepcopy(current)
+                refreshed["key"] = str(uuid.uuid4())
+                refreshed["result"]["record"]["fetched_at"] = timezone.now().isoformat()
+                refreshed["result"]["advertisers"] = [
+                    {**refreshed["result"]["advertisers"][0], "kind": kind}
+                ]
+                refreshed["result"]["diagnostics"] = {"comments": {"errors": ["network_error"]}}
+                ingest(self.job, refreshed)
+                self.assertFalse(AutomaticEvidence.objects.get(brand__brand="브랜드A").active)
+                self.assertTrue(AutomaticEvidence.objects.get(brand__brand="브랜드B").active)
+
+    def test_partial_alias_restructure_does_not_preserve_old_representative(self):
+        body = self.payload()
+        description = (
+            "브랜드B의 서비스 브랜드A를 소개합니다. 브랜드A 구매 혜택 https://brand.example/buy"
+        )
+        body["result"]["record"]["description"] = description
+        body["result"]["advertisers"][0]["excerpt"] = description
+        ingest(self.job, body)
+        replacement = deepcopy(body)
+        replacement["key"] = str(uuid.uuid4())
+        replacement["result"]["record"]["fetched_at"] = timezone.now().isoformat()
+        replacement["result"]["advertisers"][0].update(
+            name="브랜드B",
+            aliases=[
+                {
+                    "name": "브랜드A",
+                    "kind": "SERVICE_ALIAS",
+                    "source_field": "description",
+                    "excerpt": description,
+                }
+            ],
+        )
+        replacement["result"]["diagnostics"] = {"rejected_count": 1}
+        ingest(self.job, replacement)
+        self.assertFalse(AutomaticEvidence.objects.get(brand__brand="브랜드A").active)
+        current = AutomaticEvidence.objects.get(brand__brand="브랜드B")
+        self.assertTrue(current.active)
+        self.assertEqual(current.promoted_names, ["브랜드B", "브랜드A"])
+
+    def test_video_invalidity_deactivates_dual_reviewed_relation_without_deleting_audit(self):
+        for values in (
+            {"available": False},
+            {"paid_promotion": False},
+            {"views": 9999},
+            {"default_audio_language": "en"},
+        ):
+            with self.subTest(values=values):
+                ingest(self.job, self.payload())
+                automatic = AutomaticEvidence.objects.get()
+                reviewed, _ = EvidenceContext.objects.get_or_create(
+                    evidence=automatic.evidence,
+                    defaults={
+                        "candidate": automatic.candidate,
+                        "company": automatic.brand.company,
+                        "kind": "PAID",
+                        "excerpt": automatic.excerpt,
+                        "reviewed_by": self.operator,
+                        "reviewed_at": timezone.now(),
+                    },
+                )
+                body = self.payload()
+                body["result"]["record"].update(values)
+                body["result"]["advertisers"] = []
+                ingest(self.job, body)
+                automatic.refresh_from_db()
+                self.assertFalse(automatic.active)
+                self.assertTrue(EvidenceContext.objects.filter(pk=reviewed.pk).exists())
+                reviewed.refresh_from_db()
+                self.assertEqual(reviewed.reviewed_by, self.operator)
 
     def test_partial_analysis_does_not_preserve_removed_original_text(self):
         ingest(self.job, self.payload())
@@ -648,3 +732,27 @@ class YouTubeSourceContractTests(TestCase):
             observed_identity("ABC", [{"url": "https://linktr.ee/a"}], "owner"),
             observed_identity("ABC", [{"url": "https://linktr.ee/b"}], "owner"),
         )
+
+    def test_real_shared_shortener_and_store_do_not_merge_independent_names(self):
+        for left, right, left_url, right_url in (
+            ("아정당", "아정당모바일", "https://ajd.kr/go", "https://ajd.kr/go"),
+            (
+                "잭필드",
+                "MISURA",
+                "https://rethinkmall.com/link/21178",
+                "https://rethinkmall.com/link/21179",
+            ),
+        ):
+            with self.subTest(left=left, right=right):
+                self.assertNotEqual(
+                    observed_identity(left, [{"url": left_url}], "owner"),
+                    observed_identity(right, [{"url": right_url}], "owner"),
+                )
+
+    def test_public_https_8443_link_keeps_original_port_and_blocks_private_targets(self):
+        self.assertEqual(
+            safe_source_url("https://ictmarket.or.kr:8443/certification?id=5&token=private"),
+            "https://ictmarket.or.kr:8443/certification?id=5",
+        )
+        self.assertIsNone(safe_source_url("https://127.0.0.1:8443/certification"))
+        self.assertIsNone(safe_source_url("http://ictmarket.or.kr:8443/certification"))

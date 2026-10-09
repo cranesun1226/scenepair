@@ -65,10 +65,16 @@ def safe_source_url(value, *, _depth=0):
             return None
         host = host.encode("idna").decode("ascii")
         port = parsed.port
-        if port and port not in {80, 443}:
+        if (
+            port
+            and port not in {80, 443}
+            and not (parsed.scheme.lower() == "https" and port == 8443)
+        ):
             return None
         if ":" in host:
             host = "[" + host + "]"
+        if port and (parsed.scheme.lower(), port) not in {("http", 80), ("https", 443)}:
+            host += ":" + str(port)
         public_query = []
         numeric = {
             "id",

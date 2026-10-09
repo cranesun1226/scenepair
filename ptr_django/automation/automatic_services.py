@@ -9,6 +9,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from compliance.advertiser_policy import advertiser_write
@@ -20,7 +21,7 @@ from matching.models import (
     OperationLog,
 )
 
-from .automatic_contract import fingerprint, korean_video, valid_video
+from .automatic_contract import canonical, fingerprint, korean_video, valid_video
 from .bundles import parsed_time
 from .collection import require_manager
 from .models import (
@@ -243,13 +244,27 @@ def ingest(job, body):
         >= job.options.get("min_views", settings.ADVERTISER_AUTOMATIC_MIN_VIEWS)
         and (job.options.get("target_language", "ko") != "ko" or korean_video(record))
     )
+    accounted_names = {canonical(name) for item in advertisers for name in item["promoted_names"]}
+    replaced = []
+    prior_evidence = list(
+        AutomaticEvidence.objects.filter(candidate=candidate).select_related("brand")
+    )
+    for previous in prior_evidence:
+        if accounted_names.intersection(
+            canonical(name) for name in [previous.brand.brand, *previous.promoted_names]
+        ):
+            replaced.append(previous.evidence_id)
     preserved = []
     if old and partial and eligible and candidate.status != AdvertisingCandidate.Status.IGNORED:
         from .youtube_advertiser_contract import grounded_text, youtube_source
 
-        for previous in AutomaticEvidence.objects.filter(
-            candidate=candidate, active=True, expires_at__gt=timezone.now()
-        ).select_related("brand"):
+        for previous in prior_evidence:
+            if (
+                previous.evidence_id in replaced
+                or not previous.active
+                or previous.expires_at <= timezone.now()
+            ):
+                continue
             if previous.policy_version != VERSION or youtube_source(
                 old.payload, previous.source_field
             ) != youtube_source(record, previous.source_field):
@@ -259,10 +274,14 @@ def ingest(job, body):
             except (ValueError, TypeError):
                 continue
             preserved.append(previous.evidence_id)
-    # 사람이 확인한 근거는 자동 재분석의 실패로 비활성화하지 않는다.
-    AutomaticEvidence.objects.filter(
-        candidate=candidate, evidence__research_context__isnull=True
-    ).exclude(evidence_id__in=preserved).update(active=False)
+    # 유효한 영상에서 사람이 확인한 근거는 모델 재분석 실패로 지우지 않는다.
+    # 삭제·유료 표시 제거·공개 조건 이탈·운영자 제외는 모든 자동 근거에 적용한다.
+    stale = AutomaticEvidence.objects.filter(candidate=candidate)
+    if eligible and candidate.status != AdvertisingCandidate.Status.IGNORED:
+        stale = stale.filter(
+            Q(evidence__research_context__isnull=True) | Q(evidence_id__in=replaced)
+        )
+    stale.exclude(evidence_id__in=preserved).update(active=False)
     completed, observed = 0, []
     for item in advertisers:
         if not eligible:
