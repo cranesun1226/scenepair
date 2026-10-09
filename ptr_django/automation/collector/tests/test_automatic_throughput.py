@@ -309,8 +309,9 @@ def test_invalid_key_during_refresh_is_failed_instead_of_retrying_every_five_min
             discover(store, run, client, AutomaticBudget(lambda *args: None), lambda *args: None)
 
 
+@pytest.mark.parametrize("page_kind", ["analysis", "refresh", "paid"])
 def test_long_analysis_collects_new_window_without_waiting_for_entire_backlog(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, page_kind
 ):
     from automation.collector import automatic_discovery, automatic_worker
 
@@ -332,16 +333,26 @@ def test_long_analysis_collects_new_window_without_waiting_for_entire_backlog(
     client.search.return_value.list.return_value.execute.return_value = {"items": []}
     with Store(tmp_path) as store:
         run = store.new_run(now[0] - timedelta(days=1), now[0], tmp_path / "exports")
-        for i in range(2):
-            store.save_job(
-                run["id"],
+        records = [{**record(), "video_id": str(i)} for i in range(2)]
+        pages = (
+            [
+                {"key": "analysis:" + str(i), "records": [r], "index": 0, "done": False}
+                for i, r in enumerate(records)
+            ]
+            if page_kind == "analysis"
+            else [
                 {
-                    "key": "analysis:" + str(i),
-                    "records": [{**record(), "video_id": str(i)}],
+                    "key": page_kind + ":batch",
+                    "records": records,
                     "index": 0,
                     "done": False,
-                },
-            )
+                    "since": run["since"],
+                    "until": run["until"],
+                }
+            ]
+        )
+        for page in pages:
+            store.save_job(run["id"], page)
         job = {
             "id": "job",
             "lease_token": "lease",
@@ -447,3 +458,34 @@ def test_new_checkpoint_version_is_durable_before_discovery_failure(tmp_path, mo
             run_automatic(
                 Mock(), job, store, api(), AutomaticBudget(lambda *args: None), lambda *args: None
             )
+
+
+def test_existing_refresh_gets_details_before_new_discovery_quota(tmp_path):
+    client = api()
+    sequence = []
+
+    def fetch_details(**parameters):
+        sequence.append(parameters["id"])
+        response = Mock()
+        if parameters["id"] == "OLDVIDEO123":
+            response.execute.return_value = {"items": []}
+        else:
+            response.execute.side_effect = APIError("quotaExceeded")
+        return response
+
+    client.videos.return_value.list.side_effect = fetch_details
+    client.search.return_value.list.return_value.execute.return_value = {
+        "items": [{"id": {"videoId": "NEWVIDEO123"}}]
+    }
+    with Store(tmp_path) as store:
+        run = seed(store)
+        store.save_job(run["id"], {"key": "refresh:0", "ids": ["OLDVIDEO123"], "done": False})
+        assert (
+            discover(store, run, client, AutomaticBudget(lambda *args: None), lambda *args: None)
+            == "quotaExceeded"
+        )
+        assert sequence == ["OLDVIDEO123", "OLDVIDEO123", "NEWVIDEO123"]
+        refresh = store.job(run["id"], "refresh:0")
+        assert refresh["records"][0]["available"] is False
+        scan = next(p for p in store.jobs(run["id"]) if p["key"].startswith("scan:"))
+        assert scan["ids"] == ["NEWVIDEO123"]

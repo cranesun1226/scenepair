@@ -226,18 +226,24 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
 
     llm_paused = False
     next_discovery = utcnow() + timedelta(hours=1)
+
+    def refresh_discovery(page):
+        nonlocal next_discovery, discovery_reason
+        # 묶음 페이지도 개별 영상 사이에 최신 구간과 초기화된 할당량을 확인한다.
+        if utcnow() >= next_discovery:
+            extend_window(store, run, options)
+            discovery_reason = discover(store, run, client, budget, heartbeat)
+            next_discovery = utcnow() + timedelta(hours=1)
+            return store.job(run["id"], page["key"])
+        return page
+
     try:
         # refresh를 먼저 처리하여 원문 변경 시 오래된 공개 근거를 빨리 차단한다.
         for page in sorted(
             (p for p in store.jobs(run["id"]) if not p["key"].startswith("scan:")),
             key=lambda p: not p["key"].startswith("refresh:"),
         ):
-            # 긴 분석도 다음 날의 YouTube 할당량·최신 영상 확보를 막지 않는다.
-            if utcnow() >= next_discovery:
-                extend_window(store, run, options)
-                discovery_reason = discover(store, run, client, budget, heartbeat)
-                next_discovery = utcnow() + timedelta(hours=1)
-            page = store.job(run["id"], page["key"])
+            page = refresh_discovery(store.job(run["id"], page["key"]))
             if page["done"]:
                 continue
             while True:
@@ -248,6 +254,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     break
                 retry_reason = ""
                 while page["index"] < len(page["records"]):
+                    page = refresh_discovery(page)
+                    if page["index"] >= len(page["records"]):
+                        break
                     record = page["records"][page["index"]]
                     budget.check()
                     if not record.get("available") and not page["key"].startswith("refresh:"):

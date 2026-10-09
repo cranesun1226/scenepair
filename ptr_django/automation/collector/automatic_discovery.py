@@ -70,6 +70,19 @@ def discover(store, run, client, budget, heartbeat):
         store.save_job(run["id"], page)
     discovered = sum(k.startswith("analysis:") for k in keys)
     reason = ""
+    # 기존 공개 근거의 삭제·유료 표시 변경을 신규 상세보다 먼저 확보한다.
+    for page in store.jobs(run["id"]):
+        if not page["key"].startswith("refresh:") or page["done"] or "records" in page:
+            continue
+        try:
+            page.update(records=details(client, page["ids"], [page["key"]]), index=0)
+            for record in page["records"]:
+                store.save_video(record)
+            store.save_job(run["id"], page)
+        except APIError as exc:
+            failure = resumable_reason(exc)
+            reason = reason or failure
+            break
     cutoff = utcnow() - timedelta(days=7)
     for scan in sorted(
         (p for p in store.jobs(run["id"]) if p["key"].startswith("scan:")),
@@ -135,18 +148,6 @@ def discover(store, run, client, budget, heartbeat):
                     scan["done"] = True
                 store.save_job(run["id"], scan)
                 heartbeat(budget.stats, {"run_id": run["id"]})
-        except APIError as exc:
-            reason = resumable_reason(exc)
-            break
-    # 검색과 상세는 서로 다른 할당량이다. 검색 소진 뒤에도 기존 영상 상태는 갱신한다.
-    for page in store.jobs(run["id"]):
-        if not page["key"].startswith("refresh:") or page["done"] or "records" in page:
-            continue
-        try:
-            page.update(records=details(client, page["ids"], [page["key"]]), index=0)
-            for record in page["records"]:
-                store.save_video(record)
-            store.save_job(run["id"], page)
         except APIError as exc:
             failure = resumable_reason(exc)
             reason = reason or failure
