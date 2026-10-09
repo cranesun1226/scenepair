@@ -91,7 +91,8 @@ def discover(store, run, client, budget, heartbeat):
     ):
         if scan["done"]:
             continue
-        if datetime.fromisoformat(scan["until"]) <= cutoff:
+        expired = datetime.fromisoformat(scan["until"]) <= cutoff
+        if expired and "ids" not in scan:
             scan["done"] = True
             scan["expired_window"] = True
             store.save_job(run["id"], scan)
@@ -138,7 +139,11 @@ def discover(store, run, client, budget, heartbeat):
                 budget.stats["discovered"] = discovered
                 token = scan.pop("next_token", None)
                 scan.pop("ids", None)
-                if token:
+                if expired:
+                    # 검색 당시 확보한 ID는 처리하되 지난 구간의 다음 페이지는 요청하지 않는다.
+                    scan["done"] = True
+                    scan["expired_window"] = True
+                elif token:
                     seen = scan.setdefault("seen", [])
                     if token in seen:
                         raise APIError("repeated_page_token")

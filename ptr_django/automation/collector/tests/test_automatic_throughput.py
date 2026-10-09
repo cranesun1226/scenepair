@@ -489,3 +489,30 @@ def test_existing_refresh_gets_details_before_new_discovery_quota(tmp_path):
         assert refresh["records"][0]["available"] is False
         scan = next(p for p in store.jobs(run["id"]) if p["key"].startswith("scan:"))
         assert scan["ids"] == ["NEWVIDEO123"]
+
+
+def test_expired_window_drains_buffered_ids_without_searching_old_pages(tmp_path):
+    client = api()
+    with Store(tmp_path) as store:
+        now = utcnow()
+        run = store.new_run(now - timedelta(days=9), now - timedelta(days=8), tmp_path / "exports")
+        store.save_job(
+            run["id"],
+            {
+                "key": "scan:paid:old",
+                "since": run["since"],
+                "until": run["until"],
+                "ids": ["ABCDEFGHIJK"],
+                "next_token": "next",
+                "done": False,
+            },
+        )
+        assert (
+            discover(store, run, client, AutomaticBudget(lambda *args: None), lambda *args: None)
+            == ""
+        )
+        client.search.assert_not_called()
+        assert store.job(run["id"], "analysis:ABCDEFGHIJK")["done"] is False
+        scan = store.job(run["id"], "scan:paid:old")
+        assert scan["done"] and scan["expired_window"]
+        assert "ids" not in scan
