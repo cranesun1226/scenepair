@@ -15,6 +15,7 @@ from automation.models import (
     OfficialSourceCandidate,
     OfficialSourceReview,
 )
+from matching.models import CompanyIdentityHandoffReview
 
 
 class Command(BaseCommand):
@@ -47,6 +48,10 @@ class Command(BaseCommand):
             app="advertiser_research", name="0010_youtube_advertiser_sources"
         ).exists():
             raise CommandError("YouTube advertiser source migration is required.")
+        if not recorder.migration_qs.filter(
+            app="matching", name="0054_reviewed_youtube_signup_handoff"
+        ).exists():
+            raise CommandError("영상 광고주 가입 인계 확장 마이그레이션이 필요합니다.")
         with connection.cursor() as cursor:
             tables = set(connection.introspection.table_names(cursor))
             for model in (
@@ -55,6 +60,7 @@ class Command(BaseCommand):
                 AutomaticBrand,
                 AutomaticEvidence,
                 AutomaticIdentityAnchor,
+                CompanyIdentityHandoffReview,
                 AutomaticDecision,
                 AutomaticObservation,
                 AutomaticSchedule,
@@ -68,5 +74,25 @@ class Command(BaseCommand):
                 }
                 if not {field.column for field in model._meta.local_fields}.issubset(columns):
                     raise CommandError("공식 검수 컬럼이 확인되지 않았습니다.")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT tgname, tgdeferrable, tginitdeferred FROM pg_trigger "
+                "WHERE NOT tgisinternal AND tgenabled='O' AND tgrelid IN "
+                "('matching_companyidentityhandoffreview'::regclass, 'matching_companydirectoryentry'::regclass)"
+            )
+            enabled = {
+                name: deferred and initially for name, deferred, initially in cursor.fetchall()
+            }
+            required = {
+                "identity_handoff_intake",
+                "identity_handoff_immutable",
+                "identity_handoff_completion",
+                "identity_handoff_review_completion",
+            }
+            if not required.issubset(enabled) or not all(
+                enabled.get(name)
+                for name in ("identity_handoff_completion", "identity_handoff_review_completion")
+            ):
+                raise CommandError("영상 광고주 가입 인계 DB 보호가 없거나 비활성화됐습니다.")
         call_command("advertiser_logo_check", schema_compatible=True, stdout=io.StringIO())
         self.stdout.write("official-review-schema-v3")

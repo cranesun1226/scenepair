@@ -1,10 +1,12 @@
 """자동 수집을 켠 릴리스의 기술 설정만 검사한다. 외부 API는 호출하지 않는다."""
 
+import io
 import os
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
+from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
 from automation.collection import require_manager
@@ -14,7 +16,12 @@ class Command(BaseCommand):
     help = "자동 수집 활성화 설정과 담당자 권한을 비밀값 없이 확인합니다."
     requires_system_checks = []
 
+    def add_arguments(self, parser):
+        parser.add_argument("--schema-compatible", action="store_true")
+
     def handle(self, *args, **options):
+        if options["schema_compatible"]:
+            call_command("official_source_check", schema_compatible=True, stdout=io.StringIO())
         if not settings.ADVERTISER_AUTOMATIC_ENABLED:
             self.stdout.write("automatic-disabled")
             return

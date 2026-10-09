@@ -9,7 +9,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from compliance.advertiser_policy import advertiser_write
@@ -45,6 +45,16 @@ from .youtube_advertiser_contract import (
     observed_identity,
     validate_video_advertisers,
 )
+
+
+def source_identity_profiles(prefix=""):
+    """Only an explicit human handoff can reuse a curated profile for source observations."""
+    return Q(**{prefix + "origin": "YOUTUBE"}) | Q(
+        **{
+            prefix + "origin": "MANUAL",
+            prefix + "identity_handoff__source_identity_key": F(prefix + "observed_identity_key"),
+        }
+    )
 
 
 def enabled():
@@ -178,8 +188,11 @@ def ingest(job, body):
     )
     fetched = validate_record(record, refresh=refresh)
     advertisers = payload.get("advertisers", [])
+    normalization_reasons = []
     try:
-        advertisers = validate_video_advertisers(record, advertisers)
+        advertisers = validate_video_advertisers(
+            record, advertisers, diagnostics=normalization_reasons
+        )
     except (ValueError, TypeError, KeyError, AttributeError):
         raise ValidationError("광고주 이름·홍보 원문·안내 링크가 일치하지 않습니다.") from None
     if not valid_video(record) and advertisers:
@@ -194,10 +207,14 @@ def ingest(job, body):
     candidate = AdvertisingCandidate.objects.select_for_update().get(pk=candidate.pk)
     old = VideoSnapshot.objects.filter(candidate=candidate).first()
     diagnostics = payload.get("diagnostics", {})
-    diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
+    diagnostics = dict(diagnostics) if isinstance(diagnostics, dict) else {}
+    if normalization_reasons:
+        diagnostics["normalization"] = normalization_reasons
     comments = diagnostics.get("comments", {})
     comments = comments if isinstance(comments, dict) else {}
-    partial = bool(diagnostics.get("rejected_count") or comments.get("errors"))
+    partial = bool(
+        diagnostics.get("rejected_count") or comments.get("errors") or normalization_reasons
+    )
     # 댓글 호출 실패는 댓글 삭제를 뜻하지 않는다. 이전의 아직 유효한 제작자 댓글만
     # 원래 checked_at을 유지해 다음 재시도까지 보존한다. 확인 기한은 연장하지 않는다.
     if old and comments.get("errors") and not record.get("supplemental_sources"):
@@ -254,6 +271,11 @@ def ingest(job, body):
             canonical(name) for name in [previous.brand.brand, *previous.promoted_names]
         ):
             replaced.append(previous.evidence_id)
+    prior_v1_company_ids = {
+        edge.brand.company_id
+        for edge in prior_evidence
+        if edge.policy_version == 1 and edge.brand.company_id
+    }
     preserved = []
     if old and partial and eligible and candidate.status != AdvertisingCandidate.Status.IGNORED:
         from .youtube_advertiser_contract import grounded_text, youtube_source
@@ -313,7 +335,7 @@ def ingest(job, body):
         identity_key = observed_identity(item["name"], item["links"], record["channel_id"])
         entry = (
             CompanyDirectoryEntry.objects.select_for_update()
-            .filter(origin="YOUTUBE", observed_identity_key=identity_key)
+            .filter(source_identity_profiles(), observed_identity_key=identity_key)
             .first()
         )
         scopes = identity_scopes(item["links"], record["channel_id"])
@@ -338,7 +360,7 @@ def ingest(job, body):
         if entry is None:
             matches = set(
                 AutomaticIdentityAnchor.objects.filter(
-                    key__in=[key for key, _ in anchors], company__origin="YOUTUBE"
+                    source_identity_profiles("company__"), key__in=[key for key, _ in anchors]
                 ).values_list("company_id", flat=True)
             )
             if not matches and host_anchors:
@@ -346,13 +368,15 @@ def ingest(job, body):
                 # 상품·캠페인 경로 변경을 이어 간다. 다른 채널의 입점 경로는 합치지 않는다.
                 matches = set(
                     AutomaticIdentityAnchor.objects.filter(
-                        key__in=host_anchors, kind="CHANNEL_HOST", company__origin="YOUTUBE"
+                        source_identity_profiles("company__"),
+                        key__in=host_anchors,
+                        kind="CHANNEL_HOST",
                     ).values_list("company_id", flat=True)
                 )
             if not matches and any(kind == "LINK" for _, kind in anchors):
                 channel_matches = set(
                     AutomaticIdentityAnchor.objects.filter(
-                        key=channel_anchor, kind="CHANNEL", company__origin="YOUTUBE"
+                        source_identity_profiles("company__"), key=channel_anchor, kind="CHANNEL"
                     ).values_list("company_id", flat=True)
                 )
                 if len(channel_matches) == 1:
@@ -378,7 +402,7 @@ def ingest(job, body):
             )
             entry.full_clean()
             entry.save()
-        elif entry.name == "영상 광고주 확인 필요":
+        elif entry.origin == "YOUTUBE" and entry.name == "영상 광고주 확인 필요":
             # 원문 만료로 지운 이름만 새 원문에서 복원한다. 사람이 변경한 이름은 보존한다.
             entry.name, entry.updated_by = item["name"], job.requested_by
             entry.full_clean()
@@ -438,7 +462,11 @@ def ingest(job, body):
                 "policy_version": VERSION,
             },
         )
-        if settings.ADVERTISER_AUTOMATIC_PUBLISH_ENABLED and entry.status == "DRAFT":
+        if (
+            entry.origin == "YOUTUBE"
+            and settings.ADVERTISER_AUTOMATIC_PUBLISH_ENABLED
+            and entry.status == "DRAFT"
+        ):
             transition_entries(
                 job.requested_by,
                 CompanyDirectoryEntry.objects.filter(pk=entry.pk),
@@ -454,7 +482,7 @@ def ingest(job, body):
     elif not reason:
         reason = "relationship_unconfirmed" if advertisers else "advertiser_unidentified"
     state = "PARTIAL" if completed and partial else "VERIFIED" if completed else "HELD"
-    clean_payload = {**payload, "advertisers": observed}
+    clean_payload = {**payload, "advertisers": observed, "diagnostics": diagnostics}
     AutomaticObservation.objects.update_or_create(
         candidate=candidate,
         defaults={
@@ -466,10 +494,14 @@ def ingest(job, body):
             "expires_at": expires,
         },
     )
+    if prior_v1_company_ids:
+        from matching.legacy_automatic_profiles import retire_legacy_automatic_profiles
+
+        retire_legacy_automatic_profiles(job.requested_by, company_ids=prior_v1_company_ids)
     OperationLog.objects.create(
         actor=job.requested_by,
         action="자동 PPL 판정",
-        reason=f"v{VERSION} · {state} · 광고주 {completed}건",
+        reason=f"v{VERSION} · {state} · 광고주 {completed}건 · 구조 검토 {len(normalization_reasons)}건",
     )
     counts = {
         "completed": completed,

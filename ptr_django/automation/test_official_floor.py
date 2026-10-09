@@ -71,3 +71,41 @@ class OfficialFloorTests(TestCase):
         with patch.object(connection.introspection, "table_names", side_effect=without_anchors):
             with self.assertRaises(CommandError):
                 self.check(schema_compatible=True)
+
+    def test_handoff_migration_is_required_when_collection_is_disabled(self):
+        MigrationRecorder(connection).migration_qs.filter(
+            app="matching", name="0054_reviewed_youtube_signup_handoff"
+        ).delete()
+        with self.assertRaises(CommandError):
+            self.check(schema_compatible=True)
+
+    def test_handoff_review_table_missing_fails_schema(self):
+        from matching.models import CompanyIdentityHandoffReview
+
+        table_names = connection.introspection.table_names
+
+        def without_reviews(cursor=None, **kwargs):
+            return [
+                name
+                for name in table_names(cursor, **kwargs)
+                if name != CompanyIdentityHandoffReview._meta.db_table
+            ]
+
+        with patch.object(connection.introspection, "table_names", side_effect=without_reviews):
+            with self.assertRaises(CommandError):
+                self.check(schema_compatible=True)
+
+    def test_handoff_review_immutable_trigger_disabled_fails_schema(self):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "ALTER TABLE matching_companyidentityhandoffreview DISABLE TRIGGER identity_handoff_immutable"
+            )
+        with self.assertRaises(CommandError):
+            self.check(schema_compatible=True)
+
+    def test_automatic_schema_readiness_does_not_skip_disabled_collection(self):
+        MigrationRecorder(connection).migration_qs.filter(
+            app="matching", name="0054_reviewed_youtube_signup_handoff"
+        ).delete()
+        with override_settings(ADVERTISER_AUTOMATIC_ENABLED=False), self.assertRaises(CommandError):
+            call_command("automatic_collection_check", schema_compatible=True)

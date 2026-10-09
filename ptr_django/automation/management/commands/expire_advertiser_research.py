@@ -1,8 +1,11 @@
 from datetime import timedelta
 
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from automation.models import (
@@ -101,12 +104,33 @@ class Command(BaseCommand):
             keywords=[],
         )
         AutomaticBrand.objects.filter(expires_at__lte=now).update(payload={}, logo=b"")
-        AutomaticBrand.objects.filter(company__origin="YOUTUBE", expires_at__lte=now).update(
-            brand=""
-        )
+        AutomaticBrand.objects.filter(
+            Q(company__origin="YOUTUBE") | Q(identity_key=F("company__observed_identity_key")),
+            expires_at__lte=now,
+        ).update(brand="")
         # API에서 얻은 이름도 새 원문 없이 영구 보관하지 않는다. 거래·감사 ID와
         # 비가역 안내 범위 digest는 남겨 다음 유효한 관측을 같은 프로필에 연결한다.
         CompanyDirectoryEntry.objects.filter(origin="YOUTUBE").exclude(
             automatic_brands__expires_at__gt=now
         ).update(name="영상 광고주 확인 필요", description="", products="")
-        self.stdout.write(f"YouTube 원문 만료 처리: 영상 {len(expired_ids)}건")
+        from matching.directory_services import require_directory_manager
+        from matching.legacy_automatic_profiles import retire_legacy_automatic_profiles
+
+        actor = (
+            get_user_model()
+            .objects.filter(pk=settings.ADVERTISER_AUTOMATIC_ACTOR_ID, is_active=True)
+            .first()
+        )
+        if actor is not None:
+            try:
+                require_directory_manager(actor)
+            except PermissionDenied:
+                actor = None
+        retired = retire_legacy_automatic_profiles(actor)
+        if actor is None:
+            self.stdout.write(
+                "이전 자동 프로필: 운영 권한 없음 · 공개 응답 보호 및 비개인 출처만 보존"
+            )
+        self.stdout.write(
+            f"YouTube 원문 만료 처리: 영상 {len(expired_ids)}건 · 이전 자동 프로필 종료 {retired}건"
+        )

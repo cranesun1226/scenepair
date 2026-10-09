@@ -83,7 +83,7 @@ def validate_publication(entry):
 
 @transaction.atomic
 @advertiser_write()
-def transition_entries(actor, queryset, action, reason="", business_id=None):
+def transition_entries(actor, queryset, action, reason="", business_id=None, *, handoff=None):
     require_directory_manager(actor)
     if action not in {"publish", "hide", "link", "unlink"}:
         raise ValidationError("지원하지 않는 작업입니다.")
@@ -122,7 +122,8 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
             .exists()
         ):
             raise ValidationError("이미 다른 기업에 연결된 가입 광고주입니다.")
-        validate_link(entries[0], business)
+        if entries[0].origin != CompanyDirectoryEntry.Origin.YOUTUBE:
+            validate_link(entries[0], business)
         if entries[0].linked_business_id and entries[0].linked_business_id != business.pk:
             raise ValidationError("기존 연결을 해제한 뒤 다른 계정을 연결해 주세요.")
     # 선택한 모든 기업을 먼저 검증한다. 한 곳이 무효해도 부분 공개하지 않는다.
@@ -151,9 +152,21 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
         elif action == "link":
             if entry.linked_business_id == business.pk:
                 continue
-            entry.linked_business = business
-            entry.linked_by = actor
-            entry.linked_at = timezone.now()
+            if entry.origin == CompanyDirectoryEntry.Origin.YOUTUBE:
+                from .identity_handoff import promote_youtube_identity
+
+                review = promote_youtube_identity(actor, entry, business, handoff, reason)
+                OperationLog.objects.create(
+                    actor=actor,
+                    directory_entry=entry,
+                    business=business,
+                    action="영상 광고주 사람 검증·가입 인계",
+                    reason=f"검수 {review.pk} · {reason}",
+                )
+            else:
+                entry.linked_business = business
+                entry.linked_by = actor
+                entry.linked_at = timezone.now()
             # 가입 전 공개한 기업과 제안·광고 이력을 같은 ID로 유지한다.
         else:
             if not entry.linked_business_id:

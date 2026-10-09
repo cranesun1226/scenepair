@@ -54,10 +54,15 @@ class ReleaseCheckTests(SimpleTestCase):
                     self.assertNotIn("business_readiness_check", [name for name, _ in seen])
 
     def test_migrated_auth_and_schema_failures_cannot_record_advertising(self):
-        for name in ("unified_auth_check", "official_source_check"):
+        for name in ("unified_auth_check", "official_source_check", "automatic_collection_check"):
             seen = self.invoke("migrated", fail=name)
             self.assertNotIn("business_readiness_check", [name for name, _ in seen])
         seen = self.invoke("migrated")
+        self.assertTrue(
+            next(options for name, options in seen if name == "automatic_collection_check")[
+                "schema_compatible"
+            ]
+        )
         self.assertEqual(seen[-1][0], "business_readiness_check")
         self.assertTrue(seen[-1][1]["gate_if_live"])
         self.assertTrue(seen[-1][1]["record_advertising"])

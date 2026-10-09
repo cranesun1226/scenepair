@@ -38,6 +38,7 @@ from .models import (
     CompanyDirectoryDeletion,
     CompanyDirectoryEntry,
     CompanyDirectoryLogo,
+    CompanyIdentityHandoffReview,
     CompanyLogoCandidate,
     CompanyLogoReview,
     OperationLog,
@@ -134,8 +135,9 @@ class DirectoryOperationForm(forms.Form):
         label="작업 사유", max_length=1000, widget=forms.Textarea(attrs={"rows": 3}), required=True
     )
 
-    def __init__(self, *args, action, **kwargs):
+    def __init__(self, *args, action, entry=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.entry = entry
         if action == "publish":
             self.fields.pop("reason")
         elif action == "link":
@@ -154,6 +156,24 @@ class DirectoryOperationForm(forms.Form):
                 **self.fields,
             }
             self.fields["business"].label_from_instance = lambda obj: f"{obj.name} · {obj.website}"
+            if entry and entry.origin == CompanyDirectoryEntry.Origin.YOUTUBE:
+                from .identity_handoff import handoff_fields, handoff_fingerprint
+
+                self.fields.update(handoff_fields(fingerprint=handoff_fingerprint(entry)))
+
+    def clean(self):
+        data = super().clean()
+        if (
+            self.entry
+            and self.entry.origin == CompanyDirectoryEntry.Origin.YOUTUBE
+            and data.get("business")
+        ):
+            from .identity_handoff import handoff_intent
+
+            if not data.get("handoff_fingerprint"):
+                raise ValidationError("기업 확인 화면을 새로 열고 인계 내용을 확인해 주세요.")
+            data["identity_handoff"] = handoff_intent(self.entry, data["business"], data)
+        return data
 
 
 @admin.register(CompanyDirectoryEntry)
@@ -566,7 +586,9 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
         if action not in labels:
             return HttpResponse(status=404)
         form = DirectoryOperationForm(
-            request.POST if request.method == "POST" else None, action=action
+            request.POST if request.method == "POST" else None,
+            action=action,
+            entry=detail if action == "link" else None,
         )
         name = f"directory_{action}"
         confirmed = request.method == "POST" and request.POST.get("confirm_action") == name
@@ -579,6 +601,7 @@ class CompanyDirectoryAdmin(ConfirmActionMixin, ProtectedAdmin):
                         action,
                         form.cleaned_data.get("reason", ""),
                         getattr(form.cleaned_data.get("business"), "pk", None),
+                        handoff=form.cleaned_data.get("identity_handoff"),
                     )
                     for obj in queryset:
                         self.log_change(request, obj, f"기업 {labels[action]}")
@@ -1067,3 +1090,10 @@ class LogoReviewAdmin(ReadOnlyAdmin):
         response["Cache-Control"] = "private, no-store"
         response["X-Content-Type-Options"] = "nosniff"
         return response
+
+
+@admin.register(CompanyIdentityHandoffReview)
+class IdentityHandoffReviewAdmin(ReadOnlyAdmin):
+    list_display = ["company", "business", "actor", "created_at"]
+    list_select_related = ["company", "business", "actor"]
+    readonly_fields = [field.name for field in CompanyIdentityHandoffReview._meta.fields]

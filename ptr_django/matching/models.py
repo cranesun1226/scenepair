@@ -243,6 +243,36 @@ class CompanyDirectoryEntry(models.Model):
         verbose_name_plural = "광고주 기업"
 
 
+class CompanyIdentityHandoffReview(models.Model):
+    """영상 광고명의 사람 검증·같은 기업 ID 인계. 원문을 영구 복사하지 않는다."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.OneToOneField(
+        CompanyDirectoryEntry, on_delete=models.PROTECT, related_name="identity_handoff"
+    )
+    business = models.ForeignKey(BusinessAccount, on_delete=models.PROTECT)
+    source_identity_key = models.CharField(max_length=64)
+    verified_name = models.CharField("독립 근거로 확인한 광고주명", max_length=120)
+    verified_website = models.URLField("확인한 공식 사이트", max_length=1000)
+    business_identity_hash = models.CharField(max_length=64)
+    logo_sha256 = models.CharField(max_length=64)
+    logo_version = models.UUIDField()
+    evidence = models.TextField("광고명·가입 사업자 관계의 독립 검증 근거", max_length=2000)
+    reason = models.TextField("인계 사유", max_length=1000)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("가입 인계 검수는 변경할 수 없는 기록입니다.")
+        return super().save(*args, **kwargs)
+
+    class Meta:
+        default_permissions = ("view",)
+        verbose_name = "영상 광고주 가입 인계 검수"
+        verbose_name_plural = verbose_name
+
+
 class CompanyAdvertisingEvidence(models.Model):
     @advertiser_write()
     def save(self, *args, **kwargs):
