@@ -636,3 +636,22 @@ def test_urgent_refresh_preserves_existing_outbox_receipt_before_reordering(tmp_
         page = store.job(run["id"], "refresh:mixed")
         assert page["index"] == 1 and page["outbox"]["key"] == deliveries[1]["key"]
         llm.advertisers.assert_not_called()
+
+
+def test_seven_independent_promotional_list_targets_fit_one_source_only_judgement():
+    from automation.collector.advertiser_eval_samples import samples
+
+    case = next(case for case in samples() if case["id"] == "seven_independent_ads")
+    llm, requests = model(
+        [
+            raw(name, kind="PAID" if index == 0 else "PROMOTION", link_indexes=[index])
+            for index, name in enumerate(case["expected_public"])
+        ]
+    )
+    result = llm.advertisers(case["record"])
+    assert [item["name"] for item in result["advertisers"]] == case["expected_public"]
+    assert [item["links"][0]["url"] for item in result["advertisers"]] == [
+        pair[1] for pair in case["expected_links"]
+    ]
+    assert result["diagnostics"]["rejected_count"] == 0
+    assert len(requests) == 1 and "tools" not in requests[0]
