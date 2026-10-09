@@ -15,7 +15,7 @@ from automation.models import (
     OfficialSourceCandidate,
     OfficialSourceReview,
 )
-from matching.models import CompanyIdentityHandoffReview
+from matching.models import CompanyAdvertisingEvidence, CompanyIdentityHandoffReview
 
 
 class Command(BaseCommand):
@@ -61,6 +61,7 @@ class Command(BaseCommand):
                 AutomaticEvidence,
                 AutomaticIdentityAnchor,
                 CompanyIdentityHandoffReview,
+                CompanyAdvertisingEvidence,
                 AutomaticDecision,
                 AutomaticObservation,
                 AutomaticSchedule,
