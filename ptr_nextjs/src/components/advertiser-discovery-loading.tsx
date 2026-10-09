@@ -8,7 +8,6 @@ import { LoadingCount } from "./loading-state";
 export function AdvertiserPlaceholderRows() {
   return Array.from({ length: 4 }, (_, index) => (
     <div className="discovery-row company-row advertiser-skeleton" aria-hidden="true" key={index}>
-      <span className="discovery-avatar company advertiser-placeholder" />
       <div className="advertiser-info">
         <span className="advertiser-placeholder advertiser-placeholder-name" />
         <span className="advertiser-placeholder advertiser-placeholder-description" />

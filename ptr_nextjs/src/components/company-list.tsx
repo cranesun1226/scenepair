@@ -14,7 +14,6 @@ import { latestPplVideo } from "@/lib/external-links";
 import { EmptyState, InfoTip, Modal, Segmented, Select } from "./ui";
 import { PplVideoCard } from "./ppl-video-card";
 import {
-  DiscoveryAvatar,
   DiscoveryPagination,
   saveDiscoveryPosition,
   useDiscoveryPosition,
@@ -537,9 +536,9 @@ export function CompanyList({
               >
                 {(videosReady ? videos : []).map((item) => (
                   <PplVideoCard
-                    key={`${item.url}:${item.advertiser.id}`}
+                    key={item.video_id || item.url}
                     item={item}
-                    selected={item.advertiser.id === detailId}
+                    selectedAdvertiserId={detailId}
                     onSelect={(id, origin) => showDetails({ id }, origin)}
                   />
                 ))}
@@ -586,7 +585,6 @@ export function CompanyList({
                         showDetails(company, event.currentTarget.querySelector("button"));
                       }}
                     >
-                      <DiscoveryAvatar src={company.logo_url} name={company.name} company />
                       <div className="advertiser-info">
                         <button
                           type="button"

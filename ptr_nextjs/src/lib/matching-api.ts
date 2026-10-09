@@ -316,6 +316,7 @@ export type DirectoryPitch = {
   status_label: string;
   expires_at: string;
 };
+export type AdvertiserSourceLink = { url: string; source: "DESCRIPTION" | "CREATOR_COMMENT" };
 export type AdvertisingEvidence = {
   source: string;
   source_label: string;
@@ -329,6 +330,10 @@ export type AdvertisingEvidence = {
   /** 자동 확인 근거의 홍보 대상 키워드. 고정 분류가 아니다. */
   keywords?: string[];
   verification?: "AUTOMATIC" | "REVIEWED";
+  video_id?: string;
+  products?: string[];
+  source_links?: AdvertiserSourceLink[];
+  promoted_names?: string[];
 };
 export type MatchingNotification = {
   id: number;
@@ -440,6 +445,7 @@ export type InquiryRoom = Pick<
 >;
 
 export type Advertiser = {
+  origin?: "MANUAL" | "YOUTUBE";
   id: string;
   name: string;
   website: string;
@@ -459,12 +465,29 @@ export type Advertiser = {
   my_pitch?: DirectoryPitch | null;
   contact_thread?: ContactThread | null;
 };
-export type AdvertiserBrief = { id: string; name: string; logo_url: string | null };
+export type AdvertiserBrief = {
+  id: string;
+  name: string;
+  logo_url: string | null;
+  origin?: "MANUAL" | "YOUTUBE";
+};
+export type VideoAdvertiser = AdvertiserBrief & {
+  promoted_names: string[];
+  products: string[];
+  keywords: string[];
+  source_links: AdvertiserSourceLink[];
+};
 export type SearchMatch = {
   field: "name" | "brand" | "keyword" | "product" | "title" | "description";
   value: string;
 };
-export type PplVideo = AdvertisingEvidence & { confirmed_at: string; advertiser: AdvertiserBrief };
+export type PplVideo = AdvertisingEvidence & {
+  video_id?: string;
+  confirmed_at: string;
+  /** 이전 API 응답도 읽되 새 응답은 영상 속 광고주 전체를 전달한다. */
+  advertiser: AdvertiserBrief;
+  advertisers?: VideoAdvertiser[];
+};
 /** 인플루언서 홈. 모든 수치는 포투런이 확인한 시각 기준이다. */
 export type CreatorHomeData = {
   updated_at: string | null;

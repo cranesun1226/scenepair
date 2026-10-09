@@ -82,3 +82,14 @@ test("YouTube 영상 ID는 알려진 주소 형식에서만 꺼낸다", () => {
   );
   assert.equal(youtubeThumbnail(""), null);
 });
+
+test("영상 주소 변형은 같은 썸네일 ID로 읽고 호스트 위조는 거른다", () => {
+  for (const url of [
+    "https://youtu.be/ABCDEFGHIJK?t=30",
+    "https://youtube.com/watch?si=source&v=ABCDEFGHIJK",
+    "https://music.youtube.com/live/ABCDEFGHIJK",
+    "https://www.youtube.com/v/ABCDEFGHIJK",
+  ])
+    assert.equal(youtubeVideoId(url), "ABCDEFGHIJK");
+  assert.equal(youtubeVideoId("https://youtube.com.attacker.test/watch?v=ABCDEFGHIJK"), null);
+});

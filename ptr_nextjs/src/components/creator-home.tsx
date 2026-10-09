@@ -6,7 +6,6 @@ import { matchingApi, type Advertiser, type CreatorHomeData } from "@/lib/matchi
 import type { RoomItem } from "@/lib/chat-summary";
 import { AdvertiserDetail } from "./advertiser-detail";
 import { ContextPanel } from "./chat-detail-panel";
-import { DiscoveryAvatar } from "./discovery-shared";
 import { PplVideoCard } from "./ppl-video-card";
 import { InfoTip } from "./ui";
 import { usePanelPerformance } from "./use-panel-performance";
@@ -266,9 +265,9 @@ export function CreatorHome({
           <ul className="home-feed">
             {data.feed.items.map((item) => (
               <PplVideoCard
-                key={`${item.url}:${item.advertiser.id}`}
+                key={item.video_id || item.url}
                 item={item}
-                selected={item.advertiser.id === selected}
+                selectedAdvertiserId={selected}
                 onSelect={select}
                 proposeLabel="제안하기"
               />
@@ -326,12 +325,6 @@ export function CreatorHome({
                       data-selected={row.advertiser.id === selected || undefined}
                       onClick={(event) => select(row.advertiser.id, event.currentTarget)}
                     >
-                      <DiscoveryAvatar
-                        src={row.advertiser.logo_url}
-                        name={row.advertiser.name}
-                        company
-                        variant="compact"
-                      />
                       <span>
                         <strong>{row.advertiser.name}</strong>
                         <small>
@@ -364,12 +357,6 @@ export function CreatorHome({
                       data-selected={row.advertiser.id === selected || undefined}
                       onClick={(event) => select(row.advertiser.id, event.currentTarget)}
                     >
-                      <DiscoveryAvatar
-                        src={row.advertiser.logo_url}
-                        name={row.advertiser.name}
-                        company
-                        variant="compact"
-                      />
                       <span>
                         <strong>{row.advertiser.name}</strong>
                         <small>{dateLabel(row.first_checked_on)} 첫 확인</small>
