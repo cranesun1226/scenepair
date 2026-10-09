@@ -167,6 +167,54 @@ class SearchTests(TestCase):
         automatic.save(update_fields=["promoted_names"])
         self.assertEqual(self.search("Gaon Mobile"), [])
 
+    def test_keyword_search_uses_values_and_not_json_syntax(self):
+        entry, (evidence,) = self.company("키워드 광고주", [("ALIAS000004", "제작자", self.today)])
+        automatic = self.automatic(entry, evidence, ["Gaon Mobile", "상품 20%"])
+        self.assertEqual(
+            self.search("GaonMobile")[0]["match"], {"field": "keyword", "value": "Gaon Mobile"}
+        )
+        self.assertEqual(self.search("20%")[0]["match"], {"field": "keyword", "value": "상품 20%"})
+        for term in ("[", "]", '"', "_", "metadata"):
+            with self.subTest(term=term):
+                self.assertEqual(self.search(term), [])
+                self.assertEqual(
+                    self.client.get("/api/matching/videos/", {"q": term}).json()["total"], 0
+                )
+        automatic.keywords = {"metadata": "Gaon Mobile"}
+        automatic.save(update_fields=["keywords"])
+        self.assertEqual(self.search("Gaon Mobile"), [])
+
+    def test_known_invalid_source_is_not_used_for_keyword_rankings(self):
+        from automation.models import VideoSnapshot
+
+        from .advertisers import visible_advertisers
+        from .search import top_keywords, weekly_keywords
+
+        entry, (evidence,) = self.company("독립 관리 기업", [("ALIAS000005", "제작자", self.today)])
+        automatic = self.automatic(entry, evidence, ["확인한제품"])
+        snapshot = VideoSnapshot.objects.create(
+            candidate=automatic.candidate,
+            available=True,
+            paid_promotion=True,
+            fetched_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        entries = visible_advertisers().filter(pk=entry.pk)
+        since = timezone.now() - timedelta(days=7)
+        self.assertEqual(top_keywords([entry.pk]), {entry.pk: ["확인한제품"]})
+        self.assertEqual(weekly_keywords(entries, since)["sample"], 1)
+        for changes in [
+            {"paid_promotion": False},
+            {"paid_promotion": True, "available": False},
+            {"available": True, "expires_at": timezone.now() - timedelta(seconds=1)},
+        ]:
+            with self.subTest(changes=changes):
+                VideoSnapshot.objects.filter(pk=snapshot.pk).update(**changes)
+                self.assertEqual(top_keywords([entry.pk]), {})
+                self.assertEqual(weekly_keywords(entries, since)["sample"], 0)
+                self.assertEqual(self.search("확인한제품"), [])
+                self.assertTrue(entries.exists())
+
     def test_video_search_and_weekly_keywords(self):
         from .home import home_data
         from .search import weekly_keywords

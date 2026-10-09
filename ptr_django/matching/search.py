@@ -15,11 +15,9 @@ from django.db.models import (
     IntegerField,
     OuterRef,
     Q,
-    TextField,
     Value,
     When,
 )
-from django.db.models.functions import Cast, Replace
 from django.utils import timezone
 
 from automation.automatic_contract import keyword_key
@@ -29,8 +27,8 @@ from .models import CompanyAdvertisingEvidence
 KEYWORD_CHIPS = 3
 
 
-class PromotedNameMatch(Func):
-    """명칭 배열의 문자열만 검색한다. JSON 키·괄호·다른 자료는 검색 근거가 아니다."""
+class StringArrayMatch(Func):
+    """배열의 문자열 값만 검색한다. JSON 키·괄호·다른 자료는 검색 근거가 아니다."""
 
     output_field = BooleanField()
 
@@ -50,17 +48,19 @@ class PromotedNameMatch(Func):
         return sql, [*names_params, *names_params, *term_params, *compact_params]
 
 
-def promoted_name_q(term, compact, prefix=""):
+def string_array_q(field, term, compact, prefix=""):
     from automation.models import AutomaticEvidence
 
     pattern = "%" + connection.ops.prep_for_like_query(term) + "%"
     compact_pattern = "%" + connection.ops.prep_for_like_query(compact or term) + "%"
     found = AutomaticEvidence.objects.alias(
-        _promoted_name_match=PromotedNameMatch(
-            "promoted_names", Value(pattern), Value(compact_pattern)
-        )
-    ).filter(_promoted_name_match=True)
+        _string_array_match=StringArrayMatch(field, Value(pattern), Value(compact_pattern))
+    ).filter(_string_array_match=True)
     return Q(**{prefix + "pk__in": found.values("evidence_id")})
+
+
+def promoted_name_q(term, compact, prefix=""):
+    return string_array_q("promoted_names", term, compact, prefix)
 
 
 def search_terms(value):
@@ -78,21 +78,7 @@ def title_visible_q(prefix=""):
 
 def keyword_q(term, compact, prefix=""):
     """저장된 키워드와 검색어 양쪽의 띄어쓰기를 무시하고 부분 일치를 찾는다."""
-    from automation.models import AutomaticEvidence
-
-    stored = AutomaticEvidence.objects.alias(
-        spaced=Cast("keywords", TextField()),
-        compact=Replace(
-            Cast("keywords", TextField()),
-            Value(" ", output_field=TextField()),
-            Value("", output_field=TextField()),
-            output_field=TextField(),
-        ),
-    )
-    found = Q(spaced__icontains=term)
-    if compact:
-        found |= Q(compact__icontains=compact)
-    return Q(**{prefix + "pk__in": stored.filter(found).values("evidence_id")})
+    return string_array_q("keywords", term, compact, prefix)
 
 
 def product_q(term, prefix=""):
@@ -225,10 +211,12 @@ def top_keywords(entry_ids, limit=KEYWORD_CHIPS):
     from automation.models import AutomaticEvidence
 
     now = timezone.now()
+    from .legacy_automatic_profiles import current_automatic_source_q
     from .video_identity import canonical_video_id
 
     counts, spelling = {}, {}
     for entry_id, url, keywords in AutomaticEvidence.objects.filter(
+        current_automatic_source_q("candidate__"),
         evidence__entry_id__in=entry_ids,
         active=True,
         expires_at__gt=now,
@@ -258,10 +246,12 @@ def weekly_keywords(entries, since, limit=8, minimum=30):
     from automation.models import AutomaticEvidence
 
     now = timezone.now()
+    from .legacy_automatic_profiles import current_automatic_source_q
     from .video_identity import canonical_video_id
 
     videos, spelling, sample_videos = {}, {}, set()
     for url, keywords in AutomaticEvidence.objects.filter(
+        current_automatic_source_q("candidate__"),
         evidence__entry__in=entries.values("pk"),
         active=True,
         expires_at__gt=now,
