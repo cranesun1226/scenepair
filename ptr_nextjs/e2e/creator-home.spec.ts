@@ -57,8 +57,7 @@ test("인플루언서는 홈에서 시작하고 새로 확인된 PPL에서 제�
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
   await expect(home.getByRole("heading", { name: "새로 확인된 PPL", exact: true })).toBeVisible();
-  await expect(home).toContainText("최근 24시간 새로 확인 1편");
-  await expect(home).toContainText("마지막 확인");
+  await expect(home).not.toContainText("최근 24시간");
   await expect(home.getByRole("button", { name: "광고주 탐색", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "홈", exact: true })).toHaveAttribute(
     "aria-current",
@@ -117,7 +116,7 @@ test("인플루언서는 홈에서 시작하고 새로 확인된 PPL에서 제�
   }
 });
 
-test("홈 피드가 오래됐으면 마지막 확인일을 보이고 빈 검색은 안내한다", async ({ page }) => {
+test("홈 상단은 제목만 두고 빈 검색은 안내한다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   const { data } = await homeFixture(page);
   data.feed.new_24h = 0;
@@ -125,8 +124,8 @@ test("홈 피드가 오래됐으면 마지막 확인일을 보이고 빈 검색�
   await page.route("**/api/matching/home/", (route) => route.fulfill({ json: data }));
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
-  await expect(home).toContainText("마지막 확인 10월 1일");
-  await expect(home).toContainText("최근 24시간 새로 확인된 PPL은 없어요");
+  await expect(home).not.toContainText("마지막 확인");
+  await expect(home).not.toContainText("24시간");
   await home.getByRole("button", { name: "검색", exact: true }).click();
   await expect(home.getByText("검색어를 입력해 주세요")).toBeVisible();
   await expect(home.getByRole("textbox", { name: "브랜드·제품·키워드 검색" })).toBeFocused();
@@ -163,7 +162,7 @@ test("홈 집계가 실패해도 다시 불러올 수 있다", async ({ page }) 
   fail = false;
   await home.getByRole("button", { name: "다시 불러오기" }).click();
   await expect(home.getByRole("alert")).toHaveCount(0);
-  await expect(home).toContainText("최근 24시간 새로 확인");
+  await expect(home.getByRole("heading", { name: "새로 확인된 PPL", exact: true })).toBeVisible();
 });
 
 test("홈의 키워드와 검색창은 탐색 결과로 이어지고 일치 이유를 보인다", async ({ page }, info) => {

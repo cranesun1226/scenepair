@@ -147,44 +147,31 @@ export function CreatorHome({
   }
 
   const todo = todoItems(chats);
-  const lastChecked =
-    data?.feed.items.map((item) => item.checked_on).sort((x, y) => y.localeCompare(x))[0] || "";
   const connected = channels.filter((channel) => channel.status === "CONNECTED");
   const ready = connected.some((channel) => channel.eligible_for_pitch);
   return (
     <section className="creator-home" aria-label="홈">
       <header className="home-header">
-        <h2>새로 확인된 PPL</h2>
-        <p className="home-status" role="status">
-          {!data ? (
-            error ? (
-              "집계를 불러오지 못했어요"
-            ) : (
-              "불러오는 중…"
-            )
-          ) : (
-            <>
-              {stale && data.updated_at ? (
-                <span className="home-status-item">
-                  갱신이 늦어지고 있어요 · 마지막 {updatedLabel(data.updated_at)}
-                </span>
-              ) : null}
-              {lastChecked ? (
-                <span className="home-status-item">마지막 확인 {dateLabel(lastChecked)}</span>
-              ) : null}
-              <span className="home-status-item">
-                {data.feed.new_24h
-                  ? `최근 24시간 새로 확인 ${number(data.feed.new_24h)}편`
-                  : "최근 24시간 새로 확인된 PPL은 없어요"}
-              </span>
-            </>
-          )}
+        <div className="home-title-row">
+          <h2>새로 확인된 PPL</h2>
           <InfoTip label="집계 기준">
             YouTube에서 유료 광고 표시가 있는 한국어 영상 중 포투런이 확인한 결과예요. 유튜브의 모든
             광고 영상은 아니에요.
             {data?.updated_at ? ` ${updatedLabel(data.updated_at)}에 집계를 갱신했어요.` : ""}
           </InfoTip>
-        </p>
+          <button type="button" className="button quiet home-market" onClick={onMarket}>
+            광고주 탐색 <span aria-hidden="true">→</span>
+          </button>
+        </div>
+        {!data || (stale && data.updated_at) ? (
+          <p className="home-status" role="status">
+            {!data
+              ? error
+                ? "집계를 불러오지 못했어요"
+                : "불러오는 중…"
+              : `갱신이 늦어지고 있어요 · 마지막 ${updatedLabel(data!.updated_at!)}`}
+          </p>
+        ) : null}
       </header>
 
       <form
@@ -260,9 +247,6 @@ export function CreatorHome({
           <h3 id="home-feed-title" className="sr-only">
             새로 확인된 PPL 목록
           </h3>
-          <button type="button" className="inline-action" onClick={onMarket}>
-            광고주 탐색
-          </button>
         </div>
         {!data && !error ? (
           <div className="home-feed" aria-hidden="true">

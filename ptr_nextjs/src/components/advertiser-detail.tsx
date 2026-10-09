@@ -69,12 +69,16 @@ export function AdvertiserDetail({
   const website = safeExternalUrl(company.website);
   const history = company.evidence.filter((item) => safeExternalUrl(item.url));
   const ppl = history.filter((item) => item.source === "YOUTUBE").length;
+  const status = delivery(company);
   return (
     <div className="advertiser-detail">
       <div className="advertiser-detail-identity">
         <DiscoveryAvatar src={company.logo_url} name={company.name} company />
         <div>
           <strong>{company.name}</strong>
+          <span className={`advertiser-status advertiser-status--${status.tone}`}>
+            {status.label}
+          </span>
           {website ? (
             <a
               href={website}
@@ -145,7 +149,7 @@ export function AdvertiserDetail({
         >
           {company.contact_thread ? "대화 이어가기" : "이 브랜드에 제안하기"}
         </button>
-        <button type="button" className="inline-action" onClick={onBack}>
+        <button type="button" className="button quiet" onClick={onBack}>
           {backLabel}
         </button>
       </div>
