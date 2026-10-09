@@ -488,7 +488,7 @@ def test_existing_refresh_gets_details_before_new_discovery_quota(tmp_path):
             discover(store, run, client, AutomaticBudget(lambda *args: None), lambda *args: None)
             == "quotaExceeded"
         )
-        assert sequence == ["OLDVIDEO123", "OLDVIDEO123", "NEWVIDEO123"]
+        assert sequence == ["OLDVIDEO123", "NEWVIDEO123"]
         refresh = store.job(run["id"], "refresh:0")
         assert refresh["records"][0]["available"] is False
         scan = next(p for p in store.jobs(run["id"]) if p["key"].startswith("scan:"))

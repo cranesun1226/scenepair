@@ -173,7 +173,7 @@ class AutomaticCycleTests(TestCase):
             call_command("automatic_collection_check", stdout=output)
         self.assertEqual(output.getvalue().strip(), "automatic-disabled")
 
-    def test_activation_check_requires_real_configuration_without_approval_flags(self):
+    def test_activation_check_requires_keys_actor_and_llm_source_processing(self):
         import io
         import os
         from unittest.mock import patch
@@ -190,36 +190,20 @@ class AutomaticCycleTests(TestCase):
         env = {
             "YOUTUBE_API_KEY": "synthetic-key",
             "RESEARCH_OPENAI_API_KEY": "synthetic-key",
-            "RESEARCH_BROWSER": "false",
             "RESEARCH_LLM_DAILY_CALLS": "obsolete",
             "RESEARCH_LLM_DAILY_SEARCH_CALLS": "obsolete",
             "RESEARCH_TRANSCRIPT_DAILY_CALLS": "0",
-            "RESEARCH_LLM_APPROVED": "false",
+            "RESEARCH_LLM_APPROVED": "true",
         }
         with (
             override_settings(ADVERTISER_AUTOMATIC_ACTOR_ID=self.operator.pk),
             patch.dict(os.environ, env),
         ):
             call_command("automatic_collection_check", stdout=output)
-        self.assertEqual(output.getvalue().strip(), "automatic-collector-v2")
-
-    def test_activation_check_rejects_wrong_browser_image_target(self):
-        import os
-        from unittest.mock import patch
-
-        from django.core.management.base import CommandError
-
+        self.assertEqual(output.getvalue().strip(), "automatic-collector-v3")
         with (
             override_settings(ADVERTISER_AUTOMATIC_ACTOR_ID=self.operator.pk),
-            patch.dict(
-                os.environ,
-                {
-                    "YOUTUBE_API_KEY": "synthetic-key",
-                    "RESEARCH_OPENAI_API_KEY": "synthetic-key",
-                    "RESEARCH_BROWSER": "true",
-                    "RESEARCH_IMAGE_TARGET": "production",
-                },
-            ),
+            patch.dict(os.environ, {**env, "RESEARCH_LLM_APPROVED": "false"}),
         ):
             with self.assertRaises(CommandError):
                 call_command("automatic_collection_check")

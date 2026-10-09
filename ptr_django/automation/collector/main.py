@@ -1,4 +1,4 @@
-"""보완 조사·검수 ZIP·만료 정리 CLI. 운영 후보 등록은 서버 worker가 담당한다."""
+"""원문 만료 정리 CLI. 광고주 수집·후보 등록은 서버 worker가 담당한다."""
 
 from __future__ import annotations
 

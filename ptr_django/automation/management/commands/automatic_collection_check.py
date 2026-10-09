@@ -22,6 +22,8 @@ class Command(BaseCommand):
             raise CommandError("자동 수집의 내부 API 설정을 확인해 주세요.")
         if not os.getenv("YOUTUBE_API_KEY") or not os.getenv("RESEARCH_OPENAI_API_KEY"):
             raise CommandError("자동 수집의 외부 API 키 설정을 확인해 주세요.")
+        if os.getenv("RESEARCH_LLM_APPROVED", "false").lower() != "true":
+            raise CommandError("YouTube LLM source processing must be configured.")
         actor = (
             get_user_model()
             .objects.filter(pk=settings.ADVERTISER_AUTOMATIC_ACTOR_ID, is_active=True)
@@ -33,9 +35,4 @@ class Command(BaseCommand):
             require_manager(actor)
         except PermissionDenied:
             raise CommandError("자동 수집 담당자의 운영 권한을 확인해 주세요.") from None
-        if (
-            os.getenv("RESEARCH_BROWSER", "false").lower() == "true"
-            and os.getenv("RESEARCH_IMAGE_TARGET", "production") != "browser"
-        ):
-            raise CommandError("브라우저 수집에 맞는 이미지 target을 확인해 주세요.")
-        self.stdout.write("automatic-collector-v2")
+        self.stdout.write("automatic-collector-v3")

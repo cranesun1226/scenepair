@@ -48,8 +48,8 @@ def test_launcher_preserves_arguments_without_forwarding_service_secrets(tmp_pat
     assert observed["arguments"][-2:] == ["--query", query]
     assert "automation.collector.main" in observed["arguments"]
     assert observed["sheet"] is None
-    assert observed["search_provider"] == "api_hub"
-    assert observed["search_approved"] == "false"
+    assert observed["search_provider"] is None
+    assert observed["search_approved"] is None
     assert observed["service_keys"] == []
 
 
