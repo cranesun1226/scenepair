@@ -1,12 +1,36 @@
-import { expect, test } from "@playwright/test";
-import { creatorLogin, creatorUrl } from "./qa";
+import { expect, test, type Page } from "@playwright/test";
+import { creatorLogin, creatorUrl, openChat } from "./qa";
 import type { Advertiser, CreatorHomeData } from "../src/lib/matching-api";
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-async function homeFixture(page: import("@playwright/test").Page) {
+async function navigationButton(page: Page, name: string) {
+  const button = page.getByRole("navigation").getByRole("button", { name, exact: true });
+  if (!(await button.isVisible())) {
+    const menu = page.getByRole("button", { name: "메뉴 열기", exact: true });
+    if (await menu.isVisible()) await menu.click();
+    else {
+      await page.getByRole("button", { name: "대화 더보기", exact: true }).click();
+      await page.getByRole("menuitem", { name: "전체 메뉴", exact: true }).click();
+    }
+  }
+  await expect(button).toBeVisible();
+  return button;
+}
+
+async function expectCurrentTab(page: Page, name: string) {
+  await expect(await navigationButton(page, name)).toHaveAttribute("aria-current", "page");
+  const close = page.getByRole("button", { name: "메뉴 닫기", exact: true });
+  if (await close.isVisible()) {
+    // 드로어 오른쪽의 배경을 눌러 닫고 본문 흐름을 이어간다.
+    await close.click({ position: { x: page.viewportSize()!.width - 8, y: 8 } });
+    await expect(close).toHaveCount(0);
+  }
+}
+
+async function homeFixture(page: Page) {
   const { advertisers } = (await (
     await page.request.get(`${creatorUrl}/api/matching/advertisers/`)
   ).json()) as { advertisers: Advertiser[] };
@@ -59,10 +83,7 @@ test("인플루언서는 홈에서 시작하고 새로 확인된 PPL에서 제�
   await expect(home.getByRole("heading", { name: "새로 확인된 PPL", exact: true })).toBeVisible();
   await expect(home).not.toContainText("최근 24시간");
   await expect(home.getByRole("button", { name: "광고주 탐색", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "홈", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expectCurrentTab(page, "홈");
   await expect(home.getByRole("link", { name: "PPL 영상 보기: 합성 홈 PPL 영상" })).toHaveAttribute(
     "target",
     "_blank",
@@ -100,10 +121,7 @@ test("인플루언서는 홈에서 시작하고 새로 확인된 PPL에서 제�
   await page.goBack();
   await expect.poll(() => new URL(page.url()).pathname).toBe("/console");
   expect(new URL(page.url()).searchParams.has("propose")).toBe(false);
-  const market = page.getByRole("navigation").getByRole("button", { name: "탐색", exact: true });
-  if (!(await market.isVisible()))
-    await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
-  await market.click();
+  await (await navigationButton(page, "탐색")).click();
   await expect(page.locator(".advertiser-row").first()).toBeVisible();
   await expect(proposal).toHaveCount(0);
   for (const width of [320, 390, 768, 1440]) {
@@ -134,18 +152,16 @@ test("홈 상단은 제목만 두고 빈 검색은 안내한다", async ({ page 
 
 test("홈 이전의 대화 주소와 채팅 경로는 채팅을 연다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
-  await page.goto(`${creatorUrl}/console?thread=offer:00000000-0000-0000-0000-000000000000`);
-  await expect(page.getByRole("button", { name: "채팅", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await openChat(page, "QA 조건 협의 · 양측 승인");
+  const thread = new URL(page.url()).searchParams.get("thread");
+  expect(thread).toBeTruthy();
+  await page.goto(`${creatorUrl}/console?${new URLSearchParams({ thread: thread! })}`);
+  await expectCurrentTab(page, "채팅");
   await expect(page.getByRole("region", { name: "홈" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "채팅방" })).toBeVisible();
   await page.goto(`${creatorUrl}/console/chat`);
-  await expect(page.getByRole("button", { name: "채팅", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await page.getByRole("button", { name: "홈", exact: true }).click();
+  await expectCurrentTab(page, "채팅");
+  await (await navigationButton(page, "홈")).click();
   await expect.poll(() => new URL(page.url()).pathname).toBe("/console");
   await expect(page.getByRole("region", { name: "홈" })).toBeVisible();
 });
@@ -300,6 +316,7 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: info.outputPath(`multi-advertiser-${width}.png`),
       fullPage: true,
