@@ -254,35 +254,65 @@ class HomeTests(TestCase):
         self.assertAlmostEqual(updated.timestamp(), job.updated_at.timestamp(), places=2)
 
     def test_observed_profile_without_website_disappears_with_expired_evidence(self):
-        from automation.models import AutomaticBrand, AutomaticEvidence
+        from automation.models import AutomaticBrand, AutomaticEvidence, VideoSnapshot
+        from automation.youtube_advertiser_contract import VERSION, observed_identity
 
-        entry, (evidence,) = self.company(
-            "영상에서 나온 이름", [("OBSERVE0001", "제작자", self.today)]
+        now = timezone.now()
+        identity_key = observed_identity("영상에서 나온 이름", [], "observed-channel")
+        entry = CompanyDirectoryEntry.objects.create(
+            name="영상에서 나온 이름",
+            origin="YOUTUBE",
+            observed_identity_key=identity_key,
+            website="",
+            logo_required=False,
         )
-        candidate = AdvertisingCandidate.objects.create(video_id="OBSERVE0001", url=evidence.url)
+        candidate = AdvertisingCandidate.objects.create(
+            video_id="OBSERVE0001", url="https://www.youtube.com/watch?v=OBSERVE0001"
+        )
+        excerpt = "영상에서 나온 이름을 홍보합니다."
+        VideoSnapshot.objects.create(
+            candidate=candidate,
+            channel_id="observed-channel",
+            available=True,
+            paid_promotion=True,
+            fetched_at=now,
+            expires_at=now + timedelta(days=30),
+            payload={"description": excerpt},
+        )
+        evidence = CompanyAdvertisingEvidence.objects.create(
+            entry=entry,
+            candidate=candidate,
+            source="YOUTUBE",
+            url=candidate.url,
+            channel_name="제작자",
+            checked_on=self.today,
+        )
         brand = AutomaticBrand.objects.create(
-            identity_key="observed-profile",
+            identity_key=identity_key,
             brand=entry.name,
             company=entry,
             website="",
-            verified_at=timezone.now(),
-            expires_at=timezone.now() + timedelta(days=30),
+            verified_at=now,
+            expires_at=now + timedelta(days=30),
         )
         automatic = AutomaticEvidence.objects.create(
             evidence=evidence,
             candidate=candidate,
             brand=brand,
-            excerpt="합성 영상 홍보 근거",
-            verified_at=timezone.now(),
-            expires_at=timezone.now() + timedelta(days=30),
+            excerpt=excerpt,
+            source_field="description",
+            policy_version=VERSION,
+            verified_at=now,
+            expires_at=now + timedelta(days=30),
         )
-        CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(
-            origin="YOUTUBE", website="", logo_required=False
+        transition_entries(
+            self.operator, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
         )
         result = self.client.get(f"/api/matching/advertisers/{entry.pk}/")
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["advertiser"]["origin"], "YOUTUBE")
         self.assertEqual(result.json()["advertiser"]["website"], "")
+        self.assertIsNone(result.json()["advertiser"]["logo_url"])
         automatic.expires_at = timezone.now() - timedelta(seconds=1)
         automatic.save()
         self.assertEqual(self.client.get(f"/api/matching/advertisers/{entry.pk}/").status_code, 404)
