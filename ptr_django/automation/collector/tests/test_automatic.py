@@ -1,6 +1,6 @@
 import io
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import ANY, Mock, call
 
 import httpx
@@ -50,7 +50,7 @@ def test_ungrounded_brand_and_gift_cannot_be_paid():
 
 def test_llm_error_does_not_expose_key_or_supplier_body():
     def handler(request):
-        return httpx.Response(429, json={"error": "private-key-and-title"})
+        return httpx.Response(500, json={"error": "private-key-and-title"})
 
     llm = ResearchLLM(
         "synthetic-secret",
@@ -789,7 +789,7 @@ def test_same_name_in_different_context_has_separate_company_cache(tmp_path, mon
     assert research.investigate.call_count == 2
 
 
-def test_watermark_tracks_covered_boundary_not_delayed_completion(tmp_path, monkeypatch):
+def test_stale_watermark_does_not_extend_beyond_recent_week(tmp_path, monkeypatch):
     monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
     remote, client, budget = Mock(), Mock(), Mock()
     remote.post.return_value = {}
@@ -805,10 +805,9 @@ def test_watermark_tracks_covered_boundary_not_delayed_completion(tmp_path, monk
             run_automatic(remote, job, store, client, budget, lambda *args: None)[0] == "COMPLETE"
         )
         ranges = [call.kwargs for call in client.search.return_value.list.call_args_list]
-        assert (
+        assert datetime.fromisoformat(
             min(row["publishedAfter"] for row in ranges)
-            == (boundary - timedelta(days=1)).isoformat()
-        )
+        ) >= utcnow() - timedelta(days=7, seconds=1)
         assert cache.get("watermark")["covered_until"] > boundary.isoformat()
 
 
@@ -1418,10 +1417,11 @@ def test_refresh_feed_cursor_loop_is_rejected_without_llm_calls(tmp_path, monkey
     assert remote.post.call_count == 2
 
 
-def test_zero_transcript_budget_skips_fetch_and_continues_to_next_video(tmp_path, monkeypatch):
+def test_free_transcript_failure_continues_without_daily_budget(tmp_path, monkeypatch):
     monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
-    monkeypatch.setenv("RESEARCH_TRANSCRIPT_PROVIDER", "youtube")
-    monkeypatch.setenv("RESEARCH_TRANSCRIPT_DAILY_CALLS", "0")
+    monkeypatch.setenv(
+        "RESEARCH_TRANSCRIPT_DAILY_CALLS", "0"
+    )  # 삭제된 설정은 무료 경로를 막지 않는다.
     monkeypatch.setenv("RESEARCH_BROWSER", "false")
     client = Mock()
     client.commentThreads.return_value.list.return_value.execute.return_value = {"items": []}
@@ -1430,7 +1430,10 @@ def test_zero_transcript_budget_skips_fetch_and_continues_to_next_video(tmp_path
     budget.stats = {}
     remote.post.return_value = {"held": 1}
     monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
-    fetch = Mock(side_effect=AssertionError("disabled transcript must not be fetched"))
+    from automation.collector.transcript_source import TranscriptUnavailable
+
+    monkeypatch.setattr("automation.collector.transcript_source.time.sleep", lambda _: None)
+    fetch = Mock(side_effect=TranscriptUnavailable("transcript_request_failed"))
     monkeypatch.setattr("automation.collector.automatic_worker.fetch_free_transcript", fetch)
     monkeypatch.setattr(
         "automation.collector.promotion_review.review_promotions",
@@ -1466,7 +1469,7 @@ def test_zero_transcript_budget_skips_fetch_and_continues_to_next_video(tmp_path
             "",
         )
         assert store.jobs(run["id"])[0]["done"] is True
-    fetch.assert_not_called()
+    assert fetch.call_count == 2
     assert remote.post.call_count == 2
     assert {c.args[1]["result"]["record"]["video_id"] for c in remote.post.call_args_list} == {
         "ABCDEFGHIJK",

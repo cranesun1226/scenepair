@@ -1,10 +1,8 @@
-"""공개 영상 기본 자막. 별도 키·예산·고정 API 호스트만 사용한다."""
+"""공개 영상의 무료 한국어 자막. 차단·실패·재개 상태를 보존한다."""
 
 import math
 import re
 import time
-
-import httpx
 
 from automation.collector.research_store import stamp
 
@@ -31,77 +29,6 @@ TRANSCRIPT_REASONS = {
     "invalid_transcript",
     "invalid_transcript_source",
 }
-
-
-def fetch_transcript(record, key, reserve, client=None):
-    video_id = record.get("video_id", "")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
-        raise TranscriptUnavailable("invalid_video_id")
-    if not key:
-        raise TranscriptUnavailable("transcript_not_configured")
-    owned = client is None
-    client = client or httpx.Client(timeout=30, trust_env=False, follow_redirects=False)
-    try:
-        reserve()
-        with client.stream(
-            "GET",
-            "https://api.supadata.ai/v1/transcript",
-            params={
-                "url": "https://www.youtube.com/watch?v=" + video_id,
-                "lang": "ko",
-                "text": "false",
-                "mode": "native",
-            },
-            headers={"x-api-key": key},
-        ) as response:
-            if response.status_code != 200:
-                raise TranscriptUnavailable("transcript_unavailable")
-            body = bytearray()
-            for chunk in response.iter_bytes():
-                body.extend(chunk)
-                if len(body) > 500000:
-                    raise TranscriptUnavailable("transcript_too_large")
-        import json
-
-        data = json.loads(body)
-        if not str(data.get("lang", "")).lower().startswith("ko"):
-            raise TranscriptUnavailable("transcript_outside_language")
-        segments = data.get("content")
-        if not isinstance(segments, list) or not 1 <= len(segments) <= 10000:
-            raise TranscriptUnavailable("invalid_transcript")
-        lines, previous = [], -1
-        for segment in segments:
-            text, offset = segment.get("text"), segment.get("offset")
-            if (
-                not isinstance(text, str)
-                or not text.strip()
-                or len(text) > 3000
-                or type(offset) not in {int, float}
-                or not math.isfinite(offset)
-                or not 0 <= offset <= 43200000
-                or offset < previous
-            ):
-                raise TranscriptUnavailable("invalid_transcript")
-            previous = offset
-            seconds = int(offset / 1000)
-            lines.append(f"[{seconds // 60}:{seconds % 60:02d}] " + text.replace("\n", " "))
-        text = (
-            f"YouTube transcript\nVideo ID: {video_id}\nLanguage: ko\nCaptions: native-origin-unknown\n\n"
-            + "\n".join(lines)
-        )
-        if len(text) > 150000:
-            raise TranscriptUnavailable("transcript_too_large")
-        return {
-            "provider": "supadata_native",
-            "video_id": video_id,
-            "checked_at": stamp(),
-            "text": text,
-        }
-    except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
-        raise TranscriptUnavailable("transcript_request_failed") from None
-    finally:
-        if owned:
-            client.close()
 
 
 def _fetch_free_transcript(record, reserve, api=None):

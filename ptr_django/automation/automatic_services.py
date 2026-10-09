@@ -77,8 +77,21 @@ def schedule_if_due():
     if actor is None:
         return
     require_manager(actor)
-    # 하루에 한 예산만 사용한다. 부분 수집은 다음 예약 때 같은 체크포인트로 재개한다.
+    # 부분 수집은 같은 체크포인트로 재개하며 새 영상 구간은 worker가 우선 추가한다.
     prior = CollectionJob.objects.filter(kind="automatic").order_by("-created_at").first()
+    if (
+        prior
+        and prior.status == "FAILED"
+        and prior.reason
+        in {
+            "keyInvalid",
+            "accessNotConfigured",
+            "forbidden",
+            "authError",
+            "insufficientPermissions",
+        }
+    ):
+        return
     checkpoint = prior.checkpoint if prior and prior.status in {"PARTIAL", "FAILED"} else {}
     options = {
         "version": VERSION,
@@ -91,7 +104,7 @@ def schedule_if_due():
     CollectionJob.objects.create(
         requested_by=actor, kind="automatic", options=options, checkpoint=checkpoint
     )
-    schedule.next_run_at = now + timedelta(hours=24)
+    schedule.next_run_at = now + timedelta(hours=1)
     schedule.last_started_at = now
     schedule.save()
 

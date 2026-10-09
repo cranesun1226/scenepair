@@ -111,7 +111,9 @@ def review_links(llm, bundle):
                     continue
                 valid.append(item)
                 result["findings"].extend(checked["findings"])
-        except LLMError:
+        except LLMError as exc:
+            if isinstance(exc, LLMError) and exc.provider_limited:
+                raise
             result["quote_repair_failed"] = True
     # 같은 명시적 유료 광고 제작 문장의 공동 지원 주체도 함께 검증한다.
     for index, item in enumerate(valid):
@@ -169,7 +171,9 @@ def review_links(llm, bundle):
             if check.get("verdict") not in {"SUPPORTED", "DIFFERENT_TARGET", "AMBIGUOUS"}:
                 raise ValueError("invalid_link_verification_verdict")
             indexed[index] = check
-    except (LLMError, ValueError):
+    except (LLMError, ValueError) as exc:
+        if isinstance(exc, LLMError) and exc.provider_limited:
+            raise
         result.update(
             unresolved_links=result["findings"],
             findings=[],

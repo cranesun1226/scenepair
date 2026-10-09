@@ -1,13 +1,12 @@
 from unittest.mock import Mock
 
-import httpx
 import pytest
 
 from automation.automatic_contract import validate_relations
 from automation.collector.relationship_fallback import refine_relationships
 from automation.collector.research_store import stamp
 from automation.collector.tests.test_automatic import record, relation
-from automation.collector.transcript_source import TranscriptUnavailable, fetch_transcript
+from automation.collector.transcript_source import TranscriptUnavailable
 from automation.collector.video_evidence_link import review_links
 from automation.video_evidence import retrieve_evidence
 from automation.video_link_contract import checked_link
@@ -63,32 +62,7 @@ def test_quote_repair_is_bounded_and_revalidated():
     assert llm.ask.call_count == 3
 
 
-def test_transcript_api_native_only_and_fixed_host():
-    requests = []
-
-    def handle(request):
-        requests.append(request)
-        return httpx.Response(
-            200,
-            json={
-                "lang": "ko",
-                "content": [{"text": "브랜드A의 유료 광고입니다.", "offset": 1000}],
-            },
-        )
-
-    reserve = Mock()
-    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
-        source = fetch_transcript(record(), "synthetic", reserve, client)
-    assert source["video_id"] == record()["video_id"]
-    assert "[0:01]" in source["text"]
-    assert requests[0].url.host == "api.supadata.ai"
-    assert requests[0].url.params["mode"] == "native"
-    reserve.assert_called_once()
-
-
 def test_transcript_failure_is_safe_and_existing_paid_skips_fallback():
-    with pytest.raises(TranscriptUnavailable, match="not_configured"):
-        fetch_transcript(record(), "", Mock())
     llm = Mock()
     fetch = Mock()
     assert refine_relationships(record(), [relation()], llm, fetch)[1]["status"] == "not_needed"
