@@ -162,13 +162,15 @@
 }
 .home-card-propose {
   align-self: flex-start;
+  justify-self: start;
   margin-top: var(--space-1);
 }
 .home-card--more {
-  align-items: stretch;
-  justify-content: center;
+  align-self: start;
 }
 .home-more {
+  width: 100%;
+  aspect-ratio: 16 / 9;
   min-height: var(--control-height);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -323,6 +325,9 @@
   }
   .home-card--more {
     display: block;
+  }
+  .home-more {
+    aspect-ratio: auto;
   }
   .home-card--more > * {
     grid-column: auto;
