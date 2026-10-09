@@ -137,7 +137,7 @@ def test_stale_case_creation_time_is_rejected_before_export(tmp_path, monkeypatc
 
 
 def test_export_rejects_repository_destination_before_creating_file():
-    path = Path(__file__).resolve().parents[4] / "prohibited-synthetic-eval.json"
+    path = Path(__file__).resolve().parent / "prohibited-synthetic-eval.json"
     assert not path.exists()
     with pytest.raises(SystemExit, match="artifact_inside_repository"):
         main(["--output", str(path)])
