@@ -67,6 +67,8 @@ def visible_ppl_q(prefix="evidence__"):
 def visible_advertisers(*, summary=False):
     from automation.youtube_advertiser_contract import VERSION
 
+    from .legacy_automatic_profiles import legacy_automatic_profiles
+
     now = timezone.now()
     # 원문 프로필의 수동 근거는 새 원문 확인을 대신하지 않는다. 기존 MANUAL 정책은 유지한다.
     current_youtube = CompanyAdvertisingEvidence.objects.filter(
@@ -152,6 +154,7 @@ def visible_advertisers(*, summary=False):
         .filter(Q(linked_business=None) | Q(linked_business__user__is_active=True))
         .filter(Q(origin="YOUTUBE") | ~Q(website=""))
         .filter(~Q(origin="YOUTUBE") | Exists(current_youtube))
+        .exclude(pk__in=legacy_automatic_profiles().values("pk"))
         .select_related("linked_business__user", "logo")
         .defer("logo__content")
         .prefetch_related(
