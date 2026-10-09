@@ -517,7 +517,7 @@ export function CompanyList({
                 </p>
               ) : null}
               <ul
-                className="home-feed discovery-videos"
+                className="home-feed ppl-video-results"
                 aria-label="PPL 영상 목록"
                 aria-busy={!videoError && !videosReady}
               >
