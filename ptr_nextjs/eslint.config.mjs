@@ -41,6 +41,7 @@ export default defineConfig([
     files: [
       "src/components/business-logo-field.tsx",
       "src/components/advertiser-detail.tsx",
+      "src/components/ppl-video-card.tsx",
       "src/components/creator-channel-videos.tsx",
       "src/components/identity-avatar.tsx",
     ],
