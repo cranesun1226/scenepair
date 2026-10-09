@@ -68,7 +68,7 @@ class CompanyDirectoryTests(TestCase):
         self.evidence = CompanyAdvertisingEvidence.objects.create(
             entry=self.entry,
             source="YOUTUBE",
-            url="https://www.youtube.com/watch?v=example",
+            url="https://www.youtube.com/watch?v=DIRECTORY01",
             internal_note="근거 내부 메모",
         )
 
