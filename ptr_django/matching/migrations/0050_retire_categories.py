@@ -15,6 +15,7 @@ class Migration(migrations.Migration):
             field=models.CharField(
                 blank=True,
                 db_default="",
+                default="",
                 editable=False,
                 max_length=300,
                 verbose_name="이전 협업 가능 업종",
@@ -26,6 +27,7 @@ class Migration(migrations.Migration):
             field=models.CharField(
                 blank=True,
                 db_default="",
+                default="",
                 editable=False,
                 max_length=300,
                 verbose_name="이전 제외 업종",
