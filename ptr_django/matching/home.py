@@ -16,7 +16,9 @@ from creators.views import require_verified_creator
 from .advertisers import evidence_data, logo_url, visible_advertisers, visible_ppl_q
 from .api import surface_api
 from .models import CompanyAdvertisingEvidence
+from .ppl import distinct_video_counts, grouped_evidence, video_index
 from .search import evidence_match_q, search_terms, weekly_keywords
+from .video_identity import canonical_video_id
 
 FEED_LIMIT = 9
 RANK_LIMIT = 5
@@ -25,14 +27,21 @@ WINDOW_DAYS = 7
 
 
 def advertiser_brief(entry):
-    return {"id": str(entry.pk), "name": entry.name, "logo_url": logo_url(entry)}
+    return {
+        "id": str(entry.pk),
+        "name": entry.name,
+        "logo_url": logo_url(entry),
+        "origin": entry.origin,
+    }
 
 
 def last_collection():
     from automation.models import CollectionJob
 
     job = (
-        CollectionJob.objects.filter(kind="automatic", status__in=["COMPLETE", "PARTIAL"])
+        CollectionJob.objects.filter(
+            kind="automatic", status__in=["RUNNING", "COMPLETE", "PARTIAL"]
+        )
         .order_by("-updated_at")
         .only("updated_at")
         .first()
@@ -47,7 +56,11 @@ def feed_evidence(entries):
             visible_ppl_q(prefix=""), entry__in=entries.values("pk")
         )
         .select_related("entry__logo", "research_context", "candidate", "automatic_context__brand")
-        .defer("entry__logo__content")
+        .defer(
+            "entry__logo__content",
+            "automatic_context__brand__payload",
+            "automatic_context__brand__logo",
+        )
         # 자동 확인은 검증 시각, 사람 검수는 검수 시각, 그 밖에는 확인일로 정렬한다.
         .annotate(
             confirmed_at=Coalesce(
@@ -60,15 +73,46 @@ def feed_evidence(entries):
     )
 
 
-def video_item(item):
+def video_item(items):
+    """한 영상의 공개 광고주를 전부 보존하되 같은 기업의 여러 홍보명은 한 행으로."""
     from .search import KEYWORD_CHIPS
 
-    data = evidence_data(item)
+    first = items[0]
+    data = evidence_data(first)
+    advertisers = {}
+    for item in items:
+        relation = evidence_data(item)
+        row = advertisers.setdefault(
+            str(item.entry_id),
+            {
+                **advertiser_brief(item.entry),
+                "promoted_names": [],
+                "products": [],
+                "keywords": [],
+                "source_links": [],
+            },
+        )
+        names = relation.get("promoted_names", []) or [relation.get("brand") or item.entry.name]
+        for key, values in (
+            ("promoted_names", names),
+            ("products", [relation.get("product", "")]),
+            ("keywords", relation.get("keywords", [])),
+            ("source_links", relation.get("source_links", [])),
+        ):
+            for value in values:
+                if value and value not in row[key]:
+                    row[key].append(value)
+    rows = list(advertisers.values())
+    keywords = list(dict.fromkeys(value for row in rows for value in row["keywords"]))
+    video_id = canonical_video_id(first.url)
     return {
         **data,
-        "keywords": data.get("keywords", [])[:KEYWORD_CHIPS],
-        "confirmed_at": item.confirmed_at,
-        "advertiser": advertiser_brief(item.entry),
+        "video_id": video_id,
+        "url": f"https://www.youtube.com/watch?v={video_id}",
+        "keywords": keywords[:KEYWORD_CHIPS],
+        "confirmed_at": first.confirmed_at,
+        "advertiser": advertiser_brief(first.entry),
+        "advertisers": rows,
     }
 
 
@@ -91,20 +135,32 @@ def home_data(user):
     since = timezone.localdate() - timedelta(days=WINDOW_DAYS - 1)
     entries = visible_advertisers(summary=True).exclude(linked_business__user=user)
     evidence = feed_evidence(entries)
+    groups = video_index(evidence)
     recent = visible_ppl_q() & Q(evidence__checked_on__gte=since)
-    brands = (
-        entries.annotate(
-            recent_videos=Count("evidence", filter=recent, distinct=True),
-            recent_channels=Count(
-                "evidence__channel_name",
-                filter=recent & ~Q(evidence__channel_name=""),
-                distinct=True,
-            ),
-            last_checked_on=Max("evidence__checked_on", filter=visible_ppl_q()),
+    counts = distinct_video_counts(
+        CompanyAdvertisingEvidence.objects.filter(
+            visible_ppl_q(prefix=""), entry__in=entries.values("pk"), checked_on__gte=since
         )
-        .filter(recent_videos__gt=0)
-        .order_by("-recent_videos", "-recent_channels", "-last_checked_on", "pk")[:RANK_LIMIT]
     )
+    brands = entries.annotate(
+        recent_channels=Count(
+            "evidence__channel_name",
+            filter=recent & ~Q(evidence__channel_name=""),
+            distinct=True,
+        ),
+        last_checked_on=Max("evidence__checked_on", filter=visible_ppl_q()),
+    )
+    brands = sorted(
+        (entry for entry in brands if counts.get(entry.pk)),
+        key=lambda entry: (
+            -counts[entry.pk],
+            -entry.recent_channels,
+            -(entry.last_checked_on.toordinal() if entry.last_checked_on else 0),
+            str(entry.pk),
+        ),
+    )[:RANK_LIMIT]
+    for entry in brands:
+        entry.recent_videos = counts[entry.pk]
     newcomers = (
         entries.annotate(first_checked_on=Min("evidence__checked_on", filter=visible_ppl_q()))
         .filter(first_checked_on__gte=since)
@@ -114,8 +170,11 @@ def home_data(user):
         "updated_at": last_collection(),
         "window_days": WINDOW_DAYS,
         "feed": {
-            "new_24h": evidence.filter(recent_confirmation(now)).count(),
-            "items": [video_item(item) for item in evidence[:FEED_LIMIT]],
+            "new_24h": len(video_index(evidence.filter(recent_confirmation(now)))),
+            "items": [
+                video_item(items)
+                for items in grouped_evidence(evidence, groups, list(groups)[:FEED_LIMIT])
+            ],
         },
         "brands": [
             {
@@ -155,12 +214,21 @@ def video_search_view(request):
     term, compact = search_terms(request.GET.get("q", ""))
     entries = visible_advertisers(summary=True).exclude(linked_business__user=request.user)
     evidence = feed_evidence(entries)
+    groups = video_index(evidence)
     if term:
-        evidence = evidence.filter(evidence_match_q(term, compact) | Q(entry__name__icontains=term))
-    total = evidence.count()
+        matched = video_index(
+            evidence.filter(evidence_match_q(term, compact) | Q(entry__name__icontains=term))
+        )
+        keys = [video_id for video_id in groups if video_id in matched]
+    else:
+        keys = list(groups)
+    total = len(keys)
     return JsonResponse(
         {
-            "videos": [video_item(item) for item in evidence[offset : offset + limit]],
+            "videos": [
+                video_item(items)
+                for items in grouped_evidence(evidence, groups, keys[offset : offset + limit])
+            ],
             "total": total,
             "limit": limit,
             "offset": offset,

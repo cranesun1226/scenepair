@@ -8,10 +8,10 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import (
     Case,
-    Count,
     DateField,
     Exists,
     F,
+    IntegerField,
     Max,
     OuterRef,
     Prefetch,
@@ -36,6 +36,7 @@ from .discovery import open_offer_q, parse_page
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, OperationLog
 from .services import channel_participating, log
 from .validation import clean_application_pitch
+from .video_identity import YOUTUBE_VIDEO_URL_RE, public_video_url
 from .views import offer_data
 
 
@@ -47,7 +48,10 @@ def visible_ppl_q(prefix="evidence__"):
         return prefix + name
 
     return Q(
-        **{field("source"): "YOUTUBE", field("url__iregex"): r"^https?://[^/?#@\s]+(?:[/?#]|$)"}
+        **{
+            field("source"): "YOUTUBE",
+            field("url__iregex"): YOUTUBE_VIDEO_URL_RE,
+        }
     ) & (
         Q(**{field("automatic_context__isnull"): True})
         | Q(
@@ -73,6 +77,7 @@ def visible_advertisers(*, summary=False):
                 automatic_context__brand__expires_at__gt=timezone.now(),
             )
         )
+        .defer("automatic_context__brand__payload", "automatic_context__brand__logo")
         .order_by(F("published_on").desc(nulls_last=True), "-checked_on", "-pk")
     )
     if not summary:
@@ -81,7 +86,10 @@ def visible_advertisers(*, summary=False):
         # 영상 요약과 공식 발표 요약을 별도로 한 개씩 보존한다.
         now = timezone.now()
         evidence = (
-            evidence.filter(source="YOUTUBE", url__iregex=r"^https?://[^/?#@\s]+(?:[/?#]|$)")
+            evidence.filter(
+                source="YOUTUBE",
+                url__iregex=YOUTUBE_VIDEO_URL_RE,
+            )
             .alias(
                 _visible_published=Case(
                     When(
@@ -111,6 +119,8 @@ def visible_advertisers(*, summary=False):
                 "automatic_context__brand_id",
                 "automatic_context__product",
                 "automatic_context__keywords",
+                "automatic_context__source_links",
+                "automatic_context__promoted_names",
                 "automatic_context__expires_at",
                 "automatic_context__brand__id",
                 "automatic_context__brand__brand",
@@ -119,7 +129,15 @@ def visible_advertisers(*, summary=False):
     return (
         CompanyDirectoryEntry.objects.filter(status="PUBLISHED")
         .filter(Q(linked_business=None) | Q(linked_business__user__is_active=True))
-        .exclude(website="")
+        .filter(Q(origin="YOUTUBE") | ~Q(website=""))
+        .filter(
+            ~Q(origin="YOUTUBE")
+            | Exists(
+                CompanyAdvertisingEvidence.objects.filter(
+                    visible_ppl_q(prefix=""), entry_id=OuterRef("pk")
+                )
+            )
+        )
         .select_related("linked_business__user", "logo")
         .defer("logo__content")
         .prefetch_related(
@@ -206,6 +224,8 @@ def evidence_data(evidence):
         query = [(key, value) for key, value in parse_qsl(parsed.query) if key != "t"]
         query.append(("t", str(context.timestamp_seconds) + "s"))
         url = urlunsplit(parsed._replace(query=urlencode(query)))
+    if evidence.source == "YOUTUBE":
+        url = public_video_url(url) or ""
     source_label = evidence.get_source_display()
     official = (
         getattr(evidence.entry, "official_source_candidate", None)
@@ -230,13 +250,50 @@ def evidence_data(evidence):
             {
                 "brand": automatic.brand.brand if not expired else "",
                 "product": automatic.product if not expired else "",
+                "source_links": automatic.source_links if not expired else [],
+                "promoted_names": automatic.promoted_names if not expired else [],
                 "keywords": automatic.keywords if not expired else [],
                 "verification": "AUTOMATIC",
             }
             if automatic
+            else {"product": context.product if not expired else "", "verification": "REVIEWED"}
+            if context
             else {}
         ),
     }
+
+
+def advertising_history(items):
+    """기업 상세도 같은 영상의 여러 홍보명을 한 이력으로 보인다."""
+    from .video_identity import canonical_video_id
+
+    result, videos = [], {}
+    for item in items:
+        data = evidence_data(item)
+        if item.source != "YOUTUBE":
+            result.append(data)
+            continue
+        video_id = canonical_video_id(item.url)
+        if not video_id:
+            continue
+        if video_id not in videos:
+            data.update(
+                video_id=video_id, promoted_names=[], products=[], source_links=[], keywords=[]
+            )
+            videos[video_id] = data
+            result.append(data)
+        row = videos[video_id]
+        details = evidence_data(item)
+        for key, values in (
+            ("promoted_names", details.get("promoted_names", []) or [details.get("brand", "")]),
+            ("products", [details.get("product", "")]),
+            ("keywords", details.get("keywords", [])),
+            ("source_links", details.get("source_links", [])),
+        ):
+            for value in values:
+                if value and value not in row[key]:
+                    row[key].append(value)
+    return result
 
 
 def advertiser_data(entry, side="creator"):
@@ -244,6 +301,7 @@ def advertiser_data(entry, side="creator"):
     return {
         "id": str(entry.pk),
         "name": entry.name,
+        "origin": entry.origin,
         "website": entry.website,
         "description": entry.description,
         "products": entry.products,
@@ -259,14 +317,11 @@ def advertiser_data(entry, side="creator"):
             if hasattr(entry, "ppl_videos")
             else {}
         ),
-        "evidence": [
-            evidence_data(evidence)
-            for evidence in (
-                entry.list_evidence + entry.official_evidence
-                if hasattr(entry, "list_evidence")
-                else entry.evidence.all()
-            )
-        ],
+        "evidence": advertising_history(
+            entry.list_evidence + entry.official_evidence
+            if hasattr(entry, "list_evidence")
+            else entry.evidence.all()
+        ),
     }
 
 
@@ -305,8 +360,19 @@ def list_view(request):
     ordering = request.GET.get("ordering", "recent")
     if ordering not in {"recent", "ppl"}:
         raise ValidationError("정렬 조건을 확인해 주세요.")
+    from .ppl import distinct_video_counts
+
+    counts = distinct_video_counts(
+        CompanyAdvertisingEvidence.objects.filter(
+            visible_ppl_q(prefix=""), entry__in=query.values("pk")
+        )
+    )
     query = query.annotate(
-        ppl_videos=Count("evidence", filter=visible_ppl_q(), distinct=True),
+        ppl_videos=Case(
+            *[When(pk=pk, then=Value(count)) for pk, count in counts.items()],
+            default=Value(0),
+            output_field=IntegerField(),
+        ),
         last_ppl_checked_on=Max("evidence__checked_on", filter=visible_ppl_q()),
     )
     if request.GET.get("hide_contacted") in {"1", "true"}:

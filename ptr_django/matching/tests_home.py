@@ -132,3 +132,158 @@ class HomeTests(TestCase):
     def test_requires_creator_session(self):
         self.client.logout()
         self.assertEqual(self.client.get("/api/matching/home/").status_code, 401)
+
+    def test_video_groups_keep_all_advertisers_before_paging(self):
+        from .models import CompanyAdvertisingEvidence
+
+        first, (evidence,) = self.company("홍보명 가", [("MULTI000001", "제작자", self.today)])
+        second, _ = self.company("홍보명 나", [("MULTI000001", "제작자", self.today)])
+        self.company("숨긴 홍보명", [("MULTI000001", "제작자", self.today)], False)
+        self.company("다른 영상", [("OTHER000001", "제작자", self.today)])
+        # 같은 영상의 다른 URL과 이전 슬롯의 빈 파생 필드도 별도 편수로 늘리지 않는다.
+        duplicate = CompanyAdvertisingEvidence.objects.create(
+            entry=first,
+            source="YOUTUBE",
+            url="https://youtu.be/MULTI000001?t=42",
+            checked_on=self.today,
+        )
+        CompanyAdvertisingEvidence.objects.filter(pk__in=[evidence.pk, duplicate.pk]).update(
+            video_id=""
+        )
+        data = self.client.get("/api/matching/videos/", {"limit": 1}).json()
+        self.assertEqual(data["total"], 2)
+        first_page = data["videos"][0]
+        second_page = self.client.get("/api/matching/videos/", {"limit": 1, "offset": 1}).json()[
+            "videos"
+        ][0]
+        shared = next(row for row in (first_page, second_page) if row["video_id"] == "MULTI000001")
+        self.assertEqual(
+            {row["id"] for row in shared["advertisers"]}, {str(first.pk), str(second.pk)}
+        )
+        home = self.client.get("/api/matching/home/").json()
+        self.assertEqual(len(home["feed"]["items"]), 2)
+        self.assertEqual(home["feed"]["new_24h"], 2)
+        first_rank = next(row for row in home["brands"] if row["advertiser"]["id"] == str(first.pk))
+        self.assertEqual(first_rank["videos"], 1)
+        detail = self.client.get(f"/api/matching/advertisers/{first.pk}/").json()["advertiser"]
+        self.assertEqual(len(detail["evidence"]), 1)
+        listed = self.client.get("/api/matching/advertisers/").json()["advertisers"]
+        self.assertEqual(next(row for row in listed if row["id"] == str(first.pk))["ppl_videos"], 1)
+
+    def test_search_matches_one_relation_and_returns_whole_visible_video(self):
+        first, _ = self.company("이름 검색 대상", [("SEARCH00001", "제작자", self.today)])
+        second, _ = self.company("다른 광고주", [("SEARCH00001", "제작자", self.today)])
+        self.company("비공개 광고주", [("SEARCH00001", "제작자", self.today)], False)
+        result = self.client.get("/api/matching/videos/", {"q": "이름 검색 대상"}).json()
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(
+            {row["id"] for row in result["videos"][0]["advertisers"]},
+            {str(first.pk), str(second.pk)},
+        )
+
+    def test_spoof_hosts_are_not_public_video_evidence(self):
+        entry, _ = self.company("실제 영상", [("VALID000001", "제작자", self.today)])
+        CompanyAdvertisingEvidence.objects.create(
+            entry=entry,
+            source="YOUTUBE",
+            url="https://www.youtube.com.attacker.example/watch?v=SPOOF000001",
+            checked_on=self.today,
+        )
+        CompanyAdvertisingEvidence.objects.create(
+            entry=entry,
+            source="YOUTUBE",
+            url="https://www.youtube.com/channel/SPOOF000001",
+            checked_on=self.today,
+        )
+        self.assertEqual(self.client.get("/api/matching/videos/").json()["total"], 1)
+        detail = self.client.get(f"/api/matching/advertisers/{entry.pk}/").json()["advertiser"]
+        self.assertEqual(len(detail["evidence"]), 1)
+
+    def test_multiple_brand_edges_for_one_company_are_one_history_video(self):
+        from automation.models import AutomaticBrand, AutomaticEvidence
+
+        entry, (evidence,) = self.company("운영 기업", [("BRAND000001", "제작자", self.today)])
+        candidate = AdvertisingCandidate.objects.create(video_id="BRAND000001", url=evidence.url)
+        for index, name in enumerate(("아정당", "아정당 모바일")):
+            related = (
+                evidence
+                if index == 0
+                else CompanyAdvertisingEvidence.objects.create(
+                    entry=entry, source="YOUTUBE", url=candidate.url, checked_on=self.today
+                )
+            )
+            brand = AutomaticBrand.objects.create(
+                identity_key=f"test-brand-{index}",
+                brand=name,
+                company=entry,
+                website="",
+                verified_at=timezone.now(),
+                expires_at=timezone.now() + timedelta(days=30),
+            )
+            AutomaticEvidence.objects.create(
+                evidence=related,
+                candidate=candidate,
+                brand=brand,
+                product=f"상품 {index}",
+                promoted_names=[name],
+                source_links=[{"url": f"https://link.example/{index}", "source": "DESCRIPTION"}],
+                excerpt="영상의 홍보 근거",
+                verified_at=timezone.now(),
+                expires_at=timezone.now() + timedelta(days=30),
+            )
+        video = self.client.get("/api/matching/videos/").json()["videos"][0]
+        self.assertEqual(len(video["advertisers"]), 1)
+        self.assertEqual(
+            set(video["advertisers"][0]["promoted_names"]), {"아정당", "아정당 모바일"}
+        )
+        self.assertEqual(set(video["advertisers"][0]["products"]), {"상품 0", "상품 1"})
+        self.assertEqual(len(video["advertisers"][0]["source_links"]), 2)
+        detail = self.client.get(f"/api/matching/advertisers/{entry.pk}/").json()["advertiser"]
+        self.assertEqual(len(detail["evidence"]), 1)
+        self.assertEqual(set(detail["evidence"][0]["promoted_names"]), {"아정당", "아정당 모바일"})
+
+    def test_active_collection_is_the_home_update_time(self):
+        from automation.models import CollectionJob
+
+        job = CollectionJob.objects.create(
+            kind="automatic", status="RUNNING", requested_by=self.operator
+        )
+        from django.utils.dateparse import parse_datetime
+
+        updated = parse_datetime(self.client.get("/api/matching/home/").json()["updated_at"])
+        self.assertAlmostEqual(updated.timestamp(), job.updated_at.timestamp(), places=2)
+
+    def test_observed_profile_without_website_disappears_with_expired_evidence(self):
+        from automation.models import AutomaticBrand, AutomaticEvidence
+
+        entry, (evidence,) = self.company(
+            "영상에서 나온 이름", [("OBSERVE0001", "제작자", self.today)]
+        )
+        candidate = AdvertisingCandidate.objects.create(video_id="OBSERVE0001", url=evidence.url)
+        brand = AutomaticBrand.objects.create(
+            identity_key="observed-profile",
+            brand=entry.name,
+            company=entry,
+            website="",
+            verified_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        automatic = AutomaticEvidence.objects.create(
+            evidence=evidence,
+            candidate=candidate,
+            brand=brand,
+            excerpt="합성 영상 홍보 근거",
+            verified_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(
+            origin="YOUTUBE", website="", logo_required=False
+        )
+        result = self.client.get(f"/api/matching/advertisers/{entry.pk}/")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["advertiser"]["origin"], "YOUTUBE")
+        self.assertEqual(result.json()["advertiser"]["website"], "")
+        automatic.expires_at = timezone.now() - timedelta(seconds=1)
+        automatic.save()
+        self.assertEqual(self.client.get(f"/api/matching/advertisers/{entry.pk}/").status_code, 404)
+        self.assertEqual(self.client.get("/api/matching/videos/").json()["total"], 0)

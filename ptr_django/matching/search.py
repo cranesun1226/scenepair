@@ -4,7 +4,6 @@
 결과 계산에만 쓰고 저장하거나 분석 이벤트로 보내지 않는다.
 """
 
-from collections import Counter
 from datetime import timedelta
 
 from django.db.models import Case, Exists, IntegerField, OuterRef, Q, TextField, Value, When
@@ -162,20 +161,30 @@ def top_keywords(entry_ids, limit=KEYWORD_CHIPS):
     from automation.models import AutomaticEvidence
 
     now = timezone.now()
+    from .video_identity import canonical_video_id
+
     counts, spelling = {}, {}
-    for entry_id, keywords in AutomaticEvidence.objects.filter(
+    for entry_id, url, keywords in AutomaticEvidence.objects.filter(
         evidence__entry_id__in=entry_ids,
         active=True,
         expires_at__gt=now,
         brand__expires_at__gt=now,
-    ).values_list("evidence__entry_id", "keywords"):
-        counter = counts.setdefault(entry_id, Counter())
+    ).values_list("evidence__entry_id", "evidence__url", "keywords"):
+        video_id = canonical_video_id(url)
+        if not video_id:
+            continue
+        counter = counts.setdefault(entry_id, {})
         for value in keywords if isinstance(keywords, list) else []:
             key = keyword_key(value)
-            counter[key] += 1
+            counter.setdefault(key, set()).add(video_id)
             spelling.setdefault(key, value)
     return {
-        entry_id: [spelling[key] for key, _ in counter.most_common(limit)]
+        entry_id: [
+            spelling[key]
+            for key, _ in sorted(counter.items(), key=lambda row: (-len(row[1]), spelling[row[0]]))[
+                :limit
+            ]
+        ]
         for entry_id, counter in counts.items()
     }
 
@@ -185,19 +194,25 @@ def weekly_keywords(entries, since, limit=8, minimum=30):
     from automation.models import AutomaticEvidence
 
     now = timezone.now()
-    videos, spelling = {}, {}
-    for candidate, keywords in AutomaticEvidence.objects.filter(
+    from .video_identity import canonical_video_id
+
+    videos, spelling, sample_videos = {}, {}, set()
+    for url, keywords in AutomaticEvidence.objects.filter(
         evidence__entry__in=entries.values("pk"),
         active=True,
         expires_at__gt=now,
         brand__expires_at__gt=now,
         verified_at__gte=since,
-    ).values_list("candidate_id", "keywords"):
+    ).values_list("evidence__url", "keywords"):
+        candidate = canonical_video_id(url)
+        if not candidate:
+            continue
+        sample_videos.add(candidate)
         for value in keywords if isinstance(keywords, list) else []:
             key = keyword_key(value)
             videos.setdefault(key, set()).add(candidate)
             spelling.setdefault(key, value)
-    sample = len(set().union(*videos.values())) if videos else 0
+    sample = len(sample_videos)
     ranked = sorted(videos.items(), key=lambda pair: (-len(pair[1]), spelling[pair[0]]))
     return {
         "sample": sample,
