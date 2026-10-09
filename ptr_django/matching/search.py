@@ -6,7 +6,19 @@
 
 from datetime import timedelta
 
-from django.db.models import Case, Exists, IntegerField, OuterRef, Q, TextField, Value, When
+from django.db import connection
+from django.db.models import (
+    BooleanField,
+    Case,
+    Exists,
+    Func,
+    IntegerField,
+    OuterRef,
+    Q,
+    TextField,
+    Value,
+    When,
+)
 from django.db.models.functions import Cast, Replace
 from django.utils import timezone
 
@@ -15,6 +27,40 @@ from automation.automatic_contract import keyword_key
 from .models import CompanyAdvertisingEvidence
 
 KEYWORD_CHIPS = 3
+
+
+class PromotedNameMatch(Func):
+    """명칭 배열의 문자열만 검색한다. JSON 키·괄호·다른 자료는 검색 근거가 아니다."""
+
+    output_field = BooleanField()
+
+    def as_sql(self, compiler, connection, **extra_context):
+        names, names_params = compiler.compile(self.source_expressions[0])
+        term, term_params = compiler.compile(self.source_expressions[1])
+        compact, compact_params = compiler.compile(self.source_expressions[2])
+        sql = f"""EXISTS (
+            SELECT 1 FROM jsonb_array_elements(
+                CASE WHEN jsonb_typeof({names})='array' THEN {names} ELSE '[]'::jsonb END
+            ) AS promoted_name(value)
+            WHERE jsonb_typeof(promoted_name.value)='string' AND (
+                UPPER(promoted_name.value #>> '{{}}') LIKE UPPER({term}) OR
+                UPPER(REPLACE(promoted_name.value #>> '{{}}', ' ', '')) LIKE UPPER({compact})
+            )
+        )"""
+        return sql, [*names_params, *names_params, *term_params, *compact_params]
+
+
+def promoted_name_q(term, compact, prefix=""):
+    from automation.models import AutomaticEvidence
+
+    pattern = "%" + connection.ops.prep_for_like_query(term) + "%"
+    compact_pattern = "%" + connection.ops.prep_for_like_query(compact or term) + "%"
+    found = AutomaticEvidence.objects.alias(
+        _promoted_name_match=PromotedNameMatch(
+            "promoted_names", Value(pattern), Value(compact_pattern)
+        )
+    ).filter(_promoted_name_match=True)
+    return Q(**{prefix + "pk__in": found.values("evidence_id")})
 
 
 def search_terms(value):
@@ -58,6 +104,7 @@ def product_q(term, prefix=""):
 def evidence_match_q(term, compact, prefix=""):
     return (
         keyword_q(term, compact, prefix)
+        | promoted_name_q(term, compact, prefix)
         | product_q(term, prefix)
         | Q(**{prefix + "automatic_context__brand__brand__icontains": term})
         | Q(**{prefix + "title__icontains": term}) & title_visible_q(prefix)
@@ -83,7 +130,8 @@ def search_advertisers(query, term, compact):
     )
     evidence = matching_evidence(term, compact).filter(entry=OuterRef("pk"))
     direct = Exists(evidence.filter(keyword_q(term, compact) | product_q(term)).values("pk"))
-    named = Q(name__icontains=term) | brand
+    promoted = Exists(evidence.filter(promoted_name_q(term, compact)).values("pk"))
+    named = Q(name__icontains=term) | brand | promoted
     return query.filter(
         named
         | Q(description__icontains=term)
@@ -123,6 +171,20 @@ def match_reasons(entries, term, compact):
     ):
         automatic = getattr(item, "automatic_context", None)
         context = getattr(item, "research_context", None)
+        names = automatic.promoted_names if automatic else []
+        promoted = next(
+            (
+                name
+                for name in (names if isinstance(names, list) else [])
+                if isinstance(name, str)
+                and (
+                    lowered in name.casefold()
+                    or compact_lowered
+                    and compact_lowered in name.casefold().replace(" ", "")
+                )
+            ),
+            None,
+        )
         keywords = automatic.keywords if automatic else []
         keyword = next(
             (
@@ -135,7 +197,9 @@ def match_reasons(entries, term, compact):
             None,
         )
         product = (automatic.product if automatic else "") or (context.product if context else "")
-        if keyword:
+        if promoted:
+            reason = {"field": "brand", "value": promoted, "priority": -1}
+        elif keyword:
             reason = {"field": "keyword", "value": keyword, "priority": 0}
         elif product and lowered in product.casefold():
             reason = {"field": "product", "value": product, "priority": 1}

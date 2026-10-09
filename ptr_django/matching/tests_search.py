@@ -100,6 +100,73 @@ class SearchTests(TestCase):
         )
         self.assertNotIn(str(hidden.pk), str(self.search("청소기 비공개")))
 
+    def test_promoted_alias_names_find_company_and_all_visible_video_advertisers(self):
+        entry, (evidence,) = self.company("대표 광고주", [("ALIAS000001", "제작자", self.today)])
+        related, _ = self.company("함께 나온 광고주", [("ALIAS000001", "제작자", self.today)])
+        self.company("숨긴 광고주", [("ALIAS000001", "제작자", self.today)], False)
+        automatic = self.automatic(entry, evidence, [], product="휴대폰", brand="아정당")
+        automatic.promoted_names = ["아정당", "아정당 모바일", "Gaon Mobile"]
+        automatic.save(update_fields=["promoted_names"])
+        for term, matched in (
+            ("아정당 모바일", "아정당 모바일"),
+            ("아정당모바일", "아정당 모바일"),
+            ("아 정 당 모 바 일", "아정당 모바일"),
+            ("gaon mobile", "Gaon Mobile"),
+            ("GAONMOBILE", "Gaon Mobile"),
+        ):
+            with self.subTest(term=term):
+                rows = self.search(term)
+                self.assertEqual([row["id"] for row in rows], [str(entry.pk)])
+                self.assertEqual(rows[0]["match"], {"field": "brand", "value": matched})
+                result = self.client.get("/api/matching/videos/", {"q": term}).json()
+                self.assertEqual(result["total"], 1)
+                self.assertEqual(
+                    {row["id"] for row in result["videos"][0]["advertisers"]},
+                    {str(entry.pk), str(related.pk)},
+                )
+
+    def test_promoted_alias_names_follow_active_expiry_and_publication_gates(self):
+        entry, (evidence,) = self.company("대표 광고주", [("ALIAS000002", "제작자", self.today)])
+        automatic = self.automatic(entry, evidence, [])
+        automatic.promoted_names = ["독립 서비스명"]
+        automatic.save(update_fields=["promoted_names"])
+
+        def absent():
+            self.assertEqual(self.search("독립 서비스명"), [])
+            self.assertEqual(
+                self.client.get("/api/matching/videos/", {"q": "독립 서비스명"}).json()["total"],
+                0,
+            )
+
+        automatic.active = False
+        automatic.save(update_fields=["active"])
+        absent()
+        automatic.active, automatic.expires_at = True, timezone.now() - timedelta(seconds=1)
+        automatic.save(update_fields=["active", "expires_at"])
+        absent()
+        automatic.expires_at = timezone.now() + timedelta(days=30)
+        automatic.save(update_fields=["expires_at"])
+        automatic.brand.expires_at = timezone.now() - timedelta(seconds=1)
+        automatic.brand.save(update_fields=["expires_at"])
+        absent()
+        automatic.brand.expires_at = timezone.now() + timedelta(days=30)
+        automatic.brand.save(update_fields=["expires_at"])
+        CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(status="HIDDEN")
+        absent()
+
+    def test_promoted_name_search_only_matches_string_array_members_and_escapes_wildcards(self):
+        entry, (evidence,) = self.company("대표 광고주", [("ALIAS000003", "제작자", self.today)])
+        automatic = self.automatic(entry, evidence, [])
+        automatic.promoted_names = ["Gaon Mobile", {"metadata": "원문 밖 정보"}]
+        automatic.save(update_fields=["promoted_names"])
+        self.assertEqual(len(self.search("Gaon Mobile")), 1)
+        for term in ("metadata", "원문 밖 정보", "[", '"', "%", "_"):
+            with self.subTest(term=term):
+                self.assertEqual(self.search(term), [])
+        automatic.promoted_names = {"metadata": "Gaon Mobile"}
+        automatic.save(update_fields=["promoted_names"])
+        self.assertEqual(self.search("Gaon Mobile"), [])
+
     def test_video_search_and_weekly_keywords(self):
         from .home import home_data
         from .search import weekly_keywords
