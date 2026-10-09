@@ -138,7 +138,10 @@ test("홈의 키워드와 검색창은 탐색 결과로 이어지고 일치 이�
     });
   });
   await page.route(/\/api\/matching\/advertisers\/\?/, async (route) => {
-    const response = await route.fetch();
+    // 합성 키워드는 격리 DB에 없으므로 검색어를 뺀 실제 목록에 일치 결과를 입힌다.
+    const url = new URL(route.request().url());
+    url.searchParams.delete("keyword");
+    const response = await route.fetch({ url: url.href });
     const json = await response.json();
     json.advertisers = json.advertisers.map((item: Advertiser) =>
       item.id === brand.id

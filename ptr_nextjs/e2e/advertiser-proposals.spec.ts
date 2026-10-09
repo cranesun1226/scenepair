@@ -367,7 +367,9 @@ test("이전 기업 링크는 기업명 검색과 기본 외부 링크로 이어
     "aria-busy",
     "false",
   );
-  await expect(page.getByLabel("기업 검색")).toHaveValue("QA 승인 광고주");
+  await expect(page.locator(".advertiser-discovery:visible").getByLabel("기업 검색")).toHaveValue(
+    "QA 승인 광고주",
+  );
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 승인 광고주" });
   await expect(row).toBeVisible();
   await expect(
