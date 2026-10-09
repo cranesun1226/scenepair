@@ -100,6 +100,7 @@ import {
 } from "@/components/ui";
 
 import { writeProductTab } from "@/lib/product-routing";
+import { writeAdvertiserParams } from "@/lib/advertiser-params";
 import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "@/components/use-url-tab";
 import { IdentityAvatar } from "@/components/identity-avatar";
 import { PostHogSync } from "@/components/posthog-sync";
@@ -679,6 +680,23 @@ export function CreatorApp({
     });
   }
 
+  /** 홈의 검색어·키워드로 탐색 결과를 연다. 이전 검색 조건과 페이지는 지운다. */
+  function openSearch(query: string, videos: boolean) {
+    guardNavigation(() => {
+      const url = new URL(window.location.href);
+      writeAdvertiserParams(url, {
+        keyword: query,
+        hideContacted: false,
+        page: 1,
+        sort: "ppl",
+        videos,
+      });
+      url.searchParams.delete("advertiser");
+      window.history.replaceState(window.history.state, "", url);
+      setTab("market");
+    });
+  }
+
   async function toggleEmail(enabled: boolean) {
     if (!session || emailBusy) return;
     setEmailBusy(true);
@@ -1019,6 +1037,7 @@ export function CreatorApp({
                     onOpenThread={openThread}
                     onOpenAdvertiser={openAdvertiser}
                     onMarket={() => setTab("market")}
+                    onSearch={openSearch}
                     onConfigureChannel={(channelId) => {
                       setSelected(channelId);
                       setTab("channel");

@@ -29,6 +29,7 @@ async function homeFixture(page: import("@playwright/test").Page) {
           published_on: today,
           checked_on: today,
           product: "합성 세럼",
+          keywords: ["합성 선크림", "자외선 차단제"],
           confirmed_at: new Date().toISOString(),
           advertiser,
         },
@@ -36,14 +37,23 @@ async function homeFixture(page: import("@playwright/test").Page) {
     },
     brands: [{ advertiser, videos: 3, channels: 2, last_checked_on: today }],
     new_brands: [{ advertiser, first_checked_on: today }],
+    keywords: {
+      days: 7,
+      sample: 40,
+      minimum: 30,
+      items: [
+        { keyword: "합성 선크림", videos: 12 },
+        { keyword: "가계부 앱", videos: 6 },
+      ],
+    },
   };
   await page.route("**/api/matching/home/", (route) => route.fulfill({ json: data }));
-  return brand;
+  return { brand, data };
 }
 
 test("인플루언서는 홈에서 시작하고 새로 확인된 PPL에서 제안까지 이어간다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
-  const brand = await homeFixture(page);
+  const { brand } = await homeFixture(page);
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
   await expect(home.getByRole("heading", { name: "오늘의 PPL" })).toBeVisible();
@@ -112,4 +122,64 @@ test("홈 집계가 실패해도 다시 불러올 수 있다", async ({ page }) 
   await home.getByRole("button", { name: "다시 불러오기" }).click();
   await expect(home.getByRole("alert")).toHaveCount(0);
   await expect(home).toContainText("최근 24시간 새로 확인");
+});
+
+test("홈의 키워드와 검색창은 탐색 결과로 이어지고 일치 이유를 보인다", async ({ page }, info) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  const { brand, data } = await homeFixture(page);
+  const video = data.feed.items[0];
+  await page.route(/\/api\/matching\/videos\/\?/, (route) => {
+    const query = new URL(route.request().url()).searchParams.get("q");
+    return route.fulfill({
+      json: {
+        videos: query === "합성 선크림" ? [video] : [],
+        total: query === "합성 선크림" ? 1 : 0,
+      },
+    });
+  });
+  await page.route(/\/api\/matching\/advertisers\/\?/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.advertisers = json.advertisers.map((item: Advertiser) =>
+      item.id === brand.id
+        ? { ...item, keywords: ["합성 선크림"], match: { field: "keyword", value: "합성 선크림" } }
+        : item,
+    );
+    return route.fulfill({ response, json });
+  });
+  await page.goto(`${creatorUrl}/console`);
+  const home = page.getByRole("region", { name: "홈" });
+  await expect(home.getByRole("heading", { name: "이번 주 많이 나온 키워드" })).toBeVisible();
+  await expect(home).toContainText("영상 40편 기준");
+  await page.screenshot({ path: info.outputPath("home-keywords.png"), fullPage: true });
+  await home.getByRole("button", { name: /합성 선크림/ }).click();
+  await expect(page).toHaveURL(/\/console\/discover/);
+  await expect.poll(() => new URL(page.url()).searchParams.get("show")).toBe("videos");
+  const market = page.locator(".advertiser-discovery:visible");
+  await expect(market.getByRole("radio", { name: "PPL 영상" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(market).toContainText("PPL 영상 1편");
+  const videos = market.getByRole("list", { name: "PPL 영상 목록" });
+  await expect(videos.getByText("합성 홈 PPL 영상")).toBeVisible();
+  await expect(videos.getByRole("list", { name: "홍보 대상 키워드" }).first()).toContainText(
+    "자외선 차단제",
+  );
+  await page.screenshot({ path: info.outputPath("discover-videos.png"), fullPage: true });
+  await market.getByRole("radio", { name: "광고주" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.has("show")).toBe(false);
+  const row = market.locator(".advertiser-row").filter({ hasText: brand.name });
+  await expect(row).toContainText("키워드 '합성 선크림' 일치");
+  await expect(row.getByRole("list", { name: "홍보 대상 키워드" })).toContainText("합성 선크림");
+  await page.screenshot({ path: info.outputPath("discover-match.png"), fullPage: true });
+  await page.goto(`${creatorUrl}/console`);
+  await home
+    .getByRole("searchbox")
+    .or(home.getByRole("textbox", { name: "광고주·PPL 검색" }))
+    .fill("없는 검색어");
+  await home.getByRole("button", { name: "검색", exact: true }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("없는 검색어");
+  await market.getByRole("radio", { name: "PPL 영상" }).click();
+  await expect(market).toContainText("포투런이 확인한 PPL 중에는 아직 없어요");
 });

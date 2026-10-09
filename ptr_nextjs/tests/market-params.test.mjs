@@ -115,3 +115,21 @@ test("광고주 탐색 정렬은 최근 PPL 확인순이 기본이고 다른 정
   assert.equal(url.searchParams.get("sort"), "recent");
   assert.equal(url.searchParams.get("q"), "선크림");
 });
+
+test("광고주 탐색은 같은 검색어로 PPL 영상 보기를 주소에 남긴다", async () => {
+  const { readAdvertiserParams, writeAdvertiserParams } =
+    await import("../src/lib/advertiser-params.ts");
+  assert.equal(readAdvertiserParams(new URLSearchParams("show=videos&q=선크림")).videos, true);
+  assert.equal(readAdvertiserParams(new URLSearchParams("show=other")).videos, false);
+  const url = new URL("https://porturun.test/console/discover?show=videos");
+  writeAdvertiserParams(url, { keyword: "선크림", hideContacted: false, page: 1, sort: "ppl" });
+  assert.equal(url.searchParams.has("show"), false);
+  writeAdvertiserParams(url, {
+    keyword: "선크림",
+    hideContacted: false,
+    page: 1,
+    sort: "ppl",
+    videos: true,
+  });
+  assert.equal(url.searchParams.get("show"), "videos");
+});

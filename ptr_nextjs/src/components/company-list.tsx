@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePanelPerformance } from "./use-panel-performance";
 import { channelTitle, dateLabel, number, type Channel } from "@/lib/creator-api";
-import { matchingApi, type Advertiser } from "@/lib/matching-api";
+import { matchingApi, type Advertiser, type PplVideo, type SearchMatch } from "@/lib/matching-api";
 import {
   ADVERTISER_SORTS,
   readAdvertiserParams,
@@ -11,7 +11,8 @@ import {
   type AdvertiserFilters,
 } from "@/lib/advertiser-params";
 import { latestPplVideo } from "@/lib/external-links";
-import { EmptyState, InfoTip, Modal, Select } from "./ui";
+import { EmptyState, InfoTip, Modal, Segmented, Select } from "./ui";
+import { PplVideoCard } from "./ppl-video-card";
 import {
   DiscoveryAvatar,
   DiscoveryPagination,
@@ -37,6 +38,24 @@ type Props = {
   onConnectChannel: () => void;
   onConfigureChannel: (id: string) => void;
 };
+
+/** 검색했을 때 이 광고주가 나온 이유를 한 줄로 보인다. */
+function matchLabel(match: SearchMatch) {
+  switch (match.field) {
+    case "name":
+      return "기업명 일치";
+    case "brand":
+      return `브랜드 '${match.value}' 일치`;
+    case "keyword":
+      return `키워드 '${match.value}' 일치`;
+    case "product":
+      return `제품명 '${match.value}' 일치`;
+    case "title":
+      return "PPL 영상 제목 일치";
+    default:
+      return "소개 일치";
+  }
+}
 
 /** 목록 한 줄이 "왜 지금 이 광고주인가"를 PPL 근거로 답한다. */
 function pplSignal(company: Advertiser) {
@@ -141,6 +160,38 @@ export function CompanyList({
   if (activeChannel) params.set("channel_id", activeChannel);
   const query = params.toString();
   const currentResults = resultQuery === query;
+  // 같은 검색어로 PPL 영상을 본다. 영상은 포투런이 확인한 시각의 최신순이다.
+  const [videos, setVideos] = useState<PplVideo[]>([]);
+  const [videoTotal, setVideoTotal] = useState(0);
+  const [videoQuery, setVideoQuery] = useState("");
+  const [videoError, setVideoError] = useState("");
+  const videoParams = new URLSearchParams({
+    q: filters.keyword,
+    limit: "20",
+    offset: String((filters.page - 1) * 20),
+  }).toString();
+  const videosReady = videoQuery === videoParams;
+  useEffect(() => {
+    if (!filters.videos) return;
+    const controller = new AbortController();
+    void matchingApi<{ videos: PplVideo[]; total: number }>(
+      `matching/videos/?${videoParams}`,
+      undefined,
+      undefined,
+      controller.signal,
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setVideos(result.videos);
+        setVideoTotal(result.total);
+        setVideoQuery(videoParams);
+        setVideoError("");
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setVideoError(e.message);
+      });
+    return () => controller.abort();
+  }, [filters.videos, videoParams, retry, csrf]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -218,7 +269,7 @@ export function CompanyList({
     setDetailId("");
     pageTurn.current = page;
   }
-  function showDetails(company: Advertiser, origin?: HTMLElement | null) {
+  function showDetails(company: Pick<Advertiser, "id">, origin?: HTMLElement | null) {
     if (company.id === detailId) return;
     openedFrom.current = origin || null;
     saveDiscoveryPosition();
@@ -291,7 +342,21 @@ export function CompanyList({
         <h2>광고주 탐색</h2>
         <p className="discovery-count" ref={countRef} tabIndex={-1}>
           <span className="sr-only">광고주 </span>
-          {currentResults ? `${number(total)}곳` : error ? "집계 불가" : <LoadingCount />}
+          {filters.videos ? (
+            videosReady ? (
+              `PPL 영상 ${number(videoTotal)}편`
+            ) : videoError ? (
+              "집계 불가"
+            ) : (
+              <LoadingCount />
+            )
+          ) : currentResults ? (
+            `${number(total)}곳`
+          ) : error ? (
+            "집계 불가"
+          ) : (
+            <LoadingCount />
+          )}
           {loading ? (
             <span className="sr-only" role="status">
               불러오는 중…
@@ -321,7 +386,7 @@ export function CompanyList({
                   value={keyword}
                   maxLength={120}
                   onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="브랜드·제품 검색"
+                  placeholder="브랜드·제품·키워드 검색"
                 />
               </label>
               <button className="button quiet" type="submit">
@@ -329,29 +394,42 @@ export function CompanyList({
               </button>
             </div>
             <div className="advertiser-filters">
-              <Select
-                id="advertiser-sort"
-                label="정렬"
-                hideLabel
-                inlineLabel="정렬"
-                value={filters.sort}
-                onChange={(value) => update({ sort: value === "recent" ? "recent" : "ppl" })}
-                options={ADVERTISER_SORTS}
+              <Segmented
+                label="보기"
+                value={filters.videos ? "videos" : "advertisers"}
+                onChange={(value) => update({ videos: value === "videos" })}
+                options={[
+                  { value: "advertisers", label: "광고주" },
+                  { value: "videos", label: "PPL 영상" },
+                ]}
               />
-              <div className="advertiser-contact-filter">
-                <label className="consent">
-                  <input
-                    className="check"
-                    type="checkbox"
-                    checked={filters.hideContacted}
-                    onChange={(e) => update({ hideContacted: e.target.checked })}
+              {filters.videos ? null : (
+                <>
+                  <Select
+                    id="advertiser-sort"
+                    label="정렬"
+                    hideLabel
+                    inlineLabel="정렬"
+                    value={filters.sort}
+                    onChange={(value) => update({ sort: value === "recent" ? "recent" : "ppl" })}
+                    options={ADVERTISER_SORTS}
                   />
-                  <span>진행 중 제외</span>
-                </label>
-                <InfoTip label="진행 중 제외 안내">
-                  내 계정의 모든 채널에서 문의·제안·협업이 진행 중인 기업을 숨깁니다.
-                </InfoTip>
-              </div>
+                  <div className="advertiser-contact-filter">
+                    <label className="consent">
+                      <input
+                        className="check"
+                        type="checkbox"
+                        checked={filters.hideContacted}
+                        onChange={(e) => update({ hideContacted: e.target.checked })}
+                      />
+                      <span>진행 중 제외</span>
+                    </label>
+                    <InfoTip label="진행 중 제외 안내">
+                      내 계정의 모든 채널에서 문의·제안·협업이 진행 중인 기업을 숨깁니다.
+                    </InfoTip>
+                  </div>
+                </>
+              )}
               {eligible.length > 1 || (!activeChannel && eligible.length) ? (
                 <Select
                   id="advertiser-channel"
@@ -428,98 +506,149 @@ export function CompanyList({
               </button>
             </p>
           ) : null}
-          <div
-            className="discovery-list"
-            role="group"
-            aria-label="광고주 목록"
-            aria-busy={!error && (loading || !currentResults)}
-          >
-            {((loading && !companies.length) || !currentResults) && !error ? (
-              <AdvertiserPlaceholderRows />
-            ) : null}
-            {(currentResults ? companies : []).map((company) => {
-              const latest = latestPplVideo(company.evidence);
-              const signal = pplSignal(company);
-              const status = delivery(company);
-              const description = (company.description || company.products).trim();
-              return (
-                <article
-                  key={company.id}
-                  className="discovery-row company-row advertiser-row"
-                  data-market-key={company.id}
-                  data-selected={company.id === detailId || undefined}
-                  onClick={(event) => {
-                    // 행의 빈 곳을 눌러도 상세를 연다. 내부 버튼·링크는 각자의 동작을 따른다.
-                    if ((event.target as HTMLElement).closest("a, button, input")) return;
-                    showDetails(company, event.currentTarget.querySelector("button"));
-                  }}
-                >
-                  <DiscoveryAvatar src={company.logo_url} name={company.name} company />
-                  <div className="advertiser-info">
-                    <button
-                      type="button"
-                      className="advertiser-name"
-                      aria-expanded={company.id === detailId}
-                      onClick={(event) => showDetails(company, event.currentTarget)}
-                    >
-                      {company.name}
-                      <span className="sr-only"> 상세 보기</span>
-                    </button>
-                    {signal ? (
-                      <p className="advertiser-signal">{signal}</p>
-                    ) : (
-                      <p className="advertiser-signal advertiser-signal--quiet">
-                        PPL 이력 확인 전 · 공식 자료로 공개
-                      </p>
-                    )}
-                    {description ? (
-                      <p className="advertiser-products" title={description}>
-                        {description}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="advertiser-media">
-                    {latest ? <EvidenceThumbnail item={latest} /> : null}
-                  </div>
-                  <span className={`advertiser-status advertiser-status--${status.tone}`}>
-                    {status.label}
-                  </span>
-                  <div className="discovery-actions">
-                    <button
-                      className="button quiet"
-                      disabled={disabled(company)}
-                      onClick={() => act(company)}
-                    >
-                      {company.contact_thread ? "대화 이어가기" : "제안하기"}
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-            {currentResults && !loading && !error && !companies.length ? (
-              <EmptyState
-                title="조건에 맞는 광고주가 없습니다"
-                actions={
-                  <button
-                    className="button quiet"
-                    onClick={() => {
-                      setKeyword("");
-                      update({ keyword: "", hideContacted: false });
-                    }}
-                  >
-                    검색 조건 초기화
+          {filters.videos ? (
+            <>
+              {videoError ? (
+                <p className="notice" role="alert">
+                  {videoError}{" "}
+                  <button className="inline-action" onClick={() => setRetry((v) => v + 1)}>
+                    다시 불러오기
                   </button>
-                }
+                </p>
+              ) : null}
+              <ul
+                className="home-feed discovery-videos"
+                aria-label="PPL 영상 목록"
+                aria-busy={!videoError && !videosReady}
+              >
+                {(videosReady ? videos : []).map((item) => (
+                  <PplVideoCard
+                    key={`${item.url}:${item.advertiser.id}`}
+                    item={item}
+                    selected={item.advertiser.id === detailId}
+                    onSelect={(id, origin) => showDetails({ id }, origin)}
+                  />
+                ))}
+              </ul>
+              {videosReady && !videos.length ? (
+                <EmptyState
+                  title="포투런이 확인한 PPL 중에는 아직 없어요"
+                  description="검색어를 줄이거나 다른 표현으로 찾아보세요."
+                />
+              ) : null}
+              <DiscoveryPagination
+                page={filters.page}
+                total={videoTotal}
+                ready={videosReady}
+                loading={!videosReady && !videoError}
+                onPage={goPage}
               />
-            ) : null}
-          </div>
-          <DiscoveryPagination
-            page={filters.page}
-            total={total}
-            ready={currentResults}
-            loading={loading}
-            onPage={goPage}
-          />
+            </>
+          ) : (
+            <>
+              <div
+                className="discovery-list"
+                role="group"
+                aria-label="광고주 목록"
+                aria-busy={!error && (loading || !currentResults)}
+              >
+                {((loading && !companies.length) || !currentResults) && !error ? (
+                  <AdvertiserPlaceholderRows />
+                ) : null}
+                {(currentResults ? companies : []).map((company) => {
+                  const latest = latestPplVideo(company.evidence);
+                  const signal = pplSignal(company);
+                  const status = delivery(company);
+                  const description = (company.description || company.products).trim();
+                  return (
+                    <article
+                      key={company.id}
+                      className="discovery-row company-row advertiser-row"
+                      data-market-key={company.id}
+                      data-selected={company.id === detailId || undefined}
+                      onClick={(event) => {
+                        // 행의 빈 곳을 눌러도 상세를 연다. 내부 버튼·링크는 각자의 동작을 따른다.
+                        if ((event.target as HTMLElement).closest("a, button, input")) return;
+                        showDetails(company, event.currentTarget.querySelector("button"));
+                      }}
+                    >
+                      <DiscoveryAvatar src={company.logo_url} name={company.name} company />
+                      <div className="advertiser-info">
+                        <button
+                          type="button"
+                          className="advertiser-name"
+                          aria-expanded={company.id === detailId}
+                          onClick={(event) => showDetails(company, event.currentTarget)}
+                        >
+                          {company.name}
+                          <span className="sr-only"> 상세 보기</span>
+                        </button>
+                        {company.keywords?.length ? (
+                          <ul className="keyword-chips" aria-label="홍보 대상 키워드">
+                            {company.keywords.map((value) => (
+                              <li key={value}>{value}</li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        {signal ? (
+                          <p className="advertiser-signal">{signal}</p>
+                        ) : (
+                          <p className="advertiser-signal advertiser-signal--quiet">
+                            PPL 이력 확인 전 · 공식 자료로 공개
+                          </p>
+                        )}
+                        {filters.keyword && company.match ? (
+                          <p className="advertiser-match">{matchLabel(company.match)}</p>
+                        ) : description ? (
+                          <p className="advertiser-products" title={description}>
+                            {description}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="advertiser-media">
+                        {latest ? <EvidenceThumbnail item={latest} /> : null}
+                      </div>
+                      <span className={`advertiser-status advertiser-status--${status.tone}`}>
+                        {status.label}
+                      </span>
+                      <div className="discovery-actions">
+                        <button
+                          className="button quiet"
+                          disabled={disabled(company)}
+                          onClick={() => act(company)}
+                        >
+                          {company.contact_thread ? "대화 이어가기" : "제안하기"}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+                {currentResults && !loading && !error && !companies.length ? (
+                  <EmptyState
+                    title="조건에 맞는 광고주가 없습니다"
+                    actions={
+                      <button
+                        className="button quiet"
+                        onClick={() => {
+                          setKeyword("");
+                          update({ keyword: "", hideContacted: false });
+                        }}
+                      >
+                        검색 조건 초기화
+                      </button>
+                    }
+                  />
+                ) : null}
+              </div>
+              <DiscoveryPagination
+                page={filters.page}
+                total={total}
+                ready={currentResults}
+                loading={loading}
+                onPage={goPage}
+              />
+            </>
+          )}
         </div>
       </div>
       <ContextPanel

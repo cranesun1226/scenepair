@@ -269,3 +269,103 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* 고정 분류 대신 영상 속 홍보 대상에서 뽑은 키워드. 조작 요소가 아니라 설명이다. */
+.keyword-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.keyword-chips li {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--body);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.advertiser-match {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.home-search {
+  display: flex;
+  gap: var(--space-2);
+}
+.home-search .filter-keyword {
+  flex: 1;
+  min-width: 0;
+}
+.home-search input {
+  width: 100%;
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.home-keywords {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.home-keywords button {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) minmax(0, 1fr) 4em;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.home-keywords button:hover {
+  background: var(--focus-surface);
+}
+.home-keyword-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-keyword-bar {
+  height: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--neutral-soft);
+  overflow: hidden;
+}
+.home-keyword-bar span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+}
+.home-keyword-count {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.discovery-videos {
+  margin-top: var(--space-2);
+}
+@media (forced-colors: active) {
+  .home-keyword-bar span {
+    background: CanvasText;
+  }
+}

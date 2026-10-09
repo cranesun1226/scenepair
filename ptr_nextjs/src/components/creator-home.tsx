@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 import { dateLabel, number, type Channel } from "@/lib/creator-api";
 import { matchingApi, type Advertiser, type CreatorHomeData } from "@/lib/matching-api";
 import type { RoomItem } from "@/lib/chat-summary";
-import { youtubeThumbnail } from "@/lib/external-links";
-import { AdvertiserDetail, EvidenceThumbnail } from "./advertiser-detail";
+import { AdvertiserDetail } from "./advertiser-detail";
 import { ContextPanel } from "./chat-detail-panel";
 import { DiscoveryAvatar } from "./discovery-shared";
+import { PplVideoCard } from "./ppl-video-card";
 import { InfoTip } from "./ui";
 import { usePanelPerformance } from "./use-panel-performance";
 
@@ -19,6 +19,8 @@ type Props = {
   onOpenThread: (id: string) => void;
   onOpenAdvertiser: (id: string, propose: boolean) => void;
   onMarket: () => void;
+  /** 검색어로 탐색을 연다. videos면 PPL 영상 결과를 먼저 보인다. */
+  onSearch: (query: string, videos: boolean) => void;
   onConfigureChannel: (id: string) => void;
   onConnectChannel: () => void;
 };
@@ -57,6 +59,7 @@ export function CreatorHome({
   onOpenThread,
   onOpenAdvertiser,
   onMarket,
+  onSearch,
   onConfigureChannel,
   onConnectChannel,
 }: Props) {
@@ -64,6 +67,7 @@ export function CreatorHome({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState(readSelected);
+  const [query, setQuery] = useState("");
   const [detail, setDetail] = useState<Advertiser | null>(null);
   const [detailError, setDetailError] = useState("");
   const [openedFrom, setOpenedFrom] = useState<HTMLElement | null>(null);
@@ -175,6 +179,28 @@ export function CreatorHome({
         </p>
       </header>
 
+      <form
+        className="home-search"
+        role="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (query.trim()) onSearch(query.trim(), false);
+        }}
+      >
+        <label className="filter-keyword">
+          <span className="sr-only">광고주·PPL 검색</span>
+          <input
+            value={query}
+            maxLength={120}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="브랜드·제품·키워드 검색 (예: 선크림, 가계부 앱)"
+          />
+        </label>
+        <button className="button quiet" type="submit">
+          검색
+        </button>
+      </form>
+
       {todo.length ? (
         <section className="home-todo" aria-label="내 할 일">
           <h3>내 할 일</h3>
@@ -230,46 +256,44 @@ export function CreatorHome({
         ) : data ? (
           <ul className="home-feed">
             {data.feed.items.map((item) => (
-              <li
+              <PplVideoCard
                 key={`${item.url}:${item.advertiser.id}`}
-                className="home-card"
-                data-selected={item.advertiser.id === selected || undefined}
-              >
-                {youtubeThumbnail(item.url) ? (
-                  <EvidenceThumbnail item={item} />
-                ) : (
-                  <span className="advertiser-thumb" aria-hidden="true" />
-                )}
-                <button
-                  type="button"
-                  className="home-card-brand"
-                  onClick={(event) => select(item.advertiser.id, event.currentTarget)}
-                >
-                  <DiscoveryAvatar
-                    src={item.advertiser.logo_url}
-                    name={item.advertiser.name}
-                    company
-                    variant="compact"
-                  />
-                  <span>{item.advertiser.name}</span>
-                  <span className="sr-only"> 상세 보기</span>
-                </button>
-                <p className="home-card-title">{item.title || "YouTube 영상"}</p>
-                <p className="home-card-meta">
-                  {[
-                    item.channel_name,
-                    item.published_on ? `${dateLabel(item.published_on)} 게시` : "",
-                    `${dateLabel(item.checked_on)} 확인`,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-                {item.product ? <p className="home-card-product">{item.product}</p> : null}
-              </li>
+                item={item}
+                selected={item.advertiser.id === selected}
+                onSelect={select}
+              />
             ))}
           </ul>
         ) : null}
       </section>
+
+      {data && data.keywords.items.length ? (
+        <section className="home-section" aria-labelledby="home-keywords-title">
+          <div className="home-section-head">
+            <h3 id="home-keywords-title">이번 주 많이 나온 키워드</h3>
+            <span>
+              영상 {number(data.keywords.sample)}편 기준 · 영상 속 홍보 대상에서 자동으로 뽑았어요
+            </span>
+          </div>
+          <ol className="home-keywords">
+            {data.keywords.items.map((row) => (
+              <li key={row.keyword}>
+                <button type="button" onClick={() => onSearch(row.keyword, true)}>
+                  <span className="home-keyword-name">{row.keyword}</span>
+                  <span className="home-keyword-bar" aria-hidden="true">
+                    <span
+                      style={{
+                        width: `${(row.videos / data.keywords.items[0].videos) * 100}%`,
+                      }}
+                    />
+                  </span>
+                  <span className="home-keyword-count">{number(row.videos)}편</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
 
       {data && (data.brands.length || data.new_brands.length) ? (
         <div className="home-columns">
