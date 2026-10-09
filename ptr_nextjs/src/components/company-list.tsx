@@ -193,6 +193,8 @@ export function CompanyList({
     return () => controller.abort();
   }, [filters.videos, videoParams, retry, csrf]);
   useEffect(() => {
+    // PPL 영상 보기에서는 보이지 않는 광고주 목록을 다시 조회하지 않는다.
+    if (filters.videos) return;
     const controller = new AbortController();
     setLoading(true);
     setError("");
@@ -237,7 +239,7 @@ export function CompanyList({
       controller.abort();
       window.removeEventListener("porturun:access-reset", clear);
     };
-  }, [query, retry, csrf]);
+  }, [query, retry, csrf, filters.videos]);
   useEffect(() => {
     setDetail(null);
     setDetailError("");
@@ -312,21 +314,33 @@ export function CompanyList({
     );
   }
   const listed = companies.find((company) => company.id === detailId);
-  // 상세 API에는 내 대화 연결이 없으므로 목록에서 확인한 상태를 함께 쓴다.
-  const shown = detail ? { ...detail, contact_thread: listed?.contact_thread ?? null } : null;
+  const shown = detail
+    ? { ...detail, contact_thread: detail.contact_thread ?? listed?.contact_thread ?? null }
+    : null;
+  // 광고주 목록을 쓰지 않는 PPL 영상 보기에서는 목록 로딩·오류로 상세 버튼을 막지 않는다.
+  const listBusy = !filters.videos && (loading || !!error);
   const disabled = (company: Advertiser) =>
-    loading || !!error || (!company.contact_thread && (!activeChannel || !company.eligible));
+    listBusy || (!company.contact_thread && (!activeChannel || !company.eligible));
   // 홈의 "이 브랜드에 제안하기"로 들어오면 상세와 목록 상태를 확인한 뒤 바로 제안 작성을 연다.
+  // 의도는 처음 연 광고주에게만 적용하고, 그 상세를 불러오지 못하면 버린다.
   const proposeIntent = useRef(
     typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("propose") === "1",
+      new URLSearchParams(window.location.search).get("propose") === "1"
+      ? new URLSearchParams(window.location.search).get("advertiser") || ""
+      : "",
   );
   useEffect(() => {
-    if (!proposeIntent.current || !shown || !currentResults || loading || channelsLoading) return;
-    proposeIntent.current = false;
+    const intended = proposeIntent.current;
+    if (!intended) return;
+    // 다른 광고주로 옮기거나 상세를 불러오지 못하면 의도를 버린다.
+    const abandoned = detailId !== intended || !!detailError;
+    const ready = shown?.id === intended && currentResults && !loading && !channelsLoading;
+    if (!abandoned && !ready) return;
+    proposeIntent.current = "";
     const url = new URL(window.location.href);
     url.searchParams.delete("propose");
     window.history.replaceState(window.history.state, "", url);
+    if (abandoned || !shown) return;
     const target = shown;
     queueMicrotask(() => {
       if (!disabled(target)) act(target);

@@ -101,6 +101,7 @@ import {
 
 import { writeProductTab } from "@/lib/product-routing";
 import { writeAdvertiserParams } from "@/lib/advertiser-params";
+import { markPanelNavigation } from "@/lib/panel-performance";
 import { notifyThreadChange, pushUrlOnce, useUrlTab, useThreadId } from "@/components/use-url-tab";
 import { IdentityAvatar } from "@/components/identity-avatar";
 import { PostHogSync } from "@/components/posthog-sync";
@@ -171,11 +172,16 @@ export function CreatorApp({
     if (typeof window === "undefined") return 28;
     return parseCreatorPeriod(new URLSearchParams(window.location.search).get("period"));
   });
-  const [tab, setTab] = useUrlTab("tab", APP_TAB_KEYS.creator, CONSOLE_DEFAULT_TAB.creator, {
-    pruneSelections: "creator",
-    product: "creator",
-    initial: initialTab,
-  });
+  const [tab, setTab, replaceTab] = useUrlTab(
+    "tab",
+    APP_TAB_KEYS.creator,
+    CONSOLE_DEFAULT_TAB.creator,
+    {
+      pruneSelections: "creator",
+      product: "creator",
+      initial: initialTab,
+    },
+  );
   const [sub, setSub, replaceSub] = useUrlTab(
     "channelTab",
     ["profile", "overview", "audience", "videos", "manage"],
@@ -675,9 +681,19 @@ export function CreatorApp({
       const url = new URL(window.location.href);
       url.searchParams.set("advertiser", id);
       if (propose) url.searchParams.set("propose", "1");
-      window.history.replaceState(window.history.state, "", url);
-      setTab("market");
+      openMarket(url);
     });
+  }
+
+  /** 홈 기록은 그대로 두고 탐색 주소를 새 기록으로 연다. 뒤로 가기로 돌아온 홈에 일회성 값이 남지 않는다. */
+  function openMarket(url: URL) {
+    writeProductTab(url, "creator", "market");
+    pruneSelectionsForTab(url, "creator", "market");
+    markPanelNavigation("tab", "market");
+    window.history.pushState(null, "", url);
+    notifyThreadChange();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    replaceTab("market");
   }
 
   /** 홈의 검색어·키워드로 탐색 결과를 연다. 이전 검색 조건과 페이지는 지운다. */
@@ -692,8 +708,8 @@ export function CreatorApp({
         videos,
       });
       url.searchParams.delete("advertiser");
-      window.history.replaceState(window.history.state, "", url);
-      setTab("market");
+      url.searchParams.delete("propose");
+      openMarket(url);
     });
   }
 

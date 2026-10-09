@@ -415,8 +415,12 @@ export function CreatorHome({
         ) : (
           <AdvertiserDetail
             company={detail}
-            disabled={!ready || !detail.eligible}
-            onAct={() => onOpenAdvertiser(detail.id, true)}
+            disabled={!detail.contact_thread && (!ready || !detail.eligible)}
+            onAct={() =>
+              detail.contact_thread
+                ? onOpenThread(`${detail.contact_thread.kind}:${detail.contact_thread.id}`)
+                : onOpenAdvertiser(detail.id, true)
+            }
             onBack={close}
             backLabel="홈으로 돌아가기"
           />

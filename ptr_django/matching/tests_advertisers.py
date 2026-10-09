@@ -365,6 +365,11 @@ class AdvertiserTests(TestCase):
         self.assertEqual(
             self.creator.get("/api/matching/advertisers/?hide_contacted=1").json()["total"], 0
         )
+        # 목록 밖에서 연 상세도 진행 중인 대화를 알려 새 제안을 중복으로 열지 않는다.
+        listed = self.creator.get("/api/matching/advertisers/").json()["advertisers"][0]
+        detail = self.creator.get(f"/api/matching/advertisers/{self.entry.pk}/").json()
+        self.assertIsNotNone(listed["contact_thread"])
+        self.assertEqual(detail["advertiser"]["contact_thread"], listed["contact_thread"])
 
     def test_pitch_daily_limit_comes_from_settings(self):
         with override_settings(MATCHING_MAX_PITCHES_PER_DAY=0):

@@ -403,6 +403,11 @@ class AutomaticTests(TestCase):
         company = CompanyDirectoryEntry.objects.get(name="법인A")
         detail = advertiser_data(visible_advertisers().get(pk=company.pk))
         self.assertEqual(detail["evidence"][0]["keywords"], ["선크림"])
+        # 키워드를 보내지 않은 재수집(이전 수집기)은 저장된 키워드를 지우지 않는다.
+        self.assertEqual(ingest(self.job, self.payload())["completed"], 1)
+        self.assertEqual(
+            AutomaticEvidence.objects.get(candidate__video_id="ABCDEFGHIJK").keywords, ["선크림"]
+        )
         # 형식이 다른 키워드는 비우고 근거 저장은 막지 않는다. 이전 수집기는 키워드를 보내지 않는다.
         for value in ({"bad": 1}, None):
             body = self.payload("LMNOPQRSTUV")

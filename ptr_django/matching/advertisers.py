@@ -370,7 +370,19 @@ def detail_view(request, advertiser_id):
     require_verified_creator(request.user)
     entry = visible_advertisers().exclude(linked_business__user=request.user).get(pk=advertiser_id)
     mine = mine_for(request.user, [entry], request.GET.get("channel_id"))
-    return JsonResponse({"advertiser": {**advertiser_data(entry), "my_pitch": mine.get(entry.pk)}})
+    from .inquiries import directory_contacts
+
+    # 목록 밖에서 연 상세(홈·이전 링크)도 진행 중인 대화를 알아야 새 제안을 중복으로 열지 않는다.
+    contacts = directory_contacts(request, "creator", advertiser_ids=[entry.pk])
+    return JsonResponse(
+        {
+            "advertiser": {
+                **advertiser_data(entry),
+                "my_pitch": mine.get(entry.pk),
+                "contact_thread": contacts.get(str(entry.pk)),
+            }
+        }
+    )
 
 
 def logo_view(side):

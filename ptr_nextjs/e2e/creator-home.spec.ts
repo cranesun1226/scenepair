@@ -81,6 +81,18 @@ test("인플루언서는 홈에서 시작하고 새로 확인된 PPL에서 제�
     page.getByRole("dialog", { name: new RegExp(`${brand.name}에 역제안`) }),
   ).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.has("propose")).toBe(false);
+  // 홈 기록에는 일회성 제안 의도가 남지 않아, 돌아와서 탐색을 다시 열어도 제안 창이 뜨지 않는다.
+  const proposal = page.getByRole("dialog", { name: new RegExp(`${brand.name}에 역제안`) });
+  await proposal.getByRole("button", { name: "닫기", exact: true }).click();
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/console");
+  expect(new URL(page.url()).searchParams.has("propose")).toBe(false);
+  const market = page.getByRole("navigation").getByRole("button", { name: "탐색", exact: true });
+  if (!(await market.isVisible()))
+    await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+  await market.click();
+  await expect(page.locator(".advertiser-row").first()).toBeVisible();
+  await expect(proposal).toHaveCount(0);
   for (const width of [320, 390, 768, 1440]) {
     await page.goto(`${creatorUrl}/console`);
     await page.setViewportSize({ width, height: 900 });

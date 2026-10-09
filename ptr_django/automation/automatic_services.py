@@ -336,19 +336,20 @@ def ingest(job, body):
         evidence.checked_on = fetched.date()
         evidence.full_clean()
         evidence.save()
+        defaults = {
+            "evidence": evidence,
+            "product": relation["product"],
+            "excerpt": relation["excerpt"],
+            "verified_at": fetched,
+            "expires_at": expires,
+            "active": relation["kind"] in {"PAID", "AD_LINK"},
+        }
+        # 선택 필드다. 보내지 않은 수집기(이전 슬롯·키워드 이전 캐시)는 저장된 키워드를 지우지 않고,
+        # 형식이 다르면 비워 두며 근거 저장은 막지 않는다.
+        if "keywords" in item:
+            defaults["keywords"] = clean_keywords(item["keywords"], relation["brand"])
         AutomaticEvidence.objects.update_or_create(
-            candidate=candidate,
-            brand=brand,
-            defaults={
-                "evidence": evidence,
-                "product": relation["product"],
-                # 선택 필드다. 키워드가 없거나 형식이 다르면 비워 두고 근거 저장은 막지 않는다.
-                "keywords": clean_keywords(item.get("keywords"), relation["brand"]),
-                "excerpt": relation["excerpt"],
-                "verified_at": fetched,
-                "expires_at": expires,
-                "active": relation["kind"] in {"PAID", "AD_LINK"},
-            },
+            candidate=candidate, brand=brand, defaults=defaults
         )
         if (relation["kind"] in {"PAID", "AD_LINK"}) and not CompanyDirectoryLogo.objects.filter(
             entry=entry
