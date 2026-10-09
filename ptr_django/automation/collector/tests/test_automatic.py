@@ -655,3 +655,98 @@ def test_seven_independent_promotional_list_targets_fit_one_source_only_judgemen
     ]
     assert result["diagnostics"]["rejected_count"] == 0
     assert len(requests) == 1 and "tools" not in requests[0]
+
+
+@pytest.mark.parametrize("case_id", ["explicit_service_alias", "explicit_brand_product"])
+def test_alias_guidance_reaches_provider_as_general_source_only_policy(case_id):
+    from automation.collector.advertiser_eval_samples import samples
+
+    case = next(case for case in samples() if case["id"] == case_id)
+    llm, requests = model([])
+    llm.advertisers(case["record"])
+    payload = requests[0]
+    instructions = payload["instructions"]
+    assert "부모 브랜드의 원문 이름을 대표 name" in instructions
+    assert "대표의 aliases에만 기록하고 별도 광고주 항목으로 중복 출력하지 않는다" in instructions
+    assert "하위 서비스·상품의 실제 홍보 근거와 관련 안내 링크도 대표 결과에 연결" in instructions
+    assert (
+        "접두사, 동일 링크, 같은 영상 등장, 공동 광고·협업만으로 이름을 합치지 않는다"
+        in instructions
+    )
+    assert all(name not in instructions for name in case["expected_public"])
+    assert all(child not in instructions for _, child in case["expected_aliases"])
+    input_data = json.loads(payload["input"][0]["content"][0]["text"])
+    assert set(input_data).isdisjoint({"expected_public", "expected_aliases", "expected_links"})
+    assert input_data["source_links"][0]["index"] == 0
+    assert "[링크:0]" in input_data["documents"][0]["text"]
+    item_schema = payload["text"]["format"]["schema"]["properties"]["advertisers"]["items"]
+    alias_schema = item_schema["properties"]["aliases"]["items"]
+    assert alias_schema["properties"]["kind"]["enum"] == [
+        "BRAND_PRODUCT",
+        "SAME_ENTITY",
+        "SERVICE_ALIAS",
+    ]
+    assert alias_schema["properties"]["source_id"]["enum"] == [0]
+    assert len(requests) == 1 and "tools" not in payload
+
+
+@pytest.mark.parametrize("duplicate_alias", [False, True])
+def test_independent_quality_labels_reject_grounded_service_duplicate_and_wrong_link(
+    duplicate_alias,
+):
+    from automation.automatic_contract import canonical
+    from automation.collector.advertiser_eval import grade
+    from automation.collector.advertiser_eval_samples import samples
+
+    case = next(case for case in samples() if case["id"] == "explicit_service_alias")
+    parent, child = case["expected_aliases"][0]
+    alias = {"name": child, "kind": "SERVICE_ALIAS", "source_id": 0}
+    # Both names are real: source grounding alone cannot prove correct affiliation or cardinality.
+    llm, _ = model(
+        [
+            raw(parent, kind="PAID", aliases=[alias] if duplicate_alias else []),
+            raw(child, link_indexes=[0]),
+        ]
+    )
+    response = llm.advertisers(case["record"])
+    report = grade([case], {case["id"]: response})
+    row = report["results"][0]
+    assert report["passed"] == 0
+    assert row["missing_links"] == [(canonical(parent), case["expected_links"][0][1])]
+    assert row["extra"] == [canonical(child)] or row["unresolved"]
+    if not duplicate_alias:
+        assert row["missing_aliases"] == [(canonical(parent), canonical(child))]
+
+    # Independently annotated names, affiliation and links all agree only after the correct mapping.
+    llm, requests = model([raw(parent, kind="PAID", aliases=[alias], link_indexes=[0])])
+    response = llm.advertisers(case["record"])
+    assert grade([case], {case["id"]: response})["passed"] == 1
+    assert response["advertisers"][0]["promoted_names"] == [parent, child]
+    assert len(requests) == 1
+
+
+def test_alias_cannot_borrow_parent_from_description_and_child_from_unrelated_comment():
+    video = {**record(), "description": "브랜드A의 유료광고입니다."}
+    video["supplemental_sources"] = [
+        {
+            "kind": "creator_comment",
+            "text": "서비스B의 신규 가입 혜택을 소개합니다.",
+            "author_channel_id": video["channel_id"],
+            "video_id": video["video_id"],
+            "comment_id": "synthetic-comment",
+            "checked_at": video["fetched_at"],
+        }
+    ]
+    llm, requests = model(
+        [
+            raw(
+                kind="PAID", aliases=[{"name": "서비스B", "kind": "SERVICE_ALIAS", "source_id": 1}]
+            ),
+            raw("서비스B", source_id=1),
+        ]
+    )
+    response = llm.advertisers(video)
+    assert [item["name"] for item in response["advertisers"]] == ["브랜드A", "서비스B"]
+    assert all(not item["aliases"] for item in response["advertisers"])
+    assert response["diagnostics"]["rejected_reasons"] == ["invalid_advertiser_alias"]
+    assert len(requests) == 1
