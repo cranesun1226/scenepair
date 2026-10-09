@@ -55,7 +55,7 @@ class YoutubeIdentityHandoffTests(TestCase):
             user=self.owner,
             name="독립 확인 법인",
             website="https://verified.example.test",
-            status="REVIEW_APPROVED",
+            status="UNVERIFIED",
             reviewed_by=self.operator,
             reviewed_at=timezone.now(),
             review_note="독립 관계·대표 권한 확인",
@@ -65,6 +65,8 @@ class YoutubeIdentityHandoffTests(TestCase):
             contact_email="owner@verified.example.test",
         )
         verified(self.business)
+        self.business.status = "REVIEW_APPROVED"
+        self.business.save(update_fields=["status"])
         ContactPreference.objects.create(
             user=self.owner, email=self.business.login_email, email_verified=True
         )
@@ -98,6 +100,8 @@ class YoutubeIdentityHandoffTests(TestCase):
             channel=self.channel,
             status="APPLIED",
             source="CREATOR_PITCHED",
+            shared_fields=["summary"],
+            share_consented_at=timezone.now(),
             delivery_consented_at=timezone.now(),
         )
         message = Message.objects.create(offer=offer, side="creator", text="인계 전 대화")
@@ -118,11 +122,17 @@ class YoutubeIdentityHandoffTests(TestCase):
     def test_same_uuid_handoff_delivers_existing_offer_and_preserves_all_room_ids(self):
         offer, message, file, cursor = self.offer()
         source_id, key = self.source.pk, self.source.observed_identity_key
-        with transaction.atomic():
-            self.assertEqual(self.link(), 1)
+        try:
+            with transaction.atomic():
+                self.assertEqual(self.link(), 1)
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as sql:
+                        sql.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        finally:
+            # TestCase shares its outer transaction across test savepoints.
             if connection.vendor == "postgresql":
                 with connection.cursor() as sql:
-                    sql.execute("SET CONSTRAINTS ALL IMMEDIATE")
+                    sql.execute("SET CONSTRAINTS ALL DEFERRED")
         self.source.refresh_from_db()
         offer.refresh_from_db()
         self.assertEqual((self.source.pk, self.source.observed_identity_key), (source_id, key))
