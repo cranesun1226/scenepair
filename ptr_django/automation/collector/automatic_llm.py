@@ -14,6 +14,7 @@ from automation.youtube_advertiser_contract import (
     MAX_ADVERTISERS,
     MAX_ALIASES,
     extract_source_links,
+    normalize_advertisers,
     product_in_source,
     validate_video_advertisers,
     youtube_source,
@@ -294,6 +295,8 @@ class ResearchLLM:
                 seen.add(key)
             except (KeyError, TypeError, ValueError) as exc:
                 reasons.append(str(exc) if isinstance(exc, ValueError) else "invalid_advertiser")
+        checked, normalization_reasons = normalize_advertisers(checked)
+        reasons.extend(normalization_reasons)
         return {
             "advertisers": checked,
             "diagnostics": {

@@ -711,10 +711,15 @@ def test_independent_quality_labels_reject_grounded_service_duplicate_and_wrong_
     response = llm.advertisers(case["record"])
     report = grade([case], {case["id"]: response})
     row = report["results"][0]
-    assert report["passed"] == 0
-    assert row["missing_links"] == [(canonical(parent), case["expected_links"][0][1])]
-    assert row["extra"] == [canonical(child)] or row["unresolved"]
-    if not duplicate_alias:
+    if duplicate_alias:
+        # An explicit, grounded unique parent permits deterministic duplicate repair.
+        assert report["passed"] == 1
+        assert len(response["advertisers"]) == 1
+    else:
+        # Without the typed affiliation claim, names or shared links never imply a merge.
+        assert report["passed"] == 0
+        assert row["missing_links"] == [(canonical(parent), case["expected_links"][0][1])]
+        assert row["extra"] == [canonical(child)]
         assert row["missing_aliases"] == [(canonical(parent), canonical(child))]
 
     # Independently annotated names, affiliation and links all agree only after the correct mapping.
@@ -749,4 +754,37 @@ def test_alias_cannot_borrow_parent_from_description_and_child_from_unrelated_co
     assert [item["name"] for item in response["advertisers"]] == ["브랜드A", "서비스B"]
     assert all(not item["aliases"] for item in response["advertisers"])
     assert response["diagnostics"]["rejected_reasons"] == ["invalid_advertiser_alias"]
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("alias_cycle", [False, True])
+def test_worker_alias_conflicts_keep_valid_advertisers_with_reanalysis_diagnostics(alias_cycle):
+    text = "브랜드A와 브랜드B와 서비스C의 관계 판정이 상충합니다. 브랜드D 상품을 추천합니다."
+    video = {**record(), "description": text}
+    aliases_a = [
+        {"name": "브랜드B" if alias_cycle else "서비스C", "kind": "SERVICE_ALIAS", "source_id": 0}
+    ]
+    aliases_b = [
+        {"name": "브랜드A" if alias_cycle else "서비스C", "kind": "SERVICE_ALIAS", "source_id": 0}
+    ]
+    llm, requests = model(
+        [
+            raw(aliases=aliases_a),
+            raw("브랜드B", aliases=aliases_b),
+            raw("서비스C"),
+            raw("브랜드D"),
+        ]
+    )
+    response = llm.advertisers(video)
+    assert [item["name"] for item in response["advertisers"]] == [
+        "브랜드A",
+        "브랜드B",
+        "서비스C",
+        "브랜드D",
+    ]
+    assert all(not item["aliases"] for item in response["advertisers"])
+    assert response["diagnostics"]["rejected_count"] == 2
+    assert response["diagnostics"]["rejected_reasons"] == [
+        "cyclic_advertiser_alias" if alias_cycle else "conflicting_advertiser_alias"
+    ]
     assert len(requests) == 1

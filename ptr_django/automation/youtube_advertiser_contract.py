@@ -179,7 +179,7 @@ def product_in_source(record, product):
     return canonical(product) in canonical(URL_PATTERN.sub("", text))
 
 
-def validate_video_advertisers(record, items):
+def validate_video_advertisers(record, items, *, diagnostics=None):
     """모델 판정의 이름·발췌·링크 연결을 서버와 수집기가 같은 규칙으로 검증한다."""
     if not isinstance(items, list) or len(items) > MAX_ADVERTISERS:
         raise ValueError("invalid_advertisers")
@@ -250,7 +250,111 @@ def validate_video_advertisers(record, items):
                 "promoted_names": names,
             }
         )
-    return clean
+    normalized, reasons = normalize_advertisers(clean)
+    if diagnostics is not None:
+        diagnostics.extend(reasons)
+    return normalized
+
+
+def normalize_advertisers(items):
+    """검증된 typed alias의 중복만 정리한다. URL·접두사로 관계를 추정하지 않는다."""
+    clean = [
+        {
+            **item,
+            "aliases": list(item["aliases"]),
+            "keywords": list(item["keywords"]),
+            "link_indexes": list(item["link_indexes"]),
+            "links": list(item["links"]),
+        }
+        for item in items
+    ]
+    primary = {canonical(item["name"]): item for item in clean}
+    claims = {}
+    for parent, item in primary.items():
+        for alias in item["aliases"]:
+            claims.setdefault(canonical(alias["name"]), set()).add(parent)
+    blocked, reasons = set(), []
+    for child, parents in claims.items():
+        if len(parents) > 1:
+            for parent in parents:
+                blocked.add((parent, child))
+                reasons.append("conflicting_advertiser_alias")
+    graph = {
+        parent: {
+            canonical(alias["name"])
+            for alias in item["aliases"]
+            if (parent, canonical(alias["name"])) not in blocked
+        }
+        for parent, item in primary.items()
+    }
+
+    def reaches(start, target):
+        pending, visited = [start], set()
+        while pending:
+            node = pending.pop()
+            if node == target:
+                return True
+            if node not in visited:
+                visited.add(node)
+                pending.extend(graph.get(node, ()))
+        return False
+
+    for parent, children in graph.items():
+        for child in children:
+            if reaches(child, parent):
+                blocked.add((parent, child))
+                reasons.append("cyclic_advertiser_alias")
+    direct = {
+        parent: {child for child in children if (parent, child) not in blocked}
+        for parent, children in graph.items()
+    }
+    # A→B→C를 직접 확인되지 않은 A→C로 평탄화하지 않는다.
+    nested = {child for children in direct.values() for child in children if direct.get(child)}
+    for parent, children in direct.items():
+        for child in children:
+            if parent in nested or child in nested:
+                blocked.add((parent, child))
+                reasons.append("nested_advertiser_alias")
+            elif (
+                child in primary
+                and primary[child]["kind"] in PUBLIC_KINDS
+                and primary[parent]["kind"] not in PUBLIC_KINDS
+            ):
+                blocked.add((parent, child))
+                reasons.append("conflicting_advertiser_alias_role")
+    removed = set()
+    for parent, item in primary.items():
+        aliases = []
+        for alias in item["aliases"]:
+            child = canonical(alias["name"])
+            if (parent, child) in blocked:
+                continue
+            duplicate = primary.get(child)
+            if (
+                duplicate is not None
+                and item["kind"] in PUBLIC_KINDS
+                and duplicate["kind"] in PUBLIC_KINDS
+            ):
+                indexes = list(dict.fromkeys(item["link_indexes"] + duplicate["link_indexes"]))
+                if len(indexes) > 50:
+                    reasons.append("advertiser_alias_metadata_limit")
+                    continue
+                item["link_indexes"] = indexes
+                linked = {link["url"] for link in item["links"]}
+                for link in duplicate["links"]:
+                    if link["url"] not in linked:
+                        item["links"].append(link)
+                        linked.add(link["url"])
+                item["keywords"] = clean_keywords(
+                    item["keywords"] + duplicate["keywords"], item["name"]
+                )
+                if not item["product"]:
+                    item["product"] = duplicate["product"]
+                removed.add(child)
+            aliases.append(alias)
+        item["aliases"] = aliases
+        item["promoted_names"] = [item["name"], *[alias["name"].strip() for alias in aliases]]
+    return [item for item in clean if canonical(item["name"]) not in removed], reasons
 
 
 def link_scope(url):

@@ -409,3 +409,48 @@ def test_execute_cli_global_failure_writes_all_unresolved_cases(monkeypatch, tmp
     assert report["unresolved"] == 2 and report["llm_calls"] == 1
     assert all(row["error"] == "llm_auth_failed" for row in report["results"])
     assert "must not be logged" not in output.read_text() + capsys.readouterr().out
+
+
+@pytest.mark.parametrize("cycle", [False, True])
+def test_frozen_alias_conflict_is_unresolved_even_without_model_diagnostics(cycle):
+    text = "가온과 나래의 서비스 다온 관계 안내와 세 업체의 가입 혜택입니다."
+    value = case(expected=["가온", "나래", "다온"], text=text)
+    rows = [item(name, text) for name in value["expected_public"]]
+    for index, child in enumerate(["나래", "가온"] if cycle else ["다온", "다온"]):
+        rows[index]["aliases"] = [
+            {
+                "name": child,
+                "kind": "SERVICE_ALIAS",
+                "source_field": "description",
+                "excerpt": text,
+            }
+        ]
+    report = grade([value], {value["id"]: {"advertisers": rows}})
+    result = report["results"][0]
+    assert result["missing"] == [] and result["extra"] == []
+    assert result["unresolved"] is True
+    assert report["unresolved"] == 1 and report["passed"] == 0
+
+
+def test_frozen_unique_alias_duplicate_can_be_repaired_without_quality_failure():
+    text = "가온이 운영하는 서비스 나래의 가입 혜택입니다. https://narae.example/join"
+    value = case(expected=["가온"], text=text)
+    value.update(
+        expected_aliases=[["가온", "나래"]], expected_links=[["가온", "https://narae.example/join"]]
+    )
+    parent = item(
+        "가온",
+        text,
+        aliases=[
+            {
+                "name": "나래",
+                "kind": "SERVICE_ALIAS",
+                "source_field": "description",
+                "excerpt": text,
+            }
+        ],
+    )
+    child = item("나래", text, link_indexes=[0])
+    report = grade([value], {value["id"]: {"advertisers": [parent, child]}})
+    assert report["passed"] == 1 and report["unresolved"] == 0
+    assert (report["expected"], report["matched"], report["predicted"]) == (1, 1, 1)

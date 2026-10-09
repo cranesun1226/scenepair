@@ -159,7 +159,7 @@ def grade(cases, predictions):
         key = case["id"]
         expected = {canonical(name) for name in case["expected_public"]}
         response = predictions.get(key)
-        error, items = "", []
+        error, items, normalization_reasons = "", [], []
         if not isinstance(response, dict) or response.get("error"):
             reason = response.get("error") if isinstance(response, dict) else None
             error = (
@@ -169,7 +169,9 @@ def grade(cases, predictions):
             )
         else:
             try:
-                items = validate_video_advertisers(case["record"], response["advertisers"])
+                items = validate_video_advertisers(
+                    case["record"], response["advertisers"], diagnostics=normalization_reasons
+                )
             except (ValueError, TypeError, KeyError, AttributeError):
                 error = "invalid_source_grounding"
         public = [item for item in items if item["kind"] in PUBLIC_KINDS]
@@ -203,7 +205,7 @@ def grade(cases, predictions):
         diagnostics = response.get("diagnostics", {}) if isinstance(response, dict) else {}
         if not isinstance(diagnostics, dict):
             error, diagnostics = "invalid_model_diagnostics", {}
-        unresolved = bool(error or diagnostics.get("rejected_count"))
+        unresolved = bool(error or diagnostics.get("rejected_count") or normalization_reasons)
         rows.append(
             {
                 "id": key,
