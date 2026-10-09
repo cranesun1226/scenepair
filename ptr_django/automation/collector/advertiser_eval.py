@@ -123,9 +123,21 @@ def validate_cases(cases):
                         raise ValueError("invalid_eval_annotations")
 
 
+def _artifact_root():
+    source = Path(__file__).resolve()
+    for parent in source.parents:
+        if (parent / ".git").exists():
+            # worktree의 .git 파일과 일반 checkout의 .git 디렉터리를 모두 보호한다.
+            return parent
+    if source.parent.name == "collector" and source.parent.parent.name == "automation":
+        # 이미지에서는 /app/automation/collector에 설치되므로 /app만 실행 소스 범위다.
+        return source.parent.parent.parent
+    raise ValueError("eval_runtime_root_unavailable")
+
+
 def _output_path(value):
     path = Path(value).expanduser().resolve()
-    repository = Path(__file__).resolve().parents[3]
+    repository = _artifact_root()
     if path.is_relative_to(repository) or any(
         (parent / ".git").exists() for parent in path.parents
     ):

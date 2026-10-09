@@ -328,9 +328,7 @@ def test_cli_duplicate_ids_are_rejected_before_provider_creation(monkeypatch, tm
 @pytest.mark.parametrize("destination", ["repository", "existing", "broken_symlink", "file_parent"])
 def test_cli_invalid_output_stops_before_provider_creation(monkeypatch, tmp_path, destination):
     if destination == "repository":
-        output = (
-            Path(advertiser_eval.__file__).resolve().parents[3] / "eval-report-not-created.json"
-        )
+        output = Path(advertiser_eval.__file__).resolve().parent / "eval-report-not-created.json"
     elif destination == "existing":
         output = tmp_path / "existing.json"
         output.write_text("preserved")
@@ -480,3 +478,76 @@ def test_frozen_same_name_scope_ambiguity_is_unresolved_even_with_correct_name_a
     assert (result["expected"], result["predicted"], result["matched"]) == (1, 1, 1)
     assert result["unresolved"] == 1 and result["passed"] == 0
     assert result["results"][0]["missing_links"] == result["results"][0]["wrong_links"] == []
+
+
+@pytest.mark.parametrize("layout", ["checkout", "worktree", "packaged"])
+def test_artifact_root_protects_checkout_worktree_and_packaged_sources(
+    monkeypatch, tmp_path, layout
+):
+    root = tmp_path / layout
+    runtime = root if layout == "packaged" else root / "ptr_django"
+    source = runtime / "automation" / "collector" / "advertiser_eval.py"
+    source.parent.mkdir(parents=True)
+    if layout == "checkout":
+        (root / ".git").mkdir()
+    elif layout == "worktree":
+        (root / ".git").write_text("gitdir: /synthetic/worktrees/fixture")
+    monkeypatch.setattr(advertiser_eval, "__file__", str(source))
+    assert advertiser_eval._artifact_root() == root.resolve()
+    for destination in (root / "report.json", source.parent / "report.json"):
+        with pytest.raises(ValueError, match="artifact_inside_repository"):
+            advertiser_eval._output_path(destination)
+        assert not destination.exists()
+    external = tmp_path / "private" / "report.json"
+    assert advertiser_eval._output_path(external) == external.resolve()
+    assert not external.exists() and stat.S_IMODE(external.parent.stat().st_mode) == 0o700
+
+
+def test_absolute_packaged_app_root_allows_external_report_and_rejects_source_symlink(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(advertiser_eval, "__file__", "/app/automation/collector/advertiser_eval.py")
+    assert advertiser_eval._artifact_root() == Path("/app")
+    with pytest.raises(ValueError, match="artifact_inside_repository"):
+        advertiser_eval._output_path("/app/report-not-created.json")
+    external = tmp_path / "report.json"
+    assert advertiser_eval._output_path(external) == external.resolve()
+    source_alias = tmp_path / "source-link"
+    source_alias.symlink_to("/app", target_is_directory=True)
+    with pytest.raises(ValueError, match="artifact_inside_repository"):
+        advertiser_eval._output_path(source_alias / "report-not-created.json")
+    assert not external.exists()
+
+
+def test_packaged_runtime_offline_cli_still_creates_private_report_without_provider(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(advertiser_eval, "__file__", "/app/automation/collector/advertiser_eval.py")
+    fixture = case(expected=["가온"])
+    predictions = {"many": {"advertisers": [item("가온", fixture["record"]["description"])]}}
+    output = tmp_path / "private" / "report.json"
+    provider = cli_arguments(monkeypatch, tmp_path, [fixture], output, predictions=predictions)
+    advertiser_eval.main()
+    provider.assert_not_called()
+    assert stat.S_IMODE(output.stat().st_mode) == 0o600
+    assert stat.S_IMODE(output.parent.stat().st_mode) == 0o700
+    assert json.loads(output.read_text())["passed"] == 1
+
+
+def test_cli_exclusive_reservation_keeps_concurrently_created_target_and_never_starts_provider(
+    monkeypatch, tmp_path
+):
+    output = tmp_path / "report.json"
+    provider = cli_arguments(monkeypatch, tmp_path, [case()], output)
+    original = advertiser_eval._output_path
+
+    def create_after_validation(value):
+        path = original(value)
+        path.write_text("concurrent artifact preserved")
+        return path
+
+    monkeypatch.setattr(advertiser_eval, "_output_path", create_after_validation)
+    with pytest.raises(SystemExit, match="eval_artifact_unavailable"):
+        advertiser_eval.main()
+    provider.assert_not_called()
+    assert output.read_text() == "concurrent artifact preserved"
