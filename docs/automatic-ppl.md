@@ -4,8 +4,8 @@
 
 ## 흐름
 
-1. Django가 worker의 준비 상태를 확인하고 24시간마다 작업을 예약한다. 기존 수동 작업과 동시에 실행하지 않는다.
-2. YouTube `search.list`: `videoPaidProductPlacement=true`, `order=viewCount`, `relevanceLanguage=ko`. `q`·업종 키워드는 없다. 최초 설정 기간(기본 90일)을 하루씩 페이지 끝까지 읽고, 이후 실제 검색한 마지막 시각부터 하루를 겹쳐 읽는다. 예산으로 최초 검색이 오래 걸려도 다음 검색 구간을 건너뛰지 않는다. 검색 API의 결과 범위이며 전체 YouTube 영상의 완전한 전수 목록을 보장하지 않는다. 한국어 관련성은 국적 필터가 아니다.
+1. Django가 준비된 worker에 작업을 발급한다. 완료 뒤 1시간, 부분 완료 뒤 5분 후 재개하며 한 번에 하나만 실행한다. 실제 제공자 대기 기한에는 해당 API를 호출하지 않는다.
+2. YouTube `search.list`: `videoPaidProductPlacement=true`, `order=viewCount`, `relevanceLanguage=ko`. `q`·업종 키워드는 없다. 최근 7일 이내를 하루씩 나누고 최신 구간부터 페이지 끝까지 검색한다. 영상 ID·상세를 SQLite 분석 대기 목록에 먼저 저장한 뒤 LLM 분석을 시작한다. 분석이 길어져도 영상 간 경계에서 1시간마다 새 검색 구간을 먼저 확보해 다음 날의 할당량도 사용한다. 중단한 검색은 페이지·영상 ID부터 재개하고 오래된 미완료 작업에도 새 날짜 구간을 우선 추가한다. 최근 7일 밖의 미검색 구간은 건너뛰되 이미 확보한 분석 대기 자료는 보존 기한까지 유지한다. YouTube 검색 결과의 완전한 전수 목록이나 한국 국적을 보장하지 않는다.
 3. `videos.list`로 표시·조회수를 재확인한다. 기본 기준 조회수 10,000 이상, 구독자 조건은 없다. `ADVERTISER_AUTOMATIC_TARGET_LANGUAGE=ko`가 기본이며 선언된 한국어 음성을 우선하고 언어 정보가 없으면 제목·설명의 한글을 확인한다. `all`로 모든 언어를 허용할 수 있다. 기존 영상은 조건 미달·삭제·표시 제거도 갱신한다.
 4. OpenAI Responses API의 고정 모델 `gpt-6-luna`가 제목·설명·검증된 제작자 댓글에서 브랜드와 홍보 대상을 찾는다. 영상의 유료광고 표시와 브랜드 홍보·관련 구매/서비스 링크를 함께 판단하며 별도의 직접 고지 문구는 필수가 아니다. 브랜드 이름과 링크를 선택하면 코드는 실제 원문을 발췌하고 별도 반증 검수로 다른 주체·일반 언급·제휴·자체 홍보를 구분한다. 소개와 링크는 서로 다른 원문 필드에 있어도 된다. 검증된 새 연결은 `AD_LINK` 광고 관계로 저장하며 현금 지급은 `UNSPECIFIED`다. 먼저 설명·댓글의 연결을 확인하고 이 근거가 부족할 때만 기존 고지·자막 보완을 사용한다.
 5. 같은 모델의 `web_search`로 공식 홈페이지와 운영 법인을 발견하고 인용 출처의 실제 공식 페이지를 직접 조회해 발췌를 대조한다. 영상의 실제 브랜드 홍보 원문과 관련 링크를 기업 조사 문맥으로 전달한다. 공식 페이지에서 잘못된 브랜드·법인 근거를 찾으면 오류 사유를 반영해 최대 3회 조사하며, 차단된 사이트를 우회하지 않는다. 기업 캐시는 브랜드와 영상 문맥을 함께 구분한다. 자동 경로는 네이버 검색 API를 사용하지 않는다.
@@ -22,7 +22,7 @@
 
 긴 외부 요청 중에도 30초마다 독립적으로 작업 임대를 갱신하고 중단·임대 오류를 다음 처리 전에 전파한다. 결과는 전송 전에 SQLite outbox에 저장한다. 알고리즘 변경 전의 대기 결과는 저장된 원문으로 재평가하여 새 전송 키를 만든다. 같은 영수증과 지문은 중복 처리하지 않고 변경된 재전송은 거부한다. 부분 완료와 실패 작업은 다음 예약에 체크포인트를 재개한다. 판정 감사에는 모델·기준 버전·상태·영수증을 남긴다. 원문·발췌·조사 사본은 30일 정책으로 정리한다. 만료·삭제·표시 제거된 영상의 자동 근거는 화면에서 제외한다. 기업·영상 관계 식별자는 유지하지만 갱신하지 못한 API 제목·설명을 무기한 표시하지 않는다.
 
-LLM은 UTC 날짜 기준 하루 100회, 검색 tool은 최대 20회다. 검색 요청당 2회분을 미리 예약한다. 입력 크기와 출력 2,000토큰도 제한한다. 호출 상한은 정확한 결제 금액 상한이 아니므로 공급자 프로젝트의 결제 한도도 설정한다. 기존 YouTube 작업 예산도 적용하며 예산 소진은 다음 예약에서 재개한다. 공급자 오류 본문·키·제목을 로그에 남기지 않는다.
+자동 수집에는 LLM·웹 검색·무료 자막의 일일 호출 상한, 작업당 API·검색·영상 수 상한 및 전체 30분 종료 제한이 없다. 입력 크기·출력 2,000토큰·요청 타임아웃과 원문 검증은 유지한다. 실제 YouTube `quotaExceeded`/`dailyLimitExceeded`는 검색과 기타 API 버킷별로 태평양 시간 다음 자정까지 대기한다. 검색 소진 뒤에도 확보한 영상 분석은 진행한다. OpenAI 속도 제한은 Retry-After에 따라, 결제 한도 소진은 재확인 대기로 남기며 영상을 분석 완료로 처리하지 않는다. 요청·실제 웹 검색·응답 토큰·실패 건수를 기록하지만 집계가 실행 상한은 아니다. 응답 유실의 실제 과금은 알 수 없으며 집계는 청구 금액이 아니다. 공급자 오류 본문·키·제목은 기록하지 않는다.
 
 ## 활성화
 
@@ -32,7 +32,7 @@ LLM은 UTC 날짜 기준 하루 100회, 검색 tool은 최대 20회다. 검색 �
 - 수집기: `YOUTUBE_API_KEY`, 후보 등록 토큰, `RESEARCH_OPENAI_API_KEY`, 승인 후 `RESEARCH_LLM_APPROVED=true`. 서비스 DB·관리자 인증정보는 전달하지 않는다.
 - SVG·CSS 대체 로고: `RESEARCH_BROWSER=true`와 Chromium 포함 이미지. [수집기 안내](../ptr_django/automation/collector/README.md)를 따른다.
 - 자동 공개: `ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=true`. 수집만 켜면 비공개 초안으로 누적한다.
-- 조정: `ADVERTISER_AUTOMATIC_LOOKBACK_DAYS`, `ADVERTISER_AUTOMATIC_MIN_VIEWS`, `ADVERTISER_AUTOMATIC_TARGET_LANGUAGE`, `RESEARCH_LLM_DAILY_CALLS`, `RESEARCH_LLM_DAILY_SEARCH_CALLS`.
+- 조정: `ADVERTISER_AUTOMATIC_LOOKBACK_DAYS`(기본 7일, worker 검색은 최대 최근 7일), `ADVERTISER_AUTOMATIC_MIN_VIEWS`, `ADVERTISER_AUTOMATIC_TARGET_LANGUAGE`. 기존 일일 호출 상한 설정은 더 이상 읽지 않는다. 무료 YouTube 한국어 자막만 사용하며 유료 자막 호출 경로·키·제공자 설정은 제거했다.
 
 자동 수집 플래그를 끄면 진행 작업의 heartbeat·결과 접수도 차단한다. 기존 Admin 수집 작업 화면에서 개별 작업을 중단할 수 있다. 예약·작업·감사는 Django가 소유하며 collector는 내부 API로만 접수한다.
 
@@ -121,7 +121,7 @@ PAID 검증은 발췌에 포함되지 않은 같은 원문 맥락의 부정도 �
 
 새 사이클은 인증된 refresh-videos 내부 API에서 Django 누적 영상 ID를 50개씩 읽어 로컬 갱신 목록과 합친다. 원문이 30일 정책으로 삭제됐거나 worker 볼륨이 새로 만들어져도 누적 영상의 현재 API 상태를 확인한다. 응답은 영상 ID와 커서만 포함하며 만료 원문을 되살리지 않는다. 유효한 임대가 없는 worker는 목록을 읽을 수 없다.
 
-활성화된 릴리스는 automatic_collection_check에서 내부 토큰, 외부 API 키 존재, 담당자 권한, 호출 예산을 검사한다. 키를 출력하거나 외부 API를 호출하지 않는다. 승인 플래그를 새로 요구하지 않는다. 꺼진 기능에는 수집 설정을 강제하지 않는다. 브라우저 보완을 사용할 운영 환경은 RESEARCH_BROWSER=true, RESEARCH_IMAGE_TARGET=browser를 함께 설정한다. collector만 browser target을 빌드하고 Django는 production target을 유지한다. 기존 원문 보존과 공개 후보 경계는 유지한다.
+활성화된 릴리스는 automatic_collection_check에서 내부 토큰, 외부 API 키 존재, 담당자 권한, 필수 기술 설정을 검사한다. 키를 출력하거나 외부 API를 호출하지 않는다. 승인 플래그를 새로 요구하지 않는다. 꺼진 기능에는 수집 설정을 강제하지 않는다. 브라우저 보완을 사용할 운영 환경은 RESEARCH_BROWSER=true, RESEARCH_IMAGE_TARGET=browser를 함께 설정한다. collector만 browser target을 빌드하고 Django는 production target을 유지한다. 기존 원문 보존과 공개 후보 경계는 유지한다.
 
 운영 DB 사용자 데이터 대신 읽기 전용 스키마와 적용 migration 목록으로 별도 PostgreSQL을 복원해 확장 migration과 실제 HTTP 사이클을 검증한다. 재전송, 임대 재획득, PARTIAL 체크포인트, 빈 worker 저장소 복구, 동일 기업의 다영상·단일 로고 누적과 공개 OFF를 확인한다. 운영 DB·환경 활성화는 배포 승인 단계에서 수행한다.
 
@@ -132,8 +132,12 @@ PAID 검증은 발췌에 포함되지 않은 같은 원문 맥락의 부정도 �
 1. 실제 활성 슬롯·SHA·환경 파일 위치를 읽기 전용으로 확인한다. 환경 파일은 기존 권한과 비밀값을 유지하면서 보호된 위치에 백업한다. 담당자는 활성 운영 manager 권한이 있는 기존 계정을 사용한다. 전체 환경 파일이나 API 키를 로그·결과 묶음에 복제하지 않는다.
 2. 첫 transition은 자동 수집 OFF로 스키마를 확장한다. 기존 슬롯의 공식 계약이 v5·schema v3와 호환되지 않으면 승인 범위에 제한 복구를 포함하고 `scripts/production deploy transition --bootstrap-restricted`를 실행한다. 호환되지 않는 이전 슬롯으로 정상 쓰기 rollback을 하지 않는다. 스키마는 추가 테이블과 컬럼 기본값만 확장하고 기존 데이터·감사 이력을 유지한다.
 3. 공개 응답·인증·DB 확장·백업 복원 확인 후 같은 병합 SHA를 반대 슬롯에도 정상 transition한다. 두 슬롯의 공식 계약·이미지·복구 경로가 준비된 상태에서 수집을 켠다. 계약 전환을 위해 DB rollback이나 역 migration을 하지 않는다.
-4. 담당자 ID와 기존 내부 토큰, 승인된 로컬 설정의 OpenAI 키를 비밀 전송으로 운영 환경에 설정한다. `ADVERTISER_RESEARCH_ENABLED=true`, `ADVERTISER_AUTOMATIC_ENABLED=true`, `ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=false`, `ADVERTISER_AUTOMATIC_TARGET_LANGUAGE=ko`, `ADVERTISER_AUTOMATIC_LOOKBACK_DAYS=7`, `ADVERTISER_AUTOMATIC_MIN_VIEWS=10000`, `RESEARCH_LLM_APPROVED=true`, `RESEARCH_LLM_DAILY_CALLS=100`, `RESEARCH_LLM_DAILY_SEARCH_CALLS=20`, `RESEARCH_TRANSCRIPT_DAILY_CALLS=0`, `RESEARCH_BROWSER=true`, `RESEARCH_IMAGE_TARGET=browser`를 초기 운영값으로 사용한다. 기존 LLM 실행 스위치는 호출 비용 활성화 설정이며 새로운 목적 승인 절차를 추가하지 않는다. 브라우저 이미지의 Chromium 실행과 내부 API 연결을 시작 전에 확인한다.
-5. 같은 병합 SHA로 설정을 적용하고 `automatic_collection_check`를 통과시킨다. 실제 collector는 내부 API만 사용하고 DB·관리자·결제 비밀값을 받지 않는다. 동일한 외부 state 볼륨을 사용하며 활성 collector는 하나만 실행한다. 일별 예약, heartbeat, 임대, PARTIAL 체크포인트, 만료 정리는 기존 서버 사이클을 따른다. 운영 알림에는 작업 상태·이유·건수만 남긴다.
-6. 첫 완료 또는 예산 제한 PARTIAL 결과에서 기업·영상 누적, 공식 로고, 비활성 공개 상태, 예산·heartbeat를 확인한다. 다음 예약 또는 승인된 제한 재실행에서 같은 기업·로고의 중복과 체크포인트를 확인한다. 새로운 관계의 사람 검수 결과는 별도로 기록하며 과거 표본 승인을 새 전체 표본 승인으로 치환하지 않는다.
+4. 담당자 ID와 기존 내부 토큰, 승인된 로컬 설정의 OpenAI 키를 비밀 전송으로 운영 환경에 설정한다. `ADVERTISER_RESEARCH_ENABLED=true`, `ADVERTISER_AUTOMATIC_ENABLED=true`, `ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=false`, `ADVERTISER_AUTOMATIC_TARGET_LANGUAGE=ko`, `ADVERTISER_AUTOMATIC_LOOKBACK_DAYS=7`, `ADVERTISER_AUTOMATIC_MIN_VIEWS=10000`, `RESEARCH_LLM_APPROVED=true`, `RESEARCH_BROWSER=true`, `RESEARCH_IMAGE_TARGET=browser`를 초기 운영값으로 사용한다. 기존 LLM 실행 스위치는 호출 비용 활성화 설정이며 새로운 목적 승인 절차를 추가하지 않는다. 브라우저 이미지의 Chromium 실행과 내부 API 연결을 시작 전에 확인한다.
+5. 같은 병합 SHA로 설정을 적용하고 `automatic_collection_check`를 통과시킨다. 실제 collector는 내부 API만 사용하고 DB·관리자·결제 비밀값을 받지 않는다. 동일한 외부 state 볼륨을 사용하며 활성 collector는 하나만 실행한다. 부분 재개·시간별 예약, heartbeat, 임대, PARTIAL 체크포인트, 만료 정리는 기존 서버 사이클을 따른다. 운영 알림에는 작업 상태·이유·건수만 남긴다.
+6. 첫 완료 또는 할당량 제한 PARTIAL 결과에서 기업·영상 누적, 공식 로고, 비활성 공개 상태, 호출 집계·heartbeat를 확인한다. 다음 예약 또는 승인된 제한 재실행에서 같은 기업·로고의 중복과 체크포인트를 확인한다. 새로운 관계의 사람 검수 결과는 별도로 기록하며 과거 표본 승인을 새 전체 표본 승인으로 치환하지 않는다.
 
-중지 시 먼저 collector를 정상 종료하고 자동 수집 플래그를 OFF로 적용한다. 수집 상태 볼륨·서버 후보·감사 행을 삭제하지 않는다. 호환되는 이전 슬롯으로만 정상 rollback하며, 첫 bootstrap 단계 실패는 제한 복구 절차를 따른다. 활성화 뒤 오류·예산 초과는 PARTIAL/FAILED와 체크포인트로 보존하고 운영자가 상태를 확인한다. 배포에 채택한 SHA·검사·독립 검토·사람 QA·승인 참조는 저장소 밖의 접근 제한된 지속 보관 위치에 저장한다.
+중지 시 먼저 collector를 정상 종료하고 자동 수집 플래그를 OFF로 적용한다. 수집 상태 볼륨·서버 후보·감사 행을 삭제하지 않는다. 호환되는 이전 슬롯으로만 정상 rollback하며, 첫 bootstrap 단계 실패는 제한 복구 절차를 따른다. 활성화 뒤 오류·제공자 할당량 초과는 PARTIAL/FAILED와 체크포인트로 보존하고 운영자가 상태를 확인한다. 배포에 채택한 SHA·검사·독립 검토·사람 QA·승인 참조는 저장소 밖의 접근 제한된 지속 보관 위치에 저장한다.
+
+### 수집·분석 분리 버전의 복귀
+
+검색 구간·미확보 영상 ID·분석 대기·결과 영수증은 같은 외부 SQLite 볼륨에 저장한다. 이전 체크포인트의 현재 페이지와 outbox 영수증은 그대로 재개하고 새 검색 페이지만 분석 대기 목록으로 분리한다. 새 진행 집계 및 LLM 제공자 제한 사유는 같은 릴리스의 Django가 접수한다. 구서버는 새 집계를 거부하므로 서버·worker를 함께 배포한다. 이 버전에서 구버전으로 복귀할 때는 collector를 중지하고 상태 볼륨을 보존한 뒤 호환 릴리스로 돌아와 재개한다. 로컬 체크포인트 버전은 2이며 결과 API 계약은 1을 유지한다. 기존 버전 1 체크포인트는 영수증을 보존해 전환하고, 구 worker는 버전 2 체크포인트를 거부한다. 새 `scan:`·`analysis:` 체크포인트는 호환 worker로만 재개한다. 기존 서비스 DB 스키마·감사·과거 자막 제공자 표기는 변경하지 않는다.
