@@ -16,7 +16,7 @@ from django.utils import timezone
 from compliance.advertiser_policy import advertiser_write
 from matching.models import AdvertisingCandidate, CompanyDirectoryEntry
 
-from .collection import collector_readiness, control_job, require_manager, start_job
+from .collection import collector_readiness, control_job, require_manager
 from .models import BrandSuggestion, CollectionJob
 from .ppl_policy import POLICY_VERSION
 from .services import review_brand
@@ -97,7 +97,7 @@ def workspace_view(request):
                     return HttpResponseRedirect(
                         reverse("admin:advertiser_discovery") + "?candidate=" + str(extra.pk)
                     )
-                elif selected and action in {"confirm", "ignore", "pending", "enrich"}:
+                elif selected and action in {"confirm", "ignore", "pending"}:
                     data = request.POST.copy()
                     data["candidate"] = str(selected.candidate_id)
                     data["status"] = {
@@ -106,21 +106,18 @@ def workspace_view(request):
                         "pending": "NEEDS_COMPANY"
                         if data.get("brand", "").strip()
                         else "NEEDS_VIDEO",
-                        "enrich": selected.status,
                     }[action]
                     form = ReviewForm(data, instance=selected)
                     if form.is_valid():
                         from django.db import transaction
 
                         with transaction.atomic():
-                            reviewed = review_brand(
+                            review_brand(
                                 request.user,
                                 selected.pk,
                                 form.cleaned_data,
                                 form.cleaned_data.get("new_entry"),
                             )
-                            if action == "enrich":
-                                start_job(request.user, suggestion=reviewed)
                         if action in {"confirm", "ignore"}:
                             following = (
                                 qs.exclude(pk=selected.pk).order_by("-fetched_at", "pk").first()

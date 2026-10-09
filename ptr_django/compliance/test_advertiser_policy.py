@@ -13,8 +13,10 @@ from automation.collection import (
 )
 from automation.models import (
     BrandSuggestion,
+    CollectionJob,
 )
 from automation.tests import FIRST, bundle_bytes
+from automation.youtube_advertiser_contract import VERSION
 from matching.directory_services import ensure_business_advertiser, transition_entries
 from matching.models import (
     BusinessAccount,
@@ -24,9 +26,20 @@ from matching.models import (
 from matching.test_factories import business_logo, directory_logo
 
 TOKEN = "synthetic-purpose-gate-token-0123456789"
+CAPABILITIES = {
+    "policy_version": 2,
+    "automatic_ready": True,
+    "advertiser_identity_version": VERSION,
+    "refresh_feed_version": 1,
+}
 
 
-@override_settings(ADVERTISER_RESEARCH_ENABLED=True, ADVERTISER_RESEARCH_TOKEN=TOKEN)
+@override_settings(
+    ADVERTISER_RESEARCH_ENABLED=True,
+    ADVERTISER_RESEARCH_TOKEN=TOKEN,
+    ADVERTISER_AUTOMATIC_ENABLED=True,
+    ADVERTISER_AUTOMATIC_ACTOR_ID=0,
+)
 class AdvertiserPolicyTests(TestCase):
     def setUp(self):
         research_fixtures.ResearchTests.setUp(self)
@@ -49,7 +62,7 @@ class AdvertiserPolicyTests(TestCase):
                 self.operator, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
             )
             self.historical.append(entry.pk)
-        report_capabilities({"policy_version": 2, "extraction_approved": True})
+        report_capabilities(CAPABILITIES)
 
     def post(self, operation, body):
         return self.client.post(
@@ -180,14 +193,21 @@ class AdvertiserPolicyTests(TestCase):
         business_logo(business)
         self.assertEqual(ensure_business_advertiser(business).status, "PUBLISHED")
 
-    def test_collection_and_publication_need_no_purpose_approval_record(self):
+    def test_automatic_collection_needs_no_purpose_approval_record(self):
         from automation.collection import claim, collector_readiness
         from compliance.models import ReleaseApproval
 
         self.assertFalse(ReleaseApproval.objects.filter(kind="YOUTUBE").exists())
         self.assertTrue(collector_readiness()[0])
-        job = research_fixtures.legacy_research_job(self.operator)
-        self.assertEqual(claim()["id"], str(job.pk))
+        job = CollectionJob.objects.create(
+            requested_by=self.operator, kind="automatic", options={"version": VERSION}
+        )
+        self.assertEqual(claim(CAPABILITIES)["id"], str(job.pk))
+        self.assertFalse(ReleaseApproval.objects.filter(kind="YOUTUBE").exists())
+
+    def test_existing_manual_publication_needs_no_purpose_approval_record(self):
+        from compliance.models import ReleaseApproval
+
         entry = CompanyDirectoryEntry.objects.get(pk=self.historical[0])
         entry.status = "DRAFT"
         entry.save()
