@@ -176,6 +176,7 @@ services:
   advertiser-http-smoke:
     extends: {file: $PWD/compose.release.yml, service: django}
     profiles: [smoke]
+    networks: {production: {aliases: !override [advertiser-http-smoke]}}
     environment:
       ALLOWED_HOSTS: localhost,127.0.0.1,advertiser-http-smoke
       ADVERTISER_AUTOMATIC_ENABLED: "true"
