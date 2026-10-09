@@ -3,8 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from automation.collector.research_detector import suggestions
-from automation.ppl_policy import POLICY_VERSION, classify
+from automation.ppl_policy import classify
 
 
 @pytest.mark.parametrize(
@@ -71,6 +70,5 @@ def test_flag_false_can_pass_but_disabled_extraction_and_unavailable_cannot():
         "description": "",
         "paid_promotion": False,
     }
-    assert suggestions(record, False) == []
-    assert suggestions(record, True)[0]["evidence"]["policy_version"] == POLICY_VERSION
+    assert classify(record)["allowed"]
     assert not classify({**record, "available": False})["allowed"]

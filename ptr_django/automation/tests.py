@@ -207,8 +207,16 @@ class ResearchTests(TestCase):
                 "channel_name",
                 "published_on",
                 "checked_on",
+                "video_id",
+                "product",
+                "products",
+                "promoted_names",
+                "keywords",
+                "source_links",
+                "verification",
             },
         )
+        self.assertEqual(result["source_links"], [])
         self.assertNotIn("GGPAY 배너", str(result))
 
     def test_reimport_preserves_operator_values_and_flags_changed_raw(self):
@@ -440,24 +448,6 @@ class ResearchTests(TestCase):
         self.assertEqual(csrf.post(url, {"confirm": "1", "preview": token}).status_code, 403)
         force_admin_login(client, self.viewer)
         self.assertEqual(client.post(url, {"confirm": "1", "preview": token}).status_code, 403)
-
-    def test_enrichment_export_uses_operator_site_without_review_values(self):
-        self.load(brands=1)
-        row = BrandSuggestion.objects.get()
-        row.research_website = "https://manual.example"
-        row.evidence_excerpt = "비공개 operator proof"
-        row.save()
-        from django.contrib import admin
-        from django.test import RequestFactory
-
-        request = RequestFactory().post("/")
-        request.user = self.operator
-        response = admin.site._registry[BrandSuggestion].export_enrichment(
-            request, BrandSuggestion.objects.all()
-        )
-        data = json.loads(response.content)
-        self.assertEqual(data["suggestions"][0]["website"], "https://manual.example")
-        self.assertNotIn("operator proof", response.content.decode())
 
 
 class ConcurrentImportTests(TransactionTestCase):

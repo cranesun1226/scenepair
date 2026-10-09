@@ -385,6 +385,15 @@ def housekeeping():
     )
     from compliance.retention import purge_expired
 
+    from .legacy_automatic_profiles import (
+        LEGACY_AUTOMATIC_ORIGIN_ACTION,
+        LEGACY_MANUAL_ORIGIN_ACTION,
+        LEGACY_PUBLICATION_ACTION,
+        LEGACY_PUBLICATION_REASON,
+        remember_legacy_automatic_origins,
+        remember_legacy_manual_origins,
+    )
+
     purge_expired()
 
     now = timezone.now()
@@ -394,7 +403,11 @@ def housekeeping():
     # Only the static, non-personal source tombstone survives while its entry exists.
     # Ordinary audit rows (including same-action rows with actor/content) still expire.
     static_origin = Q(
-        action=YOUTUBE_ORIGIN_ACTION,
+        action__in=[
+            YOUTUBE_ORIGIN_ACTION,
+            LEGACY_AUTOMATIC_ORIGIN_ACTION,
+            LEGACY_MANUAL_ORIGIN_ACTION,
+        ],
         directory_entry__isnull=False,
         actor__isnull=True,
         business__isnull=True,
@@ -402,6 +415,29 @@ def housekeeping():
         reason="",
     )
     expired = OperationLog.objects.filter(created_at__lt=now - timedelta(days=365 * 3))
+    # 자동 출처 표식이 있어도 이후의 독립 수동 관리를 자동 전용으로 되돌리지 않는다.
+    remember_legacy_manual_origins(
+        company_ids=expired.filter(
+            Q(action__in=["광고주 기업 등록", "광고주 기업 수정"])
+            | (Q(action=LEGACY_PUBLICATION_ACTION) & ~Q(reason=LEGACY_PUBLICATION_REASON)),
+            directory_entry__isnull=False,
+        )
+        .order_by("directory_entry_id")
+        .values_list("directory_entry_id", flat=True)
+        .distinct()
+    )
+    # 자동 공개만으로 생긴 이전 법인은 원문 전환 뒤 새 제안을 받지 않는다.
+    # 운영자 권한이 없어도 개인 로그 삭제 전에 내용 없는 출처 사실을 보존한다.
+    remember_legacy_automatic_origins(
+        company_ids=expired.filter(
+            action=LEGACY_PUBLICATION_ACTION,
+            reason=LEGACY_PUBLICATION_REASON,
+            directory_entry__isnull=False,
+        )
+        .order_by("directory_entry_id")
+        .values_list("directory_entry_id", flat=True)
+        .distinct()
+    )
     # Existing review audits already prove origin. At their normal expiry, preserve
     # only that fact before deleting the personal audit; do not copy its contents.
     for entry_id in (

@@ -1,4 +1,3 @@
-import json
 import uuid
 
 from django import forms
@@ -194,7 +193,7 @@ class BrandSuggestionAdmin(ProtectedAdmin):
         "reviewed_by",
         "reviewed_at",
     ]
-    actions = ["export_enrichment"]
+    actions = []
 
     def get_readonly_fields(self, request, obj=None):
         return [*self.readonly_fields, *(["candidate"] if obj else [])]
@@ -460,69 +459,6 @@ class BrandSuggestionAdmin(ProtectedAdmin):
                 "error": error,
             },
         )
-
-    @admin.action(description="선택한 후보의 보완 조사 파일 내려받기", permissions=["view"])
-    def export_enrichment(self, request, queryset):
-        require_directory_manager(request.user)
-        try:
-            with advertiser_write():
-                return self.enrichment_response(request, queryset)
-        except ValidationError as exc:
-            self.message_user(request, " ".join(exc.messages), messages.ERROR)
-            return None
-
-    def enrichment_response(self, request, queryset):
-        rows = []
-        size = 100
-        for obj in queryset.select_related("candidate", "candidate__research_snapshot")[:500]:
-            snapshot = getattr(obj.candidate, "research_snapshot", None)
-            if not snapshot or snapshot.expires_at <= timezone.now():
-                continue
-            proposed = dict(obj.proposed)
-            proposed.update(
-                id=str(obj.pk),
-                video_id=obj.candidate.video_id,
-                brand=obj.brand,
-                kind=obj.kind,
-                status="NEW",
-                evidence={
-                    "url": obj.candidate.url,
-                    "excerpt": "",
-                    "checked_at": snapshot.fetched_at.isoformat(),
-                },
-            )
-            proposed.setdefault("company", {})
-            proposed.setdefault("sources", [])
-            row = {
-                "candidate": snapshot.payload,
-                "suggestion": proposed,
-                "website": obj.research_website
-                or (
-                    obj.company.website
-                    if obj.company
-                    else obj.proposed.get("company", {}).get("website", "")
-                ),
-            }
-            row_size = len(json.dumps(row, ensure_ascii=False).encode()) + 2
-            if size + row_size > 2 * 1024 * 1024:
-                self.message_user(
-                    request,
-                    f"보완 파일의 2MB 상한에 따라 {len(rows)}건만 내보냈습니다. 남은 후보는 별도로 선택해 주세요.",
-                    messages.WARNING,
-                )
-                break
-            rows.append(row)
-            size += row_size
-        response = HttpResponse(
-            json.dumps({"version": 1, "suggestions": rows}, ensure_ascii=False),
-            content_type="application/json",
-        )
-        from accounts.admin_security import audit
-
-        audit("record_exported", request=request, resource=self.model._meta.label_lower)
-        response["Content-Disposition"] = 'attachment; filename="advertiser-enrichment.json"'
-        response["Cache-Control"] = "private, no-store"
-        return response
 
 
 @admin.register(CollectionJob)

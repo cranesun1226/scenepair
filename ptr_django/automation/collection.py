@@ -19,8 +19,7 @@ from compliance.advertiser_policy import advertiser_write
 from matching.directory_services import require_directory_manager
 from matching.models import OperationLog
 
-from .bundles import import_bundle, read_bundle, research_url
-from .models import BrandSuggestion, CollectionBatch, CollectionJob, CollectorState
+from .models import CollectionBatch, CollectionJob, CollectorState
 from .ppl_policy import POLICY_VERSION
 from .ppl_policy import REASONS as FILTER_REASONS
 
@@ -30,6 +29,9 @@ REASONS = {
     "budget_exhausted",
     "llm_rate_limited",
     "llm_quota_exceeded",
+    "llm_auth_failed",
+    "llm_model_unavailable",
+    "llm_not_configured",
     "analysis_pending",
     "quotaExceeded",
     "dailyLimitExceeded",
@@ -44,6 +46,7 @@ REASONS = {
     "worker_error",
     "operator_stopped",
     "policy_changed",
+    "retired_workflow",
 }
 
 
@@ -71,8 +74,8 @@ def supports_automatic(body):
     return (
         isinstance(body, dict)
         and body.get("automatic_ready") is True
-        and type(body.get("video_links_version")) is int
-        and body["video_links_version"] == 2
+        and type(body.get("advertiser_identity_version")) is int
+        and body["advertiser_identity_version"] == 2
         and type(body.get("refresh_feed_version")) is int
         and body["refresh_feed_version"] == 1
     )
@@ -92,34 +95,12 @@ def report_capabilities(body):
     )
 
 
-MANUAL_RETIRED = "키워드 수동 수집은 종료되었습니다. 자동 수집 결과를 사용해 주세요."
+MANUAL_RETIRED = "기업 웹 보완 조사와 키워드 수동 수집은 종료되었습니다. 영상 원문 자동 수집 결과를 사용해 주세요."
 
 
-@advertiser_write()
 def start_job(actor, suggestion=None):
-    """공식 사이트 보완 조사 작업만 만든다. 업종 키워드 수동 수집은 자동 경로로 대체했다."""
     require_manager(actor)
-    if not settings.ADVERTISER_RESEARCH_ENABLED:
-        raise ValidationError("운영 수집 기능이 비활성 상태입니다.")
-    if suggestion is None:
-        raise ValidationError(MANUAL_RETIRED)
-    if not suggestion.research_website:
-        raise ValidationError("보완 조사할 공식 사이트를 입력해 주세요.")
-    research_url(suggestion.research_website)
-    snapshot = getattr(suggestion.candidate, "research_snapshot", None)
-    if not snapshot or snapshot.expires_at <= timezone.now():
-        raise ValidationError("영상 원문을 먼저 갱신해 주세요.")
-    kind, options = "enrich", {"suggestion_id": str(suggestion.pk)}
-    try:
-        with transaction.atomic():
-            job = CollectionJob.objects.create(requested_by=actor, options=options, kind=kind)
-            OperationLog.objects.create(
-                actor=actor,
-                action="기업 보완 조사 요청",
-            )
-            return job
-    except IntegrityError:
-        raise ValidationError("이미 진행 중인 수집 또는 보완 작업이 있습니다.") from None
+    raise ValidationError(MANUAL_RETIRED)
 
 
 @transaction.atomic
@@ -141,7 +122,7 @@ def control_job(actor, job_id, action):
             "FAILED",
         }:
             raise ValidationError("이 작업은 이어갈 수 없습니다.")
-        if job.kind == "research":
+        if job.kind != "automatic":
             raise ValidationError(MANUAL_RETIRED)
         job.status, job.active_key = "QUEUED", 1
         job.stop_requested, job.reason = False, ""
@@ -172,18 +153,23 @@ def public_job(job):
 def claim(automatic_capabilities=None):
     now = timezone.now()
     job = CollectionJob.objects.select_for_update(skip_locked=True).filter(active_key=1).first()
-    if not job or job.status == "RUNNING" and job.lease_until and job.lease_until > now:
+    if not job:
         return None
-    if job.kind == "research" and job.options.get("policy_version") != POLICY_VERSION:
-        job.status, job.reason, job.active_key = "FAILED", "policy_changed", None
+    if job.kind != "automatic":
+        job.status, job.reason, job.active_key = "STOPPED", "retired_workflow", None
         job.lease_token, job.lease_until = None, None
         job.save()
+        OperationLog.objects.create(
+            actor=job.requested_by,
+            action="수집 작업 종료",
+            reason="기업 웹 조사·키워드 수동 수집 종료",
+        )
         return None
-    if job.kind == "research" and not collector_readiness()[0]:
+    if job.status == "RUNNING" and job.lease_until and job.lease_until > now:
         return None
     if job.kind == "automatic":
-        from .automatic_contract import VERSION
         from .automatic_services import enabled
+        from .youtube_advertiser_contract import VERSION
 
         if (
             not supports_automatic(automatic_capabilities)
@@ -193,7 +179,7 @@ def claim(automatic_capabilities=None):
             ).exists()
         ):
             return None
-        if job.options.get("version") != VERSION:
+        if job.options.get("version") not in {1, VERSION}:
             job.status, job.reason, job.active_key = "FAILED", "policy_changed", None
             job.save()
             return None
@@ -207,47 +193,11 @@ def claim(automatic_capabilities=None):
         job.status, job.active_key, job.reason = "STOPPED", None, "operator_stopped"
         job.save()
         return None
-    if job.kind == "automatic":
-        job.options.update(video_links_version=2, refresh_feed_version=1)
+    job.options.update(version=VERSION, advertiser_identity_version=VERSION, refresh_feed_version=1)
     job.status, job.lease_token = "RUNNING", uuid.uuid4()
     job.lease_until = now + timedelta(seconds=LEASE_SECONDS)
     job.save()
-    value = public_job(job)
-    if job.kind == "enrich":
-        suggestion = BrandSuggestion.objects.select_related(
-            "candidate", "candidate__research_snapshot"
-        ).get(pk=job.options["suggestion_id"])
-        snapshot = suggestion.candidate.research_snapshot
-        if snapshot.expires_at <= now:
-            job.status, job.reason, job.active_key = "FAILED", "company_pending", None
-            job.save()
-            return None
-        proposed = dict(suggestion.proposed)
-        proposed.update(
-            id=str(suggestion.pk),
-            video_id=suggestion.candidate.video_id,
-            brand=suggestion.brand,
-            kind=suggestion.kind,
-            status="NEW",
-            evidence={
-                "url": suggestion.candidate.url,
-                "excerpt": "",
-                "checked_at": snapshot.fetched_at.isoformat(),
-            },
-        )
-        proposed.setdefault("company", {})
-        proposed.setdefault("sources", [])
-        value["enrichment"] = {
-            "version": 1,
-            "suggestions": [
-                {
-                    "candidate": snapshot.payload,
-                    "suggestion": proposed,
-                    "website": suggestion.research_website,
-                }
-            ],
-        }
-    return value
+    return public_job(job)
 
 
 def owned_job(body):
@@ -283,6 +233,10 @@ def clean_stats(value):
         "llm_search_calls",
         "completed",
         "held",
+        "advertisers",
+        "partial",
+        "analysis_failed",
+        "analysis_retrying",
         "discovered",
         "analysis_pending",
         "llm_input_tokens",
@@ -383,34 +337,16 @@ def internal_view(request, operation):
                 job.save()
                 return JsonResponse({"stop": job.stop_requested})
             if operation == "batches":
-                if job.kind == "research" and (
-                    job.options.get("policy_version") != POLICY_VERSION
-                    or body.get("policy_version") != POLICY_VERSION
-                    or not collector_readiness()[0]
-                ):
-                    raise ValidationError("수집 판정 버전이 다릅니다.")
+                # 이전 배치의 동일 영수증만 재전송할 수 있다. 웹 보완 조사 신규 접수는 끝났다.
                 key = uuid.UUID(body["key"])
                 raw = base64.b64decode(body["bundle"], validate=True)
                 digest = hashlib.sha256(raw).hexdigest()
                 if digest != body["digest"]:
                     raise ValidationError("해시를 확인해 주세요.")
                 prior = CollectionBatch.objects.filter(job=job, key=key).first()
-                if prior:
-                    if prior.digest != digest:
-                        raise ValidationError("같은 배치의 내용이 달라졌습니다.")
+                if prior and prior.digest == digest:
                     return JsonResponse(prior.counts)
-                data = read_bundle(raw)
-                counts = import_bundle(job.requested_by, data, automatic=True, collection_job=job)
-                CollectionBatch.objects.create(job=job, key=key, digest=digest, counts=counts)
-                job.stats = {
-                    **job.stats,
-                    **{
-                        "created": job.stats.get("created", 0) + counts["created"],
-                        "updated": job.stats.get("updated", 0) + counts["updated"],
-                    },
-                }
-                job.save(update_fields=["stats", "updated_at"])
-                return JsonResponse(counts)
+                raise ValidationError(MANUAL_RETIRED)
             if operation == "finish":
                 status = "STOPPED" if job.stop_requested else body["status"]
                 if (

@@ -58,6 +58,9 @@ def validate_publication(entry):
     from automation.official_sources import validate_official_publication
 
     validate_official_publication(entry)
+    if entry.origin == CompanyDirectoryEntry.Origin.YOUTUBE:
+        validate_youtube_publication(entry)
+        return
     if entry.logo_required:
         from .logo_integrity import LOGO_REQUIRED, validate_stored_logo
 
@@ -80,7 +83,7 @@ def validate_publication(entry):
 
 @transaction.atomic
 @advertiser_write()
-def transition_entries(actor, queryset, action, reason="", business_id=None):
+def transition_entries(actor, queryset, action, reason="", business_id=None, *, handoff=None):
     require_directory_manager(actor)
     if action not in {"publish", "hide", "link", "unlink"}:
         raise ValidationError("지원하지 않는 작업입니다.")
@@ -119,7 +122,8 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
             .exists()
         ):
             raise ValidationError("이미 다른 기업에 연결된 가입 광고주입니다.")
-        validate_link(entries[0], business)
+        if entries[0].origin != CompanyDirectoryEntry.Origin.YOUTUBE:
+            validate_link(entries[0], business)
         if entries[0].linked_business_id and entries[0].linked_business_id != business.pk:
             raise ValidationError("기존 연결을 해제한 뒤 다른 계정을 연결해 주세요.")
     # 선택한 모든 기업을 먼저 검증한다. 한 곳이 무효해도 부분 공개하지 않는다.
@@ -148,9 +152,21 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
         elif action == "link":
             if entry.linked_business_id == business.pk:
                 continue
-            entry.linked_business = business
-            entry.linked_by = actor
-            entry.linked_at = timezone.now()
+            if entry.origin == CompanyDirectoryEntry.Origin.YOUTUBE:
+                from .identity_handoff import promote_youtube_identity
+
+                review = promote_youtube_identity(actor, entry, business, handoff, reason)
+                OperationLog.objects.create(
+                    actor=actor,
+                    directory_entry=entry,
+                    business=business,
+                    action="영상 광고주 사람 검증·가입 인계",
+                    reason=f"검수 {review.pk} · {reason}",
+                )
+            else:
+                entry.linked_business = business
+                entry.linked_by = actor
+                entry.linked_at = timezone.now()
             # 가입 전 공개한 기업과 제안·광고 이력을 같은 ID로 유지한다.
         else:
             if not entry.linked_business_id:
@@ -179,9 +195,54 @@ def transition_entries(actor, queryset, action, reason="", business_id=None):
     return changed
 
 
+def validate_youtube_publication(entry):
+    """영상에 나온 명칭·홍보 관계 공개. 법인·가입 계정 확인을 대신하지 않는다."""
+    from automation.models import AutomaticEvidence
+    from automation.youtube_advertiser_contract import VERSION, grounded_text
+
+    now = timezone.now()
+    if (
+        entry.linked_business_id
+        or entry.website
+        or entry.logo_required
+        or not entry.observed_identity_key
+    ):
+        raise ValidationError("영상 광고주 프로필의 출처와 기업 확인 상태를 다시 확인해 주세요.")
+    for item in AutomaticEvidence.objects.filter(
+        evidence__entry=entry,
+        active=True,
+        policy_version=VERSION,
+        expires_at__gt=now,
+        brand__expires_at__gt=now,
+        candidate__research_snapshot__available=True,
+        candidate__research_snapshot__paid_promotion=True,
+        candidate__research_snapshot__expires_at__gt=now,
+    ).select_related("brand", "candidate__research_snapshot"):
+        if (
+            item.brand.company_id != entry.pk
+            or item.brand.identity_key != entry.observed_identity_key
+        ):
+            continue
+        try:
+            grounded_text(
+                item.candidate.research_snapshot.payload,
+                item.brand.brand,
+                item.source_field,
+                item.excerpt,
+            )
+        except (ValueError, TypeError, KeyError):
+            continue
+        return
+    raise ValidationError("현재 유효한 영상 원문과 광고주 홍보 근거가 필요합니다.")
+
+
 def validate_link(entry, business):
     from urllib.parse import urlsplit
 
+    if entry.origin == CompanyDirectoryEntry.Origin.YOUTUBE:
+        raise ValidationError(
+            "영상에 나온 이름만으로 가입 계정을 연결할 수 없습니다. 운영팀의 기업 확인이 필요합니다."
+        )
     if not business or not entry.website or not business.website:
         raise ValidationError("기업과 계정의 공식 사이트를 먼저 확인해 주세요.")
 

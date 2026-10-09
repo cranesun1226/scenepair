@@ -5,12 +5,16 @@ import { ChatIcon } from "./chat-icon";
 import { notifyMenuOpen } from "./use-url-tab";
 import { isKeyboardActivation } from "@/lib/focus-origin";
 
-export function ChatMenu() {
+export function ChatMenu({ onReady }: { onReady?: (ready: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const viaKeyboard = useRef(false);
   const id = useId();
+  useEffect(() => {
+    onReady?.(true);
+    return () => onReady?.(false);
+  }, [onReady]);
   useEffect(() => {
     if (!open) return;
     if (viaKeyboard.current)

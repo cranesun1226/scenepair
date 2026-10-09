@@ -124,6 +124,15 @@ class CompanyDirectoryEntry(models.Model):
         HIDDEN = "HIDDEN", "비공개"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    class Origin(models.TextChoices):
+        MANUAL = "MANUAL", "기존·운영 등록"
+        YOUTUBE = "YOUTUBE", "YouTube 원문 광고주"
+
+    origin = models.CharField(
+        max_length=12, choices=Origin, default=Origin.MANUAL, db_default="MANUAL", editable=False
+    )
+    observed_identity_key = models.CharField(max_length=64, unique=True, null=True, editable=False)
     name = models.CharField("기업명", max_length=120)
     website = models.URLField("공식 사이트", max_length=1000, blank=True)
     description = models.CharField("공개 소개", max_length=300, blank=True)
@@ -202,7 +211,11 @@ class CompanyDirectoryEntry(models.Model):
             and type(self).objects.filter(dedup_key=self.dedup_key).exclude(pk=self.pk).exists()
         ):
             raise ValidationError("기업명과 사이트가 동일한 기업이 이미 등록되어 있습니다.")
-        if self.status == self.Status.PUBLISHED and not self.website:
+        if (
+            self.status == self.Status.PUBLISHED
+            and self.origin != self.Origin.YOUTUBE
+            and not self.website
+        ):
             raise ValidationError({"website": "공개 기업의 공식 사이트를 등록해 주세요."})
 
     @advertiser_write()
@@ -230,11 +243,46 @@ class CompanyDirectoryEntry(models.Model):
         verbose_name_plural = "광고주 기업"
 
 
+class CompanyIdentityHandoffReview(models.Model):
+    """영상 광고명의 사람 검증·같은 기업 ID 인계. 원문을 영구 복사하지 않는다."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    company = models.OneToOneField(
+        CompanyDirectoryEntry, on_delete=models.PROTECT, related_name="identity_handoff"
+    )
+    business = models.ForeignKey(BusinessAccount, on_delete=models.PROTECT)
+    source_identity_key = models.CharField(max_length=64)
+    verified_name = models.CharField("독립 근거로 확인한 광고주명", max_length=120)
+    verified_website = models.URLField("확인한 공식 사이트", max_length=1000)
+    business_identity_hash = models.CharField(max_length=64)
+    logo_sha256 = models.CharField(max_length=64)
+    logo_version = models.UUIDField()
+    evidence = models.TextField("광고명·가입 사업자 관계의 독립 검증 근거", max_length=2000)
+    reason = models.TextField("인계 사유", max_length=1000)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("가입 인계 검수는 변경할 수 없는 기록입니다.")
+        return super().save(*args, **kwargs)
+
+    class Meta:
+        default_permissions = ("view",)
+        verbose_name = "영상 광고주 가입 인계 검수"
+        verbose_name_plural = verbose_name
+
+
 class CompanyAdvertisingEvidence(models.Model):
     @advertiser_write()
     def save(self, *args, **kwargs):
         from compliance.advertiser_policy import remember_youtube_origin, youtube_evidence
 
+        from .video_identity import canonical_video_id
+
+        self.video_id = canonical_video_id(self.url) or ""
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"video_id"}
         previous = type(self).objects.filter(pk=self.pk).first() if self.pk else None
         origins = {item.entry_id for item in (self, previous) if item and youtube_evidence(item)}
         for entry_id in sorted(origins):
@@ -256,6 +304,9 @@ class CompanyAdvertisingEvidence(models.Model):
     )
     source = models.CharField("근거 출처", max_length=16, choices=Source)
     url = models.URLField("광고 근거 URL", max_length=1000)
+    video_id = models.CharField(
+        max_length=11, blank=True, default="", db_default="", db_index=True, editable=False
+    )
     checked_on = models.DateField("광고 이력 확인일", default=timezone.localdate)
     internal_note = models.TextField("근거 내부 메모", blank=True)
     title = models.CharField("영상 제목", max_length=300, blank=True, default="", db_default="")

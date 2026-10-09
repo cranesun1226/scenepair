@@ -63,6 +63,19 @@ class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
                 else:
                     self.assertIn(("matching", "0048_directory_deletion_archive"), applied)
                     self.assertIn(("advertiser_research", "0005_deleted_company_archive"), applied)
+                    self.assertIn(("matching", "0051_youtube_advertiser_identity"), applied)
+                    self.assertIn(("matching", "0052_canonical_evidence_video"), applied)
+                    self.assertIn(("matching", "0054_reviewed_youtube_signup_handoff"), applied)
+                    self.assertIn(
+                        ("advertiser_research", "0010_youtube_advertiser_sources"), applied
+                    )
+                    if stage == "transition":
+                        self.assertNotIn(("matching", "0040_advertiser_contract"), applied)
+                        self.assertNotIn(("matching", "0053_youtube_identity_merge"), applied)
+                        self.assertNotIn(("matching", "0055_source_handoff_merge"), applied)
+                    else:
+                        self.assertIn(("matching", "0053_youtube_identity_merge"), applied)
+                        self.assertIn(("matching", "0055_source_handoff_merge"), applied)
                 contact = Permission.objects.get(
                     content_type__app_label="matching", codename="view_outreachrecord"
                 )
@@ -474,6 +487,67 @@ class AdvertiserSchemaTests(IsolatedMigrationTests):
 
 @skipUnless(connection.vendor == "postgresql", "운영 PostgreSQL 단계별 확장 검증")
 class ProposalAlertMigrationTests(IsolatedMigrationTests):
+    def test_source_expansion_backfills_and_keeps_previous_slot_writes_before_contract(self):
+        from django.db.migrations.recorder import MigrationRecorder
+
+        from matching.models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
+
+        old = self.migrate("0048_directory_deletion_archive")
+        Entry = old.get_model("matching", "CompanyDirectoryEntry")
+        Evidence = old.get_model("matching", "CompanyAdvertisingEvidence")
+        existing = Entry.objects.create(name="이전 슬롯 기업", website="https://manual.example")
+        proof = Evidence.objects.create(
+            entry=existing,
+            source="YOUTUBE",
+            url="https://youtu.be/ABCDEFGHIJK?t=12",
+            title="보존할 원문 제목",
+        )
+        call_command("advertiser_schema", migrate_stage="transition", stdout=StringIO())
+        applied = MigrationRecorder(connection).applied_migrations()
+        self.assertNotIn(("matching", "0040_advertiser_contract"), applied)
+        self.assertIn("matching_campaign", connection.introspection.table_names())
+        updated = CompanyDirectoryEntry.objects.get(pk=existing.pk)
+        self.assertEqual((updated.origin, updated.observed_identity_key), ("MANUAL", None))
+        updated_proof = CompanyAdvertisingEvidence.objects.get(pk=proof.pk)
+        self.assertEqual(updated_proof.video_id, "ABCDEFGHIJK")
+        self.assertEqual((updated_proof.url, updated_proof.title), (proof.url, proof.title))
+        # A previous slot omits the new fields. DB defaults accept the same old write shape.
+        another = Entry.objects.create(name="이전 슬롯 신규 기업", website="https://other.example")
+        self.assertEqual(CompanyDirectoryEntry.objects.get(pk=another.pk).origin, "MANUAL")
+        old_write = Evidence.objects.create(
+            entry=another, source="YOUTUBE", url="https://youtu.be/LMNOPQRSTUV"
+        )
+        current = CompanyAdvertisingEvidence.objects.get(pk=old_write.pk)
+        self.assertEqual((current.video_id, current.url), ("", old_write.url))
+        from matching.ppl import video_index
+
+        self.assertIn(
+            "LMNOPQRSTUV", video_index(CompanyAdvertisingEvidence.objects.filter(pk=current.pk))
+        )
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Entry.objects.create(name="이전 슬롯 무로고 우회", logo_required=False)
+        source = CompanyDirectoryEntry.objects.create(
+            name="원문 광고주",
+            origin="YOUTUBE",
+            observed_identity_key="f" * 64,
+            website="",
+            logo_required=False,
+        )
+        self.assertEqual(Entry.objects.get(pk=source.pk).name, "원문 광고주")
+        Entry.objects.filter(pk=source.pk).update(description="이전 슬롯의 다른 필드 쓰기")
+        self.assertEqual(CompanyDirectoryEntry.objects.get(pk=source.pk).origin, "YOUTUBE")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            CompanyDirectoryEntry.objects.filter(pk=source.pk).update(origin="MANUAL")
+        call_command("advertiser_schema", migrate_stage="contract", stdout=StringIO())
+        self.assertNotIn("matching_campaign", connection.introspection.table_names())
+        self.assertIn(
+            ("matching", "0055_source_handoff_merge"),
+            MigrationRecorder(connection).applied_migrations(),
+        )
+        self.assertEqual(
+            CompanyAdvertisingEvidence.objects.get(pk=proof.pk).video_id, "ABCDEFGHIJK"
+        )
+
     def assert_alert_expansion(self):
         from django.db.migrations.recorder import MigrationRecorder
 

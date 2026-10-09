@@ -198,11 +198,37 @@ class AutomaticBrand(models.Model):
     company = models.ForeignKey(
         "matching.CompanyDirectoryEntry", on_delete=models.PROTECT, related_name="automatic_brands"
     )
-    website = models.URLField(max_length=1000)
+    website = models.URLField(max_length=1000, blank=True)
     payload = models.JSONField(default=dict)
     logo = models.BinaryField(null=True)
     verified_at = models.DateTimeField()
     expires_at = models.DateTimeField()
+
+
+class AutomaticIdentityAnchor(models.Model):
+    """원문 없이 관측 홍보명·안내 범위의 식별 digest만 이어 간다. 소유권 증명이 아니다."""
+
+    key = models.CharField(max_length=64, db_index=True)
+    company = models.ForeignKey(
+        "matching.CompanyDirectoryEntry",
+        on_delete=models.PROTECT,
+        related_name="youtube_identity_anchors",
+    )
+    kind = models.CharField(
+        max_length=12,
+        choices=[
+            ("CHANNEL", "제작자 범위"),
+            ("LINK", "안내 범위"),
+            ("CHANNEL_HOST", "제작자·안내 호스트 범위"),
+        ],
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "key"], name="automatic_identity_anchor_once"
+            )
+        ]
 
 
 class AutomaticEvidence(models.Model):
@@ -218,6 +244,9 @@ class AutomaticEvidence(models.Model):
     # 홍보 대상을 설명하는 자유 키워드. 업종 같은 고정 분류 대신 검색·집계에 쓴다.
     # 이전 슬롯의 쓰기를 위해 DB 기본값을 둔다.
     keywords = models.JSONField(default=list, blank=True, db_default=Value([], JSONField()))
+    source_field = models.CharField(max_length=32, blank=True, default="", db_default="")
+    source_links = models.JSONField(default=list, blank=True, db_default=Value([], JSONField()))
+    promoted_names = models.JSONField(default=list, blank=True, db_default=Value([], JSONField()))
     model = models.CharField(max_length=64, default="gpt-6-luna")
     policy_version = models.PositiveIntegerField(default=1)
     verified_at = models.DateTimeField()

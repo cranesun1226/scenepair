@@ -30,6 +30,7 @@ class Command(BaseCommand):
             self.contract(
                 "official_source_check", "official-review-schema-v3", schema_compatible=True
             )
+            call_command("automatic_collection_check", schema_compatible=True, stdout=self.stdout)
             call_command(
                 "business_readiness_check",
                 gate_if_live=True,

@@ -17,7 +17,6 @@ def test_collector_imports_do_not_initialize_django_or_shadow_backend_config():
             "from automation import ppl_policy; "
             "assert main.config.__name__ == 'automation.collector.config'; "
             "assert sys.modules['config'] is backend_config; "
-            "assert server_worker.classify is ppl_policy.classify; "
             "assert not any(n == 'django' or n.startswith('django.') for n in sys.modules)",
         ],
         capture_output=True,

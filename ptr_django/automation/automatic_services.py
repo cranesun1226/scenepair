@@ -1,51 +1,34 @@
 """기계 판정의 서버 검증·기업 누적·공개. 사람 검수 필드를 기계로 채우지 않는다."""
 
-import base64
 import re
 import uuid
 from datetime import timedelta
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from compliance.advertiser_policy import advertiser_write
 from matching.directory_services import transition_entries
-from matching.directory_validation import company_dedup_key
-from matching.logo_integrity import validate_stored_logo
 from matching.models import (
     AdvertisingCandidate,
     CompanyAdvertisingEvidence,
     CompanyDirectoryEntry,
-    CompanyDirectoryLogo,
     OperationLog,
 )
 
-from .automatic_contract import (
-    MODEL,
-    VERSION,
-    brand_identity_matches,
-    canonical,
-    clean_keywords,
-    company_source_identity,
-    fingerprint,
-    identity,
-    korean_video,
-    legal_name_variants,
-    official_host_matches,
-    relationship_attributes,
-    valid_video,
-    validate_relations,
-)
-from .bundles import parsed_time, research_url
+from .automatic_contract import canonical, fingerprint, korean_video, valid_video
+from .bundles import parsed_time
 from .collection import require_manager
 from .models import (
     AutomaticBrand,
     AutomaticDecision,
     AutomaticEvidence,
+    AutomaticIdentityAnchor,
     AutomaticObservation,
     AutomaticSchedule,
     CollectionBatch,
@@ -53,6 +36,92 @@ from .models import (
     CollectorState,
     VideoSnapshot,
 )
+from .youtube_advertiser_contract import (
+    MODEL,
+    PUBLIC_KINDS,
+    VERSION,
+    identity_anchor,
+    identity_scopes,
+    observed_identity,
+    validate_video_advertisers,
+)
+
+
+def source_identity_profiles(prefix=""):
+    """Only an explicit human handoff can reuse a curated profile for source observations."""
+    return Q(**{prefix + "origin": "YOUTUBE"}) | Q(
+        **{
+            prefix + "origin": "MANUAL",
+            prefix + "identity_handoff__source_identity_key": F(prefix + "observed_identity_key"),
+        }
+    )
+
+
+def _source_identity(name, links, channel_id):
+    """Resolve current or reviewed source profiles without guessing a company."""
+    identity_key = observed_identity(name, links, channel_id)
+    entry = (
+        CompanyDirectoryEntry.objects.select_for_update(of=("self",))
+        .filter(source_identity_profiles(), observed_identity_key=identity_key)
+        .first()
+    )
+    scopes = identity_scopes(links, channel_id)
+    channel_scope = "channel:" + channel_id
+    anchors = [
+        (
+            identity_anchor(name, scope),
+            "CHANNEL" if scope.startswith("channel:") else "LINK",
+        )
+        for scope in scopes
+    ]
+    channel_anchor = identity_anchor(name, channel_scope)
+    host_anchors = [
+        identity_anchor(
+            name,
+            channel_scope
+            + ":host:"
+            + (urlsplit(link["url"]).hostname or "").lower().removeprefix("www."),
+        )
+        for link in links
+    ]
+    if entry is None:
+        matches = set(
+            AutomaticIdentityAnchor.objects.filter(
+                source_identity_profiles("company__"), key__in=[key for key, _ in anchors]
+            ).values_list("company_id", flat=True)
+        )
+        if not matches and host_anchors:
+            # 같은 제작자·같은 명칭·같은 안내 호스트에 유일한 프로필만 있을 때
+            # 상품·캠페인 경로 변경을 이어 간다. 다른 채널의 입점 경로는 합치지 않는다.
+            matches = set(
+                AutomaticIdentityAnchor.objects.filter(
+                    source_identity_profiles("company__"),
+                    key__in=host_anchors,
+                    kind="CHANNEL_HOST",
+                ).values_list("company_id", flat=True)
+            )
+        if not matches and any(kind == "LINK" for _, kind in anchors):
+            channel_matches = set(
+                AutomaticIdentityAnchor.objects.filter(
+                    source_identity_profiles("company__"), key=channel_anchor, kind="CHANNEL"
+                ).values_list("company_id", flat=True)
+            )
+            if len(channel_matches) == 1:
+                old_profile = next(iter(channel_matches))
+                if not AutomaticIdentityAnchor.objects.filter(
+                    company_id=old_profile, kind="LINK"
+                ).exists():
+                    matches = channel_matches
+        if len(matches) == 1:
+            entry = CompanyDirectoryEntry.objects.select_for_update().get(pk=next(iter(matches)))
+            identity_key = entry.observed_identity_key
+    return {
+        "entry": entry,
+        "identity_key": identity_key,
+        "anchors": anchors,
+        "channel_anchor": channel_anchor,
+        "host_anchors": host_anchors,
+    }
 
 
 def enabled():
@@ -89,13 +158,16 @@ def schedule_if_due():
             "forbidden",
             "authError",
             "insufficientPermissions",
+            "llm_auth_failed",
+            "llm_model_unavailable",
+            "llm_not_configured",
         }
     ):
         return
     checkpoint = prior.checkpoint if prior and prior.status in {"PARTIAL", "FAILED"} else {}
     options = {
         "version": VERSION,
-        "video_links_version": 2,
+        "advertiser_identity_version": VERSION,
         "refresh_feed_version": 1,
         "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
         "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
@@ -109,58 +181,7 @@ def schedule_if_due():
     schedule.save()
 
 
-def validate_company(brand, result):
-    if not isinstance(result, dict):
-        raise ValidationError("기업 조사 형식을 확인해 주세요.")
-    for key, limit in (
-        ("legal_name", 120),
-        ("website", 1000),
-        ("source_url", 1000),
-        ("brand_excerpt", 1000),
-        ("legal_excerpt", 1000),
-        ("proof_text", 40000),
-    ):
-        if not isinstance(result.get(key), str) or not 0 < len(result[key]) <= limit:
-            raise ValidationError("기업 공식 근거가 부족합니다.")
-    research_url(result["website"])
-    research_url(result["source_url"])
-
-    if not official_host_matches(result["source_url"], result["website"]):
-        raise ValidationError("공식 도메인 관계를 확인해 주세요.")
-    proof = canonical(result["proof_text"])
-    if (
-        any(canonical(result[k]) not in proof for k in ("brand_excerpt", "legal_excerpt"))
-        or not brand_identity_matches(brand, result)
-        or canonical(result["legal_name"]) not in canonical(result["legal_excerpt"])
-    ):
-        raise ValidationError("기업 원문과 제안이 일치하지 않습니다.")
-    checked = parsed_time(result["checked_at"])
-    if checked <= timezone.now() - timedelta(days=30):
-        raise ValidationError("기업 원문이 만료되었습니다.")
-    return checked
-
-
-@transaction.atomic
-@advertiser_write()
-def ingest(job, body):
-    if not enabled() or job.kind != "automatic" or job.options.get("version") != VERSION:
-        raise ValidationError("자동 조사 기능이 비활성 상태입니다.")
-    require_manager(job.requested_by)
-    payload = body["result"]
-    if (
-        not isinstance(payload, dict)
-        or payload.get("version") != VERSION
-        or payload.get("model") != MODEL
-    ):
-        raise ValidationError("자동 판정 계약이 다릅니다.")
-    digest = fingerprint(payload)
-    key = uuid.UUID(body["key"])
-    receipt = CollectionBatch.objects.filter(job=job, key=key).first()
-    if receipt:
-        if receipt.digest != digest:
-            raise ValidationError("재전송 내용이 다릅니다.")
-        return receipt.counts
-    record = payload["record"]
+def validate_record(record, *, refresh=False):
     if (
         not isinstance(record, dict)
         or not isinstance(record.get("video_id"), str)
@@ -168,9 +189,14 @@ def ingest(job, body):
         or record.get("url") != "https://www.youtube.com/watch?v=" + record["video_id"]
     ):
         raise ValidationError("영상 식별자가 올바르지 않습니다.")
-    refresh = AdvertisingCandidate.objects.filter(video_id=record["video_id"]).exists()
-    if not valid_video(record) and not refresh:
-        raise ValidationError("영상 표시·조회수를 확인해 주세요.")
+    if (
+        type(record.get("available")) is not bool
+        or record.get("paid_promotion") is not None
+        and type(record["paid_promotion"]) is not bool
+    ):
+        raise ValidationError("영상 표시·유료 프로모션 정보를 확인해 주세요.")
+    if record["available"] and (type(record.get("views")) is not int or record["views"] < 0):
+        raise ValidationError("영상 조회수를 확인해 주세요.")
     for field, limit in (
         ("title", 300),
         ("description", 10000),
@@ -179,60 +205,99 @@ def ingest(job, body):
     ):
         if not isinstance(record.get(field, ""), str) or len(record.get(field, "")) > limit:
             raise ValidationError("영상 원문 크기를 확인해 주세요.")
+    if valid_video(record) and not record.get("channel_id"):
+        raise ValidationError("제작자 채널 식별자가 필요합니다.")
     fetched = parsed_time(record["fetched_at"])
     if fetched <= timezone.now() - timedelta(days=30):
         raise ValidationError("영상 원문이 만료되었습니다.")
     sources = record.get("supplemental_sources", [])
     if not isinstance(sources, list) or len(sources) > 4:
-        raise ValidationError("보완 원문 크기를 확인해 주세요.")
+        raise ValidationError("제작자 댓글 원문 크기를 확인해 주세요.")
     from .automatic_contract import relation_source
 
     for index, source in enumerate(sources):
         if (
             not isinstance(source, dict)
-            or relation_source(record, str(source.get("kind")) + ":" + str(index)) is None
+            or source.get("kind") != "creator_comment"
+            or relation_source(record, "creator_comment:" + str(index)) is None
         ):
-            raise ValidationError("보완 원문 출처를 확인해 주세요.")
-    if "video_links" in record:
-        from .video_link_contract import checked_link
+            raise ValidationError("제작자 댓글 출처를 확인해 주세요.")
+    return fetched
 
-        if (
-            job.options.get("video_links_version") not in {1, 2}
-            or not isinstance(record["video_links"], list)
-            or len(record["video_links"]) > 6
-        ):
-            raise ValidationError("영상 연결 계약이 다릅니다.")
-        try:
-            for index in range(len(record["video_links"])):
-                if (
-                    record["video_links"][index].get("link_basis") == "VIDEO_FLAG_PROMOTION"
-                    and job.options.get("video_links_version") != 2
-                ):
-                    raise ValueError("unsupported_promotion_contract")
-                checked_link(record, index)
-        except (ValueError, TypeError, KeyError, AttributeError):
-            raise ValidationError("영상 연결 원문이 일치하지 않습니다.") from None
-    relations = payload.get("relations", [])
-    if not isinstance(relations, list) or not valid_video(record) and relations:
-        raise ValidationError("유효하지 않은 영상에 광고주를 연결할 수 없습니다.")
+
+@transaction.atomic
+@advertiser_write()
+def ingest(job, body):
+    require_manager(job.requested_by)
+    payload = body.get("result")
+    if not isinstance(payload, dict):
+        raise ValidationError("자동 판정 형식을 확인해 주세요.")
+    digest = fingerprint(payload)
+    key = uuid.UUID(body["key"])
+    # 이미 접수된 이전 계약의 영수증도 그대로 재전송할 수 있다.
+    receipt = CollectionBatch.objects.filter(job=job, key=key).first()
+    if receipt:
+        if receipt.digest != digest:
+            raise ValidationError("재전송 내용이 다릅니다.")
+        return receipt.counts
+    if not enabled() or job.kind != "automatic":
+        raise ValidationError("자동 조사 기능이 비활성 상태입니다.")
+    if (
+        job.options.get("version") != VERSION
+        or payload.get("version") != VERSION
+        or payload.get("model") != MODEL
+    ):
+        raise ValidationError("영상 광고주 수집기와 서버를 v2 계약으로 갱신해 주세요.")
+    record = payload.get("record")
+    refresh = (
+        isinstance(record, dict)
+        and AdvertisingCandidate.objects.filter(video_id=record.get("video_id")).exists()
+    )
+    fetched = validate_record(record, refresh=refresh)
+    advertisers = payload.get("advertisers", [])
+    normalization_reasons = []
     try:
-        validate_relations(record, [r["relation"] for r in relations])
-    except (ValueError, KeyError, TypeError):
-        raise ValidationError("광고 관계 원문이 일치하지 않습니다.") from None
-    if len(relations) > 10:
-        raise ValidationError("광고 관계가 너무 많습니다.")
+        advertisers = validate_video_advertisers(
+            record, advertisers, diagnostics=normalization_reasons
+        )
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise ValidationError("광고주 이름·홍보 원문·안내 링크가 일치하지 않습니다.") from None
+    if not valid_video(record) and advertisers:
+        raise ValidationError("유효하지 않은 영상에 광고주를 연결할 수 없습니다.")
+    reason = payload.get("reason", "")
+    if not isinstance(reason, str) or len(reason) > 64:
+        raise ValidationError("자동 보류 사유가 올바르지 않습니다.")
     candidate, created = AdvertisingCandidate.objects.get_or_create(
         video_id=record["video_id"],
         defaults={"url": record["url"], "imported_by": job.requested_by},
     )
     candidate = AdvertisingCandidate.objects.select_for_update().get(pk=candidate.pk)
     old = VideoSnapshot.objects.filter(candidate=candidate).first()
+    diagnostics = payload.get("diagnostics", {})
+    diagnostics = dict(diagnostics) if isinstance(diagnostics, dict) else {}
+    if normalization_reasons:
+        diagnostics["normalization"] = normalization_reasons
+    comments = diagnostics.get("comments", {})
+    comments = comments if isinstance(comments, dict) else {}
+    partial = bool(
+        diagnostics.get("rejected_count") or comments.get("errors") or normalization_reasons
+    )
+    # 댓글 호출 실패는 댓글 삭제를 뜻하지 않는다. 이전의 아직 유효한 제작자 댓글만
+    # 원래 checked_at을 유지해 다음 재시도까지 보존한다. 확인 기한은 연장하지 않는다.
+    if old and comments.get("errors") and not record.get("supplemental_sources"):
+        from .automatic_contract import relation_source
+
+        previous_sources = old.payload.get("supplemental_sources", [])
+        if isinstance(previous_sources, list) and all(
+            relation_source(old.payload, "creator_comment:" + str(index)) is not None
+            for index in range(len(previous_sources))
+        ):
+            record = {**record, "supplemental_sources": previous_sources}
     if old and old.fetched_at > fetched:
         counts = {"preserved": 1}
         CollectionBatch.objects.create(job=job, key=key, digest=digest, counts=counts)
         return counts
     expires = fetched + timedelta(days=30)
-    # 사람이 편집한 값은 보존하고 기계 관측과 API 원문을 갱신한다.
     machine_owned = created or bool(
         old and old.automatic_created and hasattr(candidate, "automatic_observation")
     )
@@ -257,80 +322,148 @@ def ingest(job, body):
             "collection_job": job,
         },
     )
-    AutomaticEvidence.objects.filter(candidate=candidate).update(active=False)
-    completed = 0
-    for item in relations:
-        relation, result = item["relation"], item.get("company")
+    eligible = (
+        valid_video(record)
+        and record.get("views", 0)
+        >= job.options.get("min_views", settings.ADVERTISER_AUTOMATIC_MIN_VIEWS)
+        and (job.options.get("target_language", "ko") != "ko" or korean_video(record))
+    )
+    accounted_names = {canonical(name) for item in advertisers for name in item["promoted_names"]}
+    replaced = []
+    prior_evidence = list(
+        AutomaticEvidence.objects.filter(candidate=candidate).select_related("brand")
+    )
+    scoped_partial = (
+        old and partial and eligible and candidate.status != AdvertisingCandidate.Status.IGNORED
+    )
+    resolved_names, resolved_identities = {}, {}
+    if scoped_partial:
+        for item in advertisers:
+            for name in item["promoted_names"]:
+                lookup_key = observed_identity(name, item["links"], record["channel_id"])
+                if lookup_key not in resolved_identities:
+                    resolved_identities[lookup_key] = _source_identity(
+                        name, item["links"], record["channel_id"]
+                    )["entry"]
+                entry = resolved_identities[lookup_key]
+                if entry:
+                    resolved_names.setdefault(canonical(name), set()).add(entry.pk)
+    for previous in prior_evidence:
+        shared_names = accounted_names.intersection(
+            canonical(name) for name in [previous.brand.brand, *previous.promoted_names]
+        )
+        if not shared_names:
+            continue
+        if scoped_partial and previous.policy_version == VERSION:
+            # A partial name match cannot retire another homonym's LINK scope.
+            # Explicit source aliases use the same unambiguous profile lookup.
+            if not any(
+                previous.brand.company_id in resolved_names.get(name, ()) for name in shared_names
+            ):
+                continue
+        replaced.append(previous.evidence_id)
+    prior_v1_company_ids = {
+        edge.brand.company_id
+        for edge in prior_evidence
+        if edge.policy_version == 1 and edge.brand.company_id
+    }
+    preserved = []
+    if old and partial and eligible and candidate.status != AdvertisingCandidate.Status.IGNORED:
+        from .youtube_advertiser_contract import grounded_text, youtube_source
+
+        for previous in prior_evidence:
+            if (
+                previous.evidence_id in replaced
+                or not previous.active
+                or previous.expires_at <= timezone.now()
+            ):
+                continue
+            if previous.policy_version != VERSION or youtube_source(
+                old.payload, previous.source_field
+            ) != youtube_source(record, previous.source_field):
+                continue
+            try:
+                grounded_text(record, previous.brand.brand, previous.source_field, previous.excerpt)
+            except (ValueError, TypeError):
+                continue
+            preserved.append(previous.evidence_id)
+    # 유효한 영상에서 사람이 확인한 근거는 모델 재분석 실패로 지우지 않는다.
+    # 삭제·유료 표시 제거·공개 조건 이탈·운영자 제외는 모든 자동 근거에 적용한다.
+    stale = AutomaticEvidence.objects.filter(candidate=candidate)
+    if eligible and candidate.status != AdvertisingCandidate.Status.IGNORED:
+        stale = stale.filter(
+            Q(evidence__research_context__isnull=True) | Q(evidence_id__in=replaced)
+        )
+    stale.exclude(evidence_id__in=preserved).update(active=False)
+    completed, observed = 0, []
+    for item in advertisers:
+        if not eligible:
+            observed.append(
+                {
+                    **item,
+                    "state": "HELD",
+                    "reason": "below_views"
+                    if record.get("views", 0)
+                    < job.options.get("min_views", settings.ADVERTISER_AUTOMATIC_MIN_VIEWS)
+                    else "outside_language",
+                }
+            )
+            continue
         if (
             candidate.status == AdvertisingCandidate.Status.IGNORED
-            or relation["kind"] not in {"PAID", "AD_LINK"}
-            or not result
-            or record.get("views", 0) < job.options["min_views"]
-            or job.options.get("target_language", "ko") == "ko"
-            and not korean_video(record)
+            or item["kind"] not in PUBLIC_KINDS
         ):
-            continue
-        checked = validate_company(relation["brand"], result)
-        logo = result.get("logo", {})
-        if not item.get("logo_base64"):
-            continue
-        content = base64.b64decode(item["logo_base64"], validate=True)
-        validate_stored_logo(content)
-        research_url(logo["url"])
-        research_url(logo["source_url"])
-        company_key = identity(result["legal_name"], result["website"])
-        brand_key = fingerprint([company_key, canonical(relation["brand"])])
-        brand = AutomaticBrand.objects.select_for_update().filter(identity_key=brand_key).first()
-        if brand:
-            entry = CompanyDirectoryEntry.objects.select_for_update().get(pk=brand.company_id)
-        else:
-            dedup = company_dedup_key(result["legal_name"], result["website"])
-            entry = (
-                CompanyDirectoryEntry.objects.select_for_update().filter(dedup_key=dedup).first()
+            observed.append(
+                {
+                    **item,
+                    "state": "HELD",
+                    "reason": "operator_ignored"
+                    if candidate.status == AdvertisingCandidate.Status.IGNORED
+                    else "relationship_unconfirmed",
+                }
             )
-            if entry is None:
-                source_key = company_source_identity(result)
-                # 경로가 다른 공유 입점자를 host만으로 합치지 않는다. 새 승인·조회가
-                # 아니라 이미 검증·저장한 동일 운영 법인 출처로 재사용 여부만 판단한다.
-                names = Q()
-                for variant in legal_name_variants(result["legal_name"]):
-                    names |= Q(name__iexact=variant)
-                for existing in (
-                    CompanyDirectoryEntry.objects.select_for_update()
-                    .filter(names)
-                    .order_by("created_at", "pk")
-                ):
-                    if (
-                        identity(existing.name, existing.website) == company_key
-                        or source_key
-                        and any(
-                            company_source_identity(peer.payload) == source_key
-                            for peer in existing.automatic_brands.filter(
-                                expires_at__gt=timezone.now()
-                            )
-                        )
-                    ):
-                        entry = existing
-                        break
-            if entry is None:
-                entry = CompanyDirectoryEntry(
-                    name=result["legal_name"],
-                    website=result["website"],
-                    created_by=job.requested_by,
-                    updated_by=job.requested_by,
-                )
-                entry.full_clean()
-                entry.save()
+            continue
+        identity = _source_identity(item["name"], item["links"], record["channel_id"])
+        entry, identity_key = identity["entry"], identity["identity_key"]
+        anchors = identity["anchors"]
+        channel_anchor, host_anchors = identity["channel_anchor"], identity["host_anchors"]
+        if entry is None:
+            entry = CompanyDirectoryEntry(
+                name=item["name"],
+                website="",
+                origin="YOUTUBE",
+                observed_identity_key=identity_key,
+                logo_required=False,
+                created_by=job.requested_by,
+                updated_by=job.requested_by,
+            )
+            entry.full_clean()
+            entry.save()
+        elif entry.origin == "YOUTUBE" and entry.name == "영상 광고주 확인 필요":
+            # 원문 만료로 지운 이름만 새 원문에서 복원한다. 사람이 변경한 이름은 보존한다.
+            entry.name, entry.updated_by = item["name"], job.requested_by
+            entry.full_clean()
+            entry.save(update_fields=["name", "updated_by", "updated_at"])
+        for anchor_key, kind in [
+            *anchors,
+            (channel_anchor, "CHANNEL"),
+            *((key, "CHANNEL_HOST") for key in host_anchors),
+        ]:
+            AutomaticIdentityAnchor.objects.get_or_create(
+                company=entry, key=anchor_key, defaults={"kind": kind}
+            )
+        prior_brand = (
+            AutomaticBrand.objects.select_for_update().filter(identity_key=identity_key).first()
+        )
         brand, _ = AutomaticBrand.objects.update_or_create(
-            identity_key=brand_key,
+            identity_key=identity_key,
             defaults={
-                "brand": relation["brand"],
+                "brand": item["name"],
                 "company": entry,
-                "website": result["website"],
-                "payload": result,
-                "logo": content,
-                "verified_at": checked,
-                "expires_at": checked + timedelta(days=30),
+                "website": "",
+                "payload": {"origin": "YOUTUBE", "channel_id": record["channel_id"]},
+                "verified_at": max(prior_brand.verified_at, fetched) if prior_brand else fetched,
+                "expires_at": max(prior_brand.expires_at, expires) if prior_brand else expires,
             },
         )
         previous = AutomaticEvidence.objects.filter(candidate=candidate, brand=brand).first()
@@ -349,65 +482,44 @@ def ingest(job, body):
         evidence.checked_on = fetched.date()
         evidence.full_clean()
         evidence.save()
-        defaults = {
-            "evidence": evidence,
-            "product": relation["product"],
-            "excerpt": relation["excerpt"],
-            "verified_at": fetched,
-            "expires_at": expires,
-            "active": relation["kind"] in {"PAID", "AD_LINK"},
-        }
-        # 선택 필드다. 보내지 않은 수집기(이전 슬롯·키워드 이전 캐시)는 저장된 키워드를 지우지 않고,
-        # 형식이 다르면 비워 두며 근거 저장은 막지 않는다.
-        if "keywords" in item:
-            defaults["keywords"] = clean_keywords(item["keywords"], relation["brand"])
         AutomaticEvidence.objects.update_or_create(
-            candidate=candidate, brand=brand, defaults=defaults
+            candidate=candidate,
+            brand=brand,
+            defaults={
+                "evidence": evidence,
+                "product": item["product"],
+                "excerpt": item["excerpt"],
+                "keywords": item["keywords"],
+                "source_field": item["source_field"],
+                "source_links": item["links"],
+                "promoted_names": item["promoted_names"],
+                "verified_at": fetched,
+                "expires_at": expires,
+                "active": True,
+                "policy_version": VERSION,
+            },
         )
-        if (relation["kind"] in {"PAID", "AD_LINK"}) and not CompanyDirectoryLogo.objects.filter(
-            entry=entry
-        ).exists():
-            CompanyDirectoryLogo.objects.create(entry=entry, content=content)
         if (
-            relation["kind"] in {"PAID", "AD_LINK"}
+            entry.origin == "YOUTUBE"
             and settings.ADVERTISER_AUTOMATIC_PUBLISH_ENABLED
             and entry.status == "DRAFT"
-            and not hasattr(entry, "official_source_candidate")
         ):
             transition_entries(
                 job.requested_by,
                 CompanyDirectoryEntry.objects.filter(pk=entry.pk),
                 "publish",
-                reason="자동 PPL 공식 근거·로고 검증",
+                reason="YouTube 원문 광고주·홍보 관계 확인",
             )
-        completed += int(relation["kind"] in {"PAID", "AD_LINK"})
-    reason = payload.get("reason", "")
-    if not isinstance(reason, str) or len(reason) > 64:
-        raise ValidationError("자동 보류 사유가 올바르지 않습니다.")
-    # 검증된 AD_LINK도 광고 근거다. 구 수집기의 관계 보류 표시는 완료 결과에서
-    # 제거하되 실제 기업 조사 오류는 보존한다.
-    if completed and reason in {"relationship_unconfirmed", "relationship_review_required"}:
-        reason = ""
-    elif not completed and reason in {
-        "",
-        "relationship_unconfirmed",
-        "relationship_review_required",
-    }:
-        if any(r["relation"]["kind"] in {"PAID", "AD_LINK"} for r in relations):
-            reason = "company_verification_incomplete"
+        completed += 1
+        observed.append({**item, "state": "VERIFIED", "reason": ""})
     if candidate.status == AdvertisingCandidate.Status.IGNORED:
         reason = "operator_ignored"
-    state = "VERIFIED" if completed else "HELD"
-    clean_payload = {
-        **payload,
-        "relations": [
-            {
-                **{k: v for k, v in r.items() if k not in {"logo_base64", "relationship"}},
-                "relationship": relationship_attributes(r["relation"]["kind"]),
-            }
-            for r in relations
-        ],
-    }
+    elif completed:
+        reason = "partial_advertisers" if partial else ""
+    elif not reason:
+        reason = "relationship_unconfirmed" if advertisers else "advertiser_unidentified"
+    state = "PARTIAL" if completed and partial else "VERIFIED" if completed else "HELD"
+    clean_payload = {**payload, "advertisers": observed, "diagnostics": diagnostics}
     AutomaticObservation.objects.update_or_create(
         candidate=candidate,
         defaults={
@@ -419,14 +531,29 @@ def ingest(job, body):
             "expires_at": expires,
         },
     )
+    if prior_v1_company_ids:
+        from matching.legacy_automatic_profiles import retire_legacy_automatic_profiles
+
+        retire_legacy_automatic_profiles(job.requested_by, company_ids=prior_v1_company_ids)
     OperationLog.objects.create(
         actor=job.requested_by,
         action="자동 PPL 판정",
-        reason=f"v{VERSION} · {state} · {completed}건",
+        reason=f"v{VERSION} · {state} · 광고주 {completed}건 · 구조 검토 {len(normalization_reasons)}건",
     )
-    counts = {"completed": completed, "held": int(not completed)}
+    counts = {
+        "completed": completed,
+        "held": int(not completed),
+        "videos": int(bool(completed)),
+        "advertisers": completed,
+        "partial": int(state == "PARTIAL"),
+    }
     receipt = CollectionBatch.objects.create(job=job, key=key, digest=digest, counts=counts)
     AutomaticDecision.objects.create(
-        receipt=receipt, candidate=candidate, state=state, reason=reason, checked_at=fetched
+        receipt=receipt,
+        candidate=candidate,
+        state=state,
+        reason=reason,
+        checked_at=fetched,
+        policy_version=VERSION,
     )
     return counts

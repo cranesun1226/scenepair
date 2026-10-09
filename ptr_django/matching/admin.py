@@ -23,6 +23,7 @@ from config.admin_mixins import (
 )
 from config.analytics import capture_event, current_analytics_id
 
+from .identity_handoff import handoff_fields
 from .models import (
     Brief,
     BusinessAccount,
@@ -61,6 +62,10 @@ from .slack import queue_business_alert
 
 
 class BusinessReviewForm(forms.ModelForm):
+    handoff_name = handoff_fields()["handoff_name"]
+    handoff_evidence = handoff_fields()["handoff_evidence"]
+    handoff_confirmed = handoff_fields()["handoff_confirmed"]
+
     claim_entry = forms.ModelChoiceField(
         label="기존 기업 인계",
         required=False,
@@ -119,7 +124,14 @@ class BusinessReviewForm(forms.ModelForm):
             from .directory_services import validate_link
 
             try:
-                validate_link(claim, original)
+                if claim.origin == CompanyDirectoryEntry.Origin.YOUTUBE:
+                    from .identity_handoff import handoff_intent
+
+                    data["identity_handoff"] = handoff_intent(
+                        claim, original, data, pending_approval=True
+                    )
+                else:
+                    validate_link(claim, original)
             except ValidationError as exc:
                 raise forms.ValidationError(exc.messages) from None
             if data.get("status") != "REVIEW_APPROVED":
@@ -211,7 +223,16 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
             "운영 검수",
             {
                 "description": "담당자 전화번호로 직접 연락해 심사·승인 결과를 안내한 뒤 상태와 광고주에 전달할 검수 안내를 기록해 주세요. 이메일 인증 전 신청은 심사를 시작하지 않습니다.",
-                "fields": ["status", "claim_entry", "review_note", "reviewed_by", "reviewed_at"],
+                "fields": [
+                    "status",
+                    "claim_entry",
+                    "handoff_name",
+                    "handoff_evidence",
+                    "handoff_confirmed",
+                    "review_note",
+                    "reviewed_by",
+                    "reviewed_at",
+                ],
             },
         ),
         (
@@ -422,6 +443,7 @@ class BusinessAdmin(ConfirmActionMixin, ProtectedAdmin):
                     "link",
                     reason=obj.review_note,
                     business_id=obj.pk,
+                    handoff=form.cleaned_data.get("identity_handoff"),
                 )
             else:
                 ensure_business_advertiser(obj)

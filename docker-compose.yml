@@ -80,11 +80,6 @@ x-collector-environment: &collector-environment
   RESEARCH_OPENAI_API_KEY: ${RESEARCH_OPENAI_API_KEY:-}
   RESEARCH_LLM_APPROVED: ${RESEARCH_LLM_APPROVED:-false}
   YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
-  NAVER_SEARCH_PROVIDER: ${NAVER_SEARCH_PROVIDER:-api_hub}
-  NAVER_SEARCH_CLIENT_ID: ${NAVER_SEARCH_CLIENT_ID:-}
-  NAVER_SEARCH_CLIENT_SECRET: ${NAVER_SEARCH_CLIENT_SECRET:-}
-  NAVER_SEARCH_APPROVED: ${NAVER_SEARCH_APPROVED:-false}
-  RESEARCH_BROWSER: ${RESEARCH_BROWSER:-false}
   RESEARCH_API_TOKEN: ${ADVERTISER_RESEARCH_TOKEN:-}
   RESEARCH_API_ORIGIN: http://django:8000
   RESEARCH_DATA_DIR: /state
@@ -249,9 +244,6 @@ services:
     <<: *django-container
     profiles: [tools]
     network_mode: none
-    environment:
-      NAVER_SEARCH_PROVIDER: api_hub
-      NAVER_SEARCH_APPROVED: "false"
     command: [python, -m, pytest, automation/collector/tests, -q, -p, "no:cacheprovider"]
 
   operations-check:

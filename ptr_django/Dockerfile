@@ -32,10 +32,3 @@ RUN DEBUG=False DJANGO_SECRET_KEY=build-only-placeholder-key-with-more-than-fift
 USER app
 EXPOSE 8000
 CMD ["gunicorn", "config.asgi:application", "-k", "uvicorn.workers.UvicornWorker", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "60", "--graceful-timeout", "45", "--keep-alive", "5", "--max-requests", "2000", "--max-requests-jitter", "200", "--access-logfile", "-", "--access-logformat", "%(m)s %(s)s %(L)s"]
-
-# 수집기의 공식 기업 사이트 JavaScript 렌더링용 선택 이미지. 기본 배포에는 포함하지 않는다.
-FROM production AS browser
-USER root
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright RESEARCH_BROWSER=true
-RUN playwright install --with-deps chromium && chmod -R a+rX /opt/playwright
-USER app

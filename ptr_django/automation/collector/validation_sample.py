@@ -3,14 +3,49 @@
 import argparse
 import json
 import os
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from automation.automatic_contract import MODEL, fingerprint, korean_video
 from automation.collector.research import APIError, details, execute
 from automation.collector.research_store import stamp, utcnow
-from automation.collector.server_worker import Budget, LimitedClient
+from automation.collector.server_worker import LimitedClient
 from automation.collector.youtube_client import build_client
+
+
+class SampleBudget:
+    def __init__(self, heartbeat, max_api=200, max_search=80, max_videos=1000, seconds=1800):
+        self.heartbeat = heartbeat
+        self.max_api, self.max_search, self.max_videos = max_api, max_search, max_videos
+        self.deadline = time.monotonic() + seconds
+        self.stats = {"api_calls": 0, "search_calls": 0, "videos": 0}
+        self.ids = set()
+
+    def check(self):
+        self.heartbeat(self.stats)
+        if time.monotonic() >= self.deadline:
+            raise APIError("budget_exhausted")
+
+    def before(self, resource, parameters):
+        self.check()
+        ids = (
+            set(parameters.get("id", "").split(",")) - {""}
+            if resource == "videos" and "snippet" in parameters.get("part", "")
+            else set()
+        )
+        if (
+            self.stats["api_calls"] >= self.max_api
+            or resource == "search"
+            and self.stats["search_calls"] >= self.max_search
+            or len(self.ids | ids) > self.max_videos
+        ):
+            raise APIError("budget_exhausted")
+        self.stats["api_calls"] += 1
+        if resource == "search":
+            self.stats["search_calls"] += 1
+        self.ids |= ids
+        self.stats["videos"] = len(self.ids)
 
 
 def save(path, value):
@@ -36,7 +71,7 @@ def make_plan(excluded, now=None):
         "target": 100,
         "language": "ko",
         "min_views": 10000,
-        "since": (now - timedelta(days=30)).isoformat(),
+        "since": (now - timedelta(days=7)).isoformat(),
         "until": now.isoformat(),
         "order": "date",
         "exclude_ids": sorted(set(excluded)),
@@ -119,7 +154,7 @@ def main():
             plan = json.loads(Path(args.plan).read_text())
             if datetime.fromisoformat(plan["until"]) <= utcnow() - timedelta(days=30):
                 raise ValueError("plan_expired")
-            budget = Budget(
+            budget = SampleBudget(
                 lambda stats: None,
                 max_api=min(100, plan["max_api_calls"]),
                 max_search=20,

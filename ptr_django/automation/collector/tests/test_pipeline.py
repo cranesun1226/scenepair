@@ -1,4 +1,4 @@
-"""구형 Sheets 호출과 종료된 업종 키워드 조사는 외부 실행 전에 거부하고 보완·정리 CLI만 허용한다."""
+"""구형 Sheets 호출과 종료된 업종 키워드 조사는 외부 실행 전에 거부하고 만료 정리 CLI만 허용한다."""
 
 from unittest.mock import Mock
 
@@ -16,6 +16,7 @@ from automation.collector import config, main, research
         ["--mode", "channels"],
         ["--mode", "research"],
         ["--mode", "research", "--lookback-days", "30"],
+        ["--mode", "enrich"],
         ["--mode", "enrich", "--channels-file", "channels.txt"],
     ],
 )
@@ -32,7 +33,7 @@ def test_removed_or_invalid_cli_stops_before_settings_and_execution(monkeypatch,
     execute.assert_not_called()
 
 
-@pytest.mark.parametrize("mode", ["enrich", "purge"])
+@pytest.mark.parametrize("mode", ["purge"])
 def test_supported_cli_routes_without_sheet_settings(monkeypatch, mode):
     monkeypatch.setattr("sys.argv", ["collector", "--mode", mode])
     monkeypatch.setenv("YOUTUBE_API_KEY", "synthetic-key")

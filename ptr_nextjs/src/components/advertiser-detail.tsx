@@ -5,7 +5,7 @@ import { dateLabel, number } from "@/lib/creator-api";
 import type { Advertiser, AdvertisingEvidence } from "@/lib/matching-api";
 import { safeExternalUrl, youtubeThumbnail } from "@/lib/external-links";
 import { directoryExternalOpened } from "@/lib/directory-analytics";
-import { DiscoveryAvatar } from "./discovery-shared";
+import { AdvertiserSourceLinks } from "./advertiser-source-links";
 
 /** 행마다 다른 전달 방식만 보인다. 공개가 협업 의사를 뜻하지 않는다는 고지는 목록 위에 한 번 둔다. */
 export function delivery(company: Advertiser) {
@@ -73,13 +73,12 @@ export function AdvertiserDetail({
   return (
     <div className="advertiser-detail">
       <div className="advertiser-detail-identity">
-        <DiscoveryAvatar src={company.logo_url} name={company.name} company />
         <div>
           <strong>{company.name}</strong>
           <span className={`advertiser-status advertiser-status--${status.tone}`}>
             {status.label}
           </span>
-          {website ? (
+          {website && company.origin !== "YOUTUBE" ? (
             <a
               href={website}
               target="_blank"
@@ -91,6 +90,11 @@ export function AdvertiserDetail({
           ) : null}
         </div>
       </div>
+      {company.origin === "YOUTUBE" ? (
+        <p className="small-muted">
+          영상에서 확인한 홍보명이에요. 법인이나 가입 기업의 인증을 뜻하지 않아요.
+        </p>
+      ) : null}
       {company.description ? <p>{company.description}</p> : null}
       {company.products && company.products !== company.description ? (
         <p className="small-muted">{company.products}</p>
@@ -100,7 +104,7 @@ export function AdvertiserDetail({
         {history.length ? (
           <ul>
             {history.map((item) => (
-              <li key={`${item.url}:${item.brand || ""}`}>
+              <li key={item.video_id || `${item.url}:${item.brand || ""}`}>
                 {item.source === "YOUTUBE" ? <EvidenceThumbnail item={item} compact /> : null}
                 <div>
                   <a
@@ -115,14 +119,15 @@ export function AdvertiserDetail({
                     {[
                       item.published_on ? `${dateLabel(item.published_on)} 게시` : "",
                       item.channel_name,
-                      item.brand,
-                      item.product,
+                      item.promoted_names?.join(" · ") || item.brand,
+                      item.products?.join(" · ") || item.product,
                       `${dateLabel(item.checked_on)} 확인`,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                     {item.verification === "AUTOMATIC" ? " · 공개 근거 자동 확인" : ""}
                   </p>
+                  <AdvertiserSourceLinks links={item.source_links || []} />
                 </div>
               </li>
             ))}

@@ -167,12 +167,13 @@ class AdvertiserTests(TestCase):
         listed, before = response.json()["advertisers"][0], first.json()["advertisers"][0]
         self.assertEqual(listed["evidence"], before["evidence"])
         self.assertEqual(len(listed["evidence"]), 1)
-        # 목록은 근거 한 건만 싣고, 표시 가능한 YouTube 근거 수와 최근 확인일을 집계한다.
-        self.assertEqual(listed["ppl_videos"], before["ppl_videos"] + 100)
+        # 목록과 상세는 같은 영상의 반복 근거를 한 편으로 센다. 원본 근거 행은 보존한다.
+        self.assertEqual(listed["ppl_videos"], before["ppl_videos"])
         self.assertEqual(listed["last_ppl_checked_on"], timezone.localdate().isoformat())
         detail = self.creator.get(f"/api/matching/advertisers/{self.entry.pk}/")
         self.assertEqual(detail.status_code, 200)
-        self.assertEqual(len(detail.json()["advertiser"]["evidence"]), 103)
+        self.assertEqual(len(detail.json()["advertiser"]["evidence"]), 2)
+        self.assertEqual(self.entry.evidence.count(), 103)
 
     def test_list_latest_evidence_preserves_expiry_and_video_timestamp(self):
         from automation.models import EvidenceContext

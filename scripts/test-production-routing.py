@@ -1,10 +1,17 @@
 """Exercise actual Bash recovery functions in conditional contexts, without Docker/DB."""
+import contextlib
+import io
 import os
-from pathlib import Path
 import re
+import runpy
 import subprocess
+import sys
 import tempfile
+import types
 import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 PRODUCTION = Path(__file__).with_name("production")
 FUNCTIONS = (
@@ -451,6 +458,53 @@ docker() {
             else:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn('docker start', files['trace'])
+
+
+class AdvertiserSmokeFixtureTests(unittest.TestCase):
+    def test_seed_emits_actor_marker_used_by_temporary_http_fixture(self):
+        class SyntheticValidationError(Exception):
+            pass
+
+        def module(name, **values):
+            value = types.ModuleType(name)
+            value.__dict__.update(values)
+            value.__path__ = []
+            return value
+
+        actor, user = Mock(pk=999), Mock()
+        user.objects.get.return_value = actor
+        names = ("AutomaticDecision", "AutomaticEvidence", "AutomaticObservation",
+                 "BrandSuggestion", "CollectionBatch", "CollectionJob", "VideoSnapshot",
+                 "AdvertisingCandidate", "CompanyDirectoryEntry", "OperationLog")
+        models = {name: Mock() for name in names}
+        start = Mock(side_effect=SyntheticValidationError())
+        stubs = {name: module(name) for name in (
+            "accounts", "automation", "django", "django.contrib", "django.utils",
+            "django.core", "matching",
+        )}
+        stubs.update({
+            "accounts.operator_roles": module("accounts.operator_roles", OPERATIONS_MANAGER="synthetic"),
+            "automation.collection": module("automation.collection", start_job=start),
+            "automation.models": module("automation.models", **{name: models[name] for name in names[:7]}),
+            "django.contrib.auth": module("django.contrib.auth", get_user_model=lambda: user),
+            "django.contrib.auth.models": module("django.contrib.auth.models", Group=Mock()),
+            "django.core.exceptions": module("django.core.exceptions", ValidationError=SyntheticValidationError),
+            "django.utils.timezone": module("django.utils.timezone", now=lambda: datetime.now(timezone.utc)),
+            "matching.models": module("matching.models", **{name: models[name] for name in names[7:]}),
+        })
+        output = io.StringIO()
+        with (
+            patch.dict(sys.modules, stubs),
+            patch.dict(os.environ, SMOKE_PROJECT="porturun-smoke-unit", SMOKE_RESEARCH_STAGE="seed"),
+            contextlib.redirect_stdout(output),
+        ):
+            runpy.run_path(str(PRODUCTION.parent.parent / "deploy/smoke_advertiser_collection.py"))
+        # Execute the real seed branch while every Django/ORM dependency is an isolated fake.
+        marker = re.findall(r"^smoke-automatic-actor=([0-9]+)$", output.getvalue(), re.M)
+        self.assertEqual(marker, [str(actor.pk)])
+        user.objects.get.assert_called_once_with(username="smoke-research")
+        start.assert_called_once_with(actor)
+
 
 
 if __name__ == "__main__":

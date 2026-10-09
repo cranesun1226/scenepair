@@ -17,15 +17,28 @@ from .collection import claim, control_job, report_capabilities, start_job
 from .models import BrandSuggestion, CollectionBatch, CollectionJob
 from .services import review_brand
 from .tests import FIRST, ResearchTests, bundle_bytes, legacy_research_job
+from .youtube_advertiser_contract import VERSION
 
 TOKEN = "synthetic-research-token-0123456789abcdef"
+CAPABILITIES = {
+    "policy_version": 2,
+    "automatic_ready": True,
+    "advertiser_identity_version": VERSION,
+    "refresh_feed_version": 1,
+}
 
 
-@override_settings(ADVERTISER_RESEARCH_ENABLED=True, ADVERTISER_RESEARCH_TOKEN=TOKEN)
+@override_settings(
+    ADVERTISER_RESEARCH_ENABLED=True,
+    ADVERTISER_RESEARCH_TOKEN=TOKEN,
+    ADVERTISER_AUTOMATIC_ENABLED=True,
+    ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=False,
+    ADVERTISER_AUTOMATIC_ACTOR_ID=0,
+)
 class CollectionTests(TestCase):
     def setUp(self):
         ResearchTests.setUp(self)
-        report_capabilities({"policy_version": 2, "extraction_approved": True})
+        report_capabilities(CAPABILITIES)
         self.machine = Client(enforce_csrf_checks=True)
         self.admin = Client(enforce_csrf_checks=True)
         force_admin_login(self.admin, self.operator)
@@ -33,7 +46,7 @@ class CollectionTests(TestCase):
     def post(self, operation, body=None, token=TOKEN):
         body = body or {}
         if operation in {"claim", "heartbeat"}:
-            body = {"policy_version": 2, "extraction_approved": True, **body}
+            body = {**CAPABILITIES, **body}
         return self.machine.post(
             "/internal/advertiser-research/v1/" + operation + "/",
             json.dumps(body or {}),
@@ -42,9 +55,28 @@ class CollectionTests(TestCase):
         )
 
     def active(self):
-        job = legacy_research_job(self.operator)
-        owned = self.post("claim").json()
+        job = CollectionJob.objects.create(
+            requested_by=self.operator,
+            kind="automatic",
+            options={"version": VERSION, "min_views": 10000},
+        )
+        response = self.post("claim")
+        self.assertEqual(response.status_code, 200, response.content)
+        owned = response.json()
         return job, {"job_id": owned["id"], "lease_token": owned["lease_token"]}
+
+    def legacy_receipt(self, raw, key):
+        # 전환 전에 실제로 접수된 데이터·영수증·유효 점유를 재현한다.
+        # 현재 claim/start 경로로 이전 작업이나 신규 ZIP 접수를 되살리지 않는다.
+        counts = import_bundle(self.operator, read_bundle(raw))
+        job = legacy_research_job(self.operator)
+        job.status, job.lease_token = "RUNNING", uuid.uuid4()
+        job.lease_until = timezone.now() + timedelta(minutes=10)
+        job.save()
+        CollectionBatch.objects.create(
+            job=job, key=key, digest=hashlib.sha256(raw).hexdigest(), counts=counts
+        )
+        return job, {"job_id": str(job.pk), "lease_token": str(job.lease_token)}, counts
 
     def batch(self, credentials, raw=None, key=None):
         raw = raw or bundle_bytes(brands=1, strict=True)
@@ -71,9 +103,12 @@ class CollectionTests(TestCase):
             "expected_revision": BrandSuggestion.objects.get(pk=FIRST).revision,
         }
 
-    def test_start_to_streamed_registration_and_manual_confirmation(self):
+    def test_automatic_lease_and_existing_zip_manual_confirmation(self):
         job, credentials = self.active()
-        self.assertEqual(self.batch(credentials).status_code, 200)
+        self.assertEqual(self.batch(credentials).status_code, 409)
+        self.assertFalse(AdvertisingCandidate.objects.exists())
+        self.assertFalse(CollectionBatch.objects.exists())
+        import_bundle(self.operator, read_bundle(bundle_bytes(brands=1, strict=True)))
         self.assertEqual(CollectionJob.objects.get(pk=job.pk).status, "RUNNING")
         self.assertEqual(AdvertisingCandidate.objects.count(), 1)
         self.assertFalse(CompanyAdvertisingEvidence.objects.exists())
@@ -87,11 +122,12 @@ class CollectionTests(TestCase):
         self.assertIsNone(CollectionJob.objects.get(pk=job.pk).active_key)
 
     def test_batch_retry_has_one_receipt_and_preserves_review(self):
-        _, credentials = self.active()
         raw, key = bundle_bytes(brands=1, strict=True), uuid.uuid4()
-        self.assertEqual(self.batch(credentials, raw, key).status_code, 200)
+        job, credentials, counts = self.legacy_receipt(raw, key)
         review_brand(self.operator, FIRST, self.confirm_values())
-        self.assertEqual(self.batch(credentials, raw, key).status_code, 200)
+        response = self.batch(credentials, raw, key)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), counts)
         self.assertEqual(CollectionBatch.objects.count(), 1)
         self.assertEqual(BrandSuggestion.objects.get(pk=FIRST).status, "CONFIRMED")
         self.assertEqual(
@@ -100,30 +136,45 @@ class CollectionTests(TestCase):
             ).status_code,
             409,
         )
+        self.assertEqual(self.batch(credentials, raw).status_code, 409)
+        CollectionJob.objects.filter(pk=job.pk).update(
+            lease_until=timezone.now() - timedelta(seconds=1)
+        )
+        self.assertEqual(self.batch(credentials, raw, key).status_code, 409)
+        self.assertEqual(self.post("claim").status_code, 204)
+        job.refresh_from_db()
+        self.assertEqual(
+            (job.status, job.reason, job.active_key), ("STOPPED", "retired_workflow", None)
+        )
+        self.assertEqual(CollectionBatch.objects.count(), 1)
+        self.assertEqual(BrandSuggestion.objects.get(pk=FIRST).status, "CONFIRMED")
 
     def test_machine_cannot_supply_confirmed_or_cross_video_suggestion(self):
-        _, credentials = self.active()
-        with self.assertRaises(ValidationError):
-            import io
-            import zipfile
+        import io
+        import zipfile
 
-            raw = bundle_bytes(brands=1, strict=True)
-            content = read_bundle(raw)
-            content["suggestions"][0]["status"] = "CONFIRMED"
-            # Public ingestion validation rejects the state before service registration.
-            with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                bodies = {name: z.read(name) for name in z.namelist()}
-            bodies["suggestions.jsonl"] = (json.dumps(content["suggestions"][0]) + "\n").encode()
-            manifest = json.loads(bodies["manifest.json"])
-            manifest["files"]["suggestions.jsonl"] = hashlib.sha256(
-                bodies["suggestions.jsonl"]
-            ).hexdigest()
-            bodies["manifest.json"] = json.dumps(manifest).encode()
-            output = io.BytesIO()
-            with zipfile.ZipFile(output, "w") as z:
-                for name, body in bodies.items():
-                    z.writestr(name, body)
-            read_bundle(output.getvalue())
+        _, credentials = self.active()
+        raw = bundle_bytes(brands=1, strict=True)
+        for changes in [{"status": "CONFIRMED"}, {"video_id": "LMNOPQRSTUV"}]:
+            with self.subTest(changes=changes):
+                content = read_bundle(raw)
+                content["suggestions"][0].update(changes)
+                with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                    bodies = {name: z.read(name) for name in z.namelist()}
+                bodies["suggestions.jsonl"] = (
+                    json.dumps(content["suggestions"][0]) + "\n"
+                ).encode()
+                manifest = json.loads(bodies["manifest.json"])
+                manifest["files"]["suggestions.jsonl"] = hashlib.sha256(
+                    bodies["suggestions.jsonl"]
+                ).hexdigest()
+                bodies["manifest.json"] = json.dumps(manifest).encode()
+                output = io.BytesIO()
+                with zipfile.ZipFile(output, "w") as z:
+                    for name, body in bodies.items():
+                        z.writestr(name, body)
+                with self.assertRaises(ValidationError):
+                    read_bundle(output.getvalue())
         self.assertFalse(CompanyAdvertisingEvidence.objects.exists())
         self.assertEqual(self.post("confirm", credentials).status_code, 404)
 
@@ -147,11 +198,9 @@ class CollectionTests(TestCase):
         self.assertEqual(
             self.post("finish", {**owned, "status": "COMPLETE"}).json()["status"], "STOPPED"
         )
-        # 종료된 수동 수집은 이어가지 않는다. 다른 작업 종류의 재개 경로는 유지한다.
-        with self.assertRaisesMessage(ValidationError, "수동 수집은 종료"):
-            control_job(self.operator, job.pk, "resume")
-        legacy_research_job(self.operator)
-        current = claim()
+        control_job(self.operator, job.pk, "resume")
+        current = claim(CAPABILITIES)
+        self.assertEqual(current["id"], str(job.pk))
         self.assertNotEqual(current["lease_token"], owned["lease_token"])
         self.operator.is_active = False
         self.operator.save()
@@ -252,6 +301,24 @@ class CollectionTests(TestCase):
         self.assertContains(stale, "다른 검수 결과가 저장되었습니다")
         self.assertEqual(BrandSuggestion.objects.get(pk=FIRST).status, "CONFIRMED")
 
+    def test_retired_enrichment_post_preserves_existing_review_and_creates_no_job(self):
+        import_bundle(self.operator, read_bundle(bundle_bytes(brands=1)))
+        row = BrandSuggestion.objects.get(pk=FIRST)
+        url = reverse("admin:advertiser_discovery") + "?candidate=" + FIRST
+        self.admin.get(url)
+        from django.conf import settings
+
+        token = self.admin.cookies[settings.ADMIN_CSRF_COOKIE_NAME].value
+        response = self.admin.post(
+            url,
+            {"action": "enrich", "csrfmiddlewaretoken": token, "brand": "변경되면 안 되는 이름"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "검수할 후보와 동작을 확인해 주세요")
+        row.refresh_from_db()
+        self.assertEqual((row.brand, row.revision, row.reviewed_at), ("브랜드A", 0, None))
+        self.assertFalse(CollectionJob.objects.exists())
+
     def test_legacy_manual_admin_can_add_new_brand_with_revision_guard(self):
         import_bundle(self.operator, read_bundle(bundle_bytes()))
         url = reverse("admin:advertiser_research_brandsuggestion_add")
@@ -290,12 +357,12 @@ class CollectionTests(TestCase):
         ):
             CollectorState.objects.filter(pk=1).update(
                 policy_version=2,
-                extraction_approved=True,
+                automatic_ready=True,
                 seen_at=timezone.now(),
                 **{
                     key: value
                     for key, value in values.items()
-                    if key not in {"policy_version", "extraction_approved", "seen_at"}
+                    if key not in {"policy_version", "automatic_ready", "seen_at"}
                 },
             )
             CollectorState.objects.filter(pk=1).update(**values)
@@ -321,7 +388,7 @@ class CollectionTests(TestCase):
         self.assertFalse(AdvertisingCandidate.objects.exists())
 
     def test_mismatched_disclosure_location_is_rejected(self):
-        job, _ = self.active()
+        job = legacy_research_job(self.operator)
         data = read_bundle(bundle_bytes(brands=1, strict=True))
         data["suggestions"][0]["evidence"]["source_field"] = "title"
         with self.assertRaises(ValidationError):

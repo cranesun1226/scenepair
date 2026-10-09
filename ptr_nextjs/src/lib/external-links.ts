@@ -25,14 +25,14 @@ export function youtubeVideoId(value: string | null | undefined): string | null 
   const href = safeExternalUrl(value);
   if (!href) return null;
   const url = new URL(href);
-  const host = url.hostname.replace(/^(www|m)\./, "");
+  const host = url.hostname.replace(/^(www|m|music)\./, "");
   const id =
     host === "youtu.be"
       ? url.pathname.split("/")[1]
       : host === "youtube.com"
         ? url.pathname === "/watch"
           ? url.searchParams.get("v")
-          : url.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1]
+          : url.pathname.match(/^\/(?:shorts|embed|live|v)\/([^/]+)\/?$/)?.[1]
         : null;
   return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
 }

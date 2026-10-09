@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { dateLabel } from "@/lib/creator-api";
 import { directoryExternalOpened } from "@/lib/directory-analytics";
 import { safeExternalUrl, youtubeThumbnail } from "@/lib/external-links";
 import type { PplVideo } from "@/lib/matching-api";
-import { DiscoveryAvatar } from "./discovery-shared";
+import { AdvertiserSourceLinks } from "./advertiser-source-links";
 
 /**
  * 썸네일은 광고주 상세를 여는 면이고, 원본 영상은 "YouTube ↗" 링크로 따로 연다.
@@ -46,37 +46,45 @@ function CardMedia({ item, onOpen }: { item: PplVideo; onOpen: (origin: HTMLElem
   );
 }
 
-/** 홈 피드와 탐색의 PPL 영상 결과가 같은 카드를 쓴다. 썸네일·브랜드를 누르면 광고주 상세를 연다. */
+/** 한 영상에 확인된 광고주들을 함께 보여 주고, 제안은 선택한 광고주로 이어 간다. */
 export function PplVideoCard({
   item,
-  selected,
+  selectedAdvertiserId,
   onSelect,
   proposeLabel,
 }: {
   item: PplVideo;
-  selected: boolean;
+  selectedAdvertiserId: string;
   onSelect: (advertiserId: string, origin: HTMLElement) => void;
-  /** 주면 카드 아래에 보조 버튼을 둔다. 전달 방식을 확인할 수 있는 광고주 상세를 먼저 연다. */
   proposeLabel?: string;
 }) {
-  const keywords = item.keywords || [];
+  const list = useRef<HTMLUListElement>(null);
+  const advertisers = item.advertisers?.length
+    ? item.advertisers
+    : [
+        {
+          ...item.advertiser,
+          promoted_names: item.promoted_names || [item.brand || item.advertiser.name],
+          products: item.product ? [item.product] : [],
+          keywords: item.keywords || [],
+          source_links: item.source_links || [],
+        },
+      ];
+  const selected = advertisers.some((row) => row.id === selectedAdvertiserId);
   return (
-    <li className="home-card" data-selected={selected || undefined}>
-      <CardMedia item={item} onOpen={(origin) => onSelect(item.advertiser.id, origin)} />
-      <button
-        type="button"
-        className="home-card-brand"
-        onClick={(event) => onSelect(item.advertiser.id, event.currentTarget)}
-      >
-        <DiscoveryAvatar
-          src={item.advertiser.logo_url}
-          name={item.advertiser.name}
-          company
-          variant="compact"
-        />
-        <span>{item.advertiser.name}</span>
-        <span className="sr-only"> 상세 보기</span>
-      </button>
+    <li className="home-card" data-selected={selected || undefined} data-video-id={item.video_id}>
+      <CardMedia
+        item={item}
+        onOpen={(origin) => {
+          if (advertisers.length === 1) onSelect(advertisers[0].id, origin);
+          else {
+            list.current?.scrollIntoView({ block: "nearest" });
+            list.current
+              ?.querySelector<HTMLButtonElement>("button")
+              ?.focus({ preventScroll: true });
+          }
+        }}
+      />
       <p className="home-card-title">{item.title || "YouTube 영상"}</p>
       <p className="home-card-meta">
         {[
@@ -87,24 +95,49 @@ export function PplVideoCard({
           .filter(Boolean)
           .join(" · ")}
       </p>
-      {item.product ? <p className="home-card-product">{item.product}</p> : null}
-      {keywords.length ? (
-        <ul className="keyword-chips" aria-label="홍보 대상 키워드">
-          {keywords.map((keyword) => (
-            <li key={keyword}>{keyword}</li>
-          ))}
-        </ul>
+      {advertisers.length > 1 ? (
+        <p className="home-card-meta">영상 속 광고주 {advertisers.length}곳</p>
       ) : null}
-      {proposeLabel ? (
-        <button
-          type="button"
-          className="button quiet home-card-propose"
-          aria-label={`${item.advertiser.name} ${proposeLabel}`}
-          onClick={(event) => onSelect(item.advertiser.id, event.currentTarget)}
-        >
-          {proposeLabel}
-        </button>
-      ) : null}
+      <ul ref={list} className="home-card-advertisers" aria-label="영상 속 광고주">
+        {advertisers.map((row) => (
+          <li key={row.id} data-selected={row.id === selectedAdvertiserId || undefined}>
+            <button
+              type="button"
+              className="home-card-brand"
+              onClick={(event) => onSelect(row.id, event.currentTarget)}
+            >
+              <span>{row.name}</span>
+              <span className="sr-only"> 상세 보기</span>
+            </button>
+            {row.promoted_names.filter((name) => name !== row.name).length ? (
+              <p className="home-card-product">
+                {row.promoted_names.filter((name) => name !== row.name).join(" · ")}
+              </p>
+            ) : null}
+            {row.products.length ? (
+              <p className="home-card-product">{row.products.join(" · ")}</p>
+            ) : null}
+            {row.keywords.length ? (
+              <ul className="keyword-chips" aria-label="홍보 대상 키워드">
+                {row.keywords.map((keyword) => (
+                  <li key={keyword}>{keyword}</li>
+                ))}
+              </ul>
+            ) : null}
+            <AdvertiserSourceLinks links={row.source_links} />
+            {proposeLabel ? (
+              <button
+                type="button"
+                className="button quiet home-card-propose"
+                aria-label={`${row.name} ${proposeLabel}`}
+                onClick={(event) => onSelect(row.id, event.currentTarget)}
+              >
+                {proposeLabel}
+              </button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </li>
   );
 }
