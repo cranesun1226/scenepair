@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { latestPplVideo, safeExternalUrl, youtubeChannelUrl } from "../src/lib/external-links.ts";
+import {
+  latestPplVideo,
+  safeExternalUrl,
+  youtubeChannelUrl,
+  youtubeThumbnail,
+  youtubeVideoId,
+} from "../src/lib/external-links.ts";
 
 test("등록 사이트의 HTTP(S) 주소만 외부 링크로 사용한다", () => {
   assert.equal(safeExternalUrl("https://company.example/path"), "https://company.example/path");
@@ -61,4 +67,18 @@ test("PPL 링크는 YouTube 근거의 안전한 외부 주소만 선택한다", 
   const valid = evidence();
   assert.equal(latestPplVideo([...invalid, valid]), valid);
   assert.equal(latestPplVideo([]), null);
+});
+
+test("YouTube 영상 ID는 알려진 주소 형식에서만 꺼낸다", () => {
+  assert.equal(youtubeVideoId("https://www.youtube.com/watch?v=ABCDEFGHIJK&t=45s"), "ABCDEFGHIJK");
+  assert.equal(youtubeVideoId("https://youtu.be/ABCDEFGHIJK?t=1"), "ABCDEFGHIJK");
+  assert.equal(youtubeVideoId("https://m.youtube.com/shorts/ABCDEFGHIJK"), "ABCDEFGHIJK");
+  assert.equal(youtubeVideoId("https://www.youtube.com/watch?v=short"), null);
+  assert.equal(youtubeVideoId("https://evil.example/watch?v=ABCDEFGHIJK"), null);
+  assert.equal(youtubeVideoId("https://user:secret@youtu.be/ABCDEFGHIJK"), null);
+  assert.equal(
+    youtubeThumbnail("https://youtu.be/ABCDEFGHIJK"),
+    "https://i.ytimg.com/vi/ABCDEFGHIJK/mqdefault.jpg",
+  );
+  assert.equal(youtubeThumbnail(""), null);
 });

@@ -33,6 +33,12 @@ RELATION_VERSION = 7
 COMPANY_VERSION = 4
 
 
+def brand_keywords(llm):
+    """방금 판정한 영상의 브랜드별 키워드. 형식이 다르면 비운다."""
+    value = getattr(llm, "last_keywords", None)
+    return dict(value) if isinstance(value, dict) else {}
+
+
 def relation_retention_days(record):
     """재개된 페이지도 실제 API 수집 시각부터 30일만 원문을 보관한다."""
     try:
@@ -282,8 +288,13 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                             supplemental_queried = False
                             cached_relations = cache.get(relation_key)
                             relations = None
+                            # 브랜드별 홍보 대상 키워드. 관계 판정과 같은 호출에서 받아 함께 캐시한다.
+                            keywords = {}
                             if isinstance(cached_relations, dict):
                                 relations = cached_relations["relations"]
+                                cached_keywords = cached_relations.get("keywords")
+                                if isinstance(cached_keywords, dict):
+                                    keywords = dict(cached_keywords)
                                 record["supplemental_sources"] = cached_relations.get(
                                     "supplemental_sources", []
                                 )
@@ -311,6 +322,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                     }
                             if relations is None:
                                 relations = llm.relations(record)
+                                keywords = brand_keywords(llm)
                                 result["initial_relations"] = relations
                                 candidates = (
                                     list(getattr(llm, "last_candidates", []))
@@ -331,6 +343,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                         record["supplemental_sources"] = sources
                                         previous = relations
                                         relations = llm.relations(record)
+                                        keywords = {**keywords, **brand_keywords(llm)}
                                         names = {canonical(r["brand"]) for r in relations}
                                         relations = (
                                             relations
@@ -352,6 +365,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                     relation_key,
                                     {
                                         "relations": relations,
+                                        "keywords": keywords,
                                         "supplemental_sources": record.get(
                                             "supplemental_sources", []
                                         ),
@@ -429,6 +443,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                     "relation": relation,
                                     "relationship": relationship_attributes(relation["kind"]),
                                 }
+                                if keywords.get(canonical(relation["brand"])):
+                                    item["keywords"] = keywords[canonical(relation["brand"])]
                                 result["relations"].append(item)
                                 try:
                                     if relation["kind"] in {"PAID", "AD_LINK"}:

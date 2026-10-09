@@ -40,6 +40,7 @@ export default defineConfig([
     // Local blob previews and external thumbnails use direct images with fallback handling.
     files: [
       "src/components/business-logo-field.tsx",
+      "src/components/advertiser-detail.tsx",
       "src/components/creator-channel-videos.tsx",
       "src/components/identity-avatar.tsx",
     ],

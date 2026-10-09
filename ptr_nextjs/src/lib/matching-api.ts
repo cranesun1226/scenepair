@@ -326,6 +326,8 @@ export type AdvertisingEvidence = {
   checked_on: string;
   brand?: string;
   product?: string;
+  /** 자동 확인 근거의 홍보 대상 키워드. 고정 분류가 아니다. */
+  keywords?: string[];
   verification?: "AUTOMATIC" | "REVIEWED";
 };
 export type MatchingNotification = {
@@ -447,9 +449,43 @@ export type Advertiser = {
   account_linked?: boolean;
   delivery_available?: boolean;
   eligible: boolean;
+  /** 목록 응답에만 있다. 표시 가능한 YouTube PPL 근거 수와 최근 확인일. */
+  ppl_videos?: number;
+  last_ppl_checked_on?: string | null;
+  /** 목록 응답의 대표 키워드와, 검색할 때 이 광고주가 나온 이유. */
+  keywords?: string[];
+  match?: SearchMatch | null;
   evidence: AdvertisingEvidence[];
   my_pitch?: DirectoryPitch | null;
   contact_thread?: ContactThread | null;
+};
+export type AdvertiserBrief = { id: string; name: string; logo_url: string | null };
+export type SearchMatch = {
+  field: "name" | "brand" | "keyword" | "product" | "title" | "description";
+  value: string;
+};
+export type PplVideo = AdvertisingEvidence & { confirmed_at: string; advertiser: AdvertiserBrief };
+/** 인플루언서 홈. 모든 수치는 포투런이 확인한 시각 기준이다. */
+export type CreatorHomeData = {
+  updated_at: string | null;
+  window_days: number;
+  feed: {
+    new_24h: number;
+    items: PplVideo[];
+  };
+  brands: {
+    advertiser: AdvertiserBrief;
+    videos: number;
+    channels: number;
+    last_checked_on: string | null;
+  }[];
+  new_brands: { advertiser: AdvertiserBrief; first_checked_on: string }[];
+  keywords: {
+    days: number;
+    sample: number;
+    minimum: number;
+    items: { keyword: string; videos: number }[];
+  };
 };
 export type CollaborationTerms = {
   product_name: string;

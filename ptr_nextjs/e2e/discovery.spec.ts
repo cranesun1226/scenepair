@@ -56,8 +56,9 @@ for (const role of ["business", "creator"] as const) {
           "true",
         );
       } else {
-        await expect(row.getByRole("link", { name: "공식 사이트" })).toBeVisible();
-        await expect(row.getByRole("button", { name: /기업 보기|기업 접기/ })).toHaveCount(0);
+        // 광고주는 한 줄씩 비교한다. 공식 사이트는 상세 패널에서 연다.
+        await expect(row.getByRole("link", { name: "공식 사이트" })).toHaveCount(0);
+        await expect(row.getByRole("button", { name: /상세 보기/ })).toBeVisible();
         const market = page.locator(".advertiser-discovery");
         const marketBox = (await market.boundingBox())!;
         const contentBox = await page.locator(".console-content").evaluate((element) => ({
@@ -68,44 +69,25 @@ for (const role of ["business", "creator"] as const) {
           Math.abs(marketBox.width - (contentBox.width - 2 * contentBox.padding)),
         ).toBeLessThanOrEqual(1);
         const list = market.locator(".discovery-list");
-        const columns = await list.evaluate(
-          (element) => getComputedStyle(element).gridTemplateColumns.split(" ").length,
+        expect(await list.evaluate((element) => getComputedStyle(element).flexDirection)).toBe(
+          "column",
         );
-        expect(columns).toBe(marketBox.width >= 900 ? 2 : 1);
         const first = (await row.locator(".discovery-actions .button").boundingBox())!;
         for (const item of await market.locator("article.advertiser-row").all()) {
           const action = (await item.locator(".discovery-actions .button").boundingBox())!;
           const box = (await item.boundingBox())!;
-          const inset = await item.evaluate(
-            (element) =>
-              parseFloat(getComputedStyle(element).paddingRight) +
-              parseFloat(getComputedStyle(element).borderRightWidth),
-          );
-          expect(Math.abs(action.x + action.width - box.x - box.width + inset)).toBeLessThanOrEqual(
+          expect(Math.abs(action.x + action.width - (first.x + first.width))).toBeLessThanOrEqual(
             1,
           );
-          expect(action.width).toBeGreaterThanOrEqual(104);
+          expect(action.x + action.width).toBeLessThanOrEqual(box.x + box.width);
+          expect(action.height).toBeGreaterThanOrEqual(44);
         }
-        const identity = (await row.locator(".discovery-row-main").boundingBox())!;
-        const links = (await row.locator(".advertiser-links").boundingBox())!;
-        if (marketBox.width < 600) {
-          expect(first.y).toBeGreaterThanOrEqual(links.y + links.height);
-        } else {
-          expect(first.x).toBeGreaterThanOrEqual(links.x + links.width);
-          expect(first.y).toBeLessThan(links.y + links.height);
-        }
+        const identity = (await row.locator(".advertiser-info").boundingBox())!;
+        expect(first.x).toBeGreaterThanOrEqual(identity.x + identity.width - 1);
         const heading = (await market.getByRole("heading", { name: "광고주 탐색" }).boundingBox())!;
         const count = (await market.locator(".discovery-count").boundingBox())!;
         expect(count.x).toBeGreaterThan(heading.x + heading.width);
         expect(count.y).toBeLessThan(heading.y + heading.height);
-        const externalLinks = await row.getByRole("link").all();
-        for (const link of externalLinks) {
-          const box = (await link.boundingBox())!;
-          expect(box.height).toBeGreaterThanOrEqual(44);
-          expect(Math.abs(box.y - links.y)).toBeLessThanOrEqual(1);
-        }
-        expect(links.y).toBeGreaterThanOrEqual(identity.y + identity.height);
-        expect(Math.abs(links.x - identity.x)).toBeLessThanOrEqual(1);
         const search = (await market.locator(".market-keyword-search").boundingBox())!;
         const filter = (await market
           .getByRole("checkbox", { name: "진행 중 제외", exact: true })
@@ -205,7 +187,8 @@ test("creator loading preserves the responsive frame and hides stale rows when f
     await route.fulfill({ response });
   });
   await page.goto(`${creatorUrl}/?tab=market`);
-  const market = page.locator(".advertiser-discovery");
+  // 스트리밍 중 숨겨진 서버 사본은 제외하고 실제로 보이는 탐색만 측정한다.
+  const market = page.locator(".advertiser-discovery:visible");
   const list = market.getByRole("group", { name: "광고주 목록" });
   await expect(market.getByRole("combobox", { name: /제안 채널/ })).toBeVisible();
   await expect(list.locator(".advertiser-skeleton")).toHaveCount(4);
@@ -312,11 +295,15 @@ test("advertiser search details and proposal preserve the result context without
     window: window.scrollY,
     main: document.querySelector(".console-main")?.scrollTop || 0,
   }));
+  // 상세는 넓은 화면에서 우측 패널, 좁은 화면에서 시트로 열리고 뒤로 가기로 닫힌다.
+  const panel = page.getByRole("dialog", { name: "광고주 상세" });
+  const back = panel.getByRole("button", { name: "목록으로 돌아가기" });
   await row.getByRole("button", { name: /상세 보기/ }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(back).toBeVisible();
   await expect(page).toHaveURL(/advertiser=/);
+  await expect(row).toHaveAttribute("data-selected", "true");
   await page.goBack();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(back).toHaveCount(0);
   expect(page.url()).toBe(resultsUrl);
   expect(
     await page.evaluate(() => ({
@@ -325,25 +312,22 @@ test("advertiser search details and proposal preserve the result context without
     })),
   ).toEqual(scrollBefore);
   await page.goForward();
-  await expect(page.getByRole("button", { name: "검색 결과로 돌아가기" })).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "제안하기", exact: true }).click();
+  await expect(back).toBeVisible();
+  const proposal = page.getByRole("dialog", { name: /역제안/ });
+  await panel.getByRole("button", { name: "이 브랜드에 제안하기" }).click();
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "닫기", exact: true }).click();
-  await expect(page.getByRole("button", { name: "검색 결과로 돌아가기" })).toBeVisible();
-  await page.getByRole("button", { name: "검색 결과로 돌아가기" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await proposal.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(back).toBeVisible();
+  await back.click();
+  await expect(back).toHaveCount(0);
   await row.getByRole("button", { name: "제안하기", exact: true }).click();
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
-  await expect(
-    page.getByRole("dialog").getByRole("button", { name: "제안하기", exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("dialog").getByRole("checkbox")).toBeEnabled();
+  await expect(proposal.getByRole("button", { name: "제안하기", exact: true })).toBeVisible();
+  await expect(proposal.getByRole("checkbox")).toBeEnabled();
   await page.screenshot({ path: info.outputPath("proposal-recipient.png"), fullPage: true });
-  await page.getByRole("dialog").getByRole("button", { name: "닫기", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await proposal.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(proposal).toHaveCount(0);
   await row.getByRole("button", { name: "제안하기", exact: true }).click();
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
-  await expect(
-    page.getByRole("dialog").getByRole("button", { name: "제안하기", exact: true }),
-  ).toBeVisible();
+  await expect(proposal.getByRole("button", { name: "제안하기", exact: true })).toBeVisible();
 });

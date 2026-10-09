@@ -61,9 +61,14 @@ test("advertiser discovery shows external links without company expansion", asyn
   await expect.poll(() => new URL(page.url()).searchParams.has("budget_min")).toBe(false);
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
   await expect(row.getByRole("button", { name: /기업 보기|기업 접기/ })).toHaveCount(0);
-  await expect(row.getByRole("link", { name: /공식 사이트/ })).toHaveAttribute("target", "_blank");
-  // 격리 QA의 YouTube 목적별 공개 승인은 기본 off다. 공식 사이트는 보이고 PPL 링크는 숨긴다.
-  await expect(row.getByRole("link", { name: /최근 PPL/ })).toHaveCount(0);
+  // 공식 사이트는 행이 아니라 상세 패널에서 새 탭으로 연다.
+  await expect(row.getByRole("link", { name: /공식 사이트/ })).toHaveCount(0);
+  await row.getByRole("button", { name: /상세 보기/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "광고주 상세" }).getByRole("link", { name: /공식 사이트/ }),
+  ).toHaveAttribute("target", "_blank");
+  if (await page.getByRole("button", { name: "광고주 상세 닫기" }).isVisible())
+    await page.getByRole("button", { name: "광고주 상세 닫기" }).click();
   const filter = page.getByRole("button", { name: "필터", exact: true });
   if (await filter.isVisible()) await filter.click();
   await page.getByRole("button", { name: "진행 중 제외 안내" }).click();
@@ -177,13 +182,15 @@ test("advertiser rows remain readable with keyboard, reduced motion and high con
   const row = page.locator(".advertiser-row").first();
   const action = row.getByRole("button", { name: /제안하기|대화 이어가기/ });
   await expect(action).toBeEnabled();
-  const website = row.getByRole("link", { name: "공식 사이트" });
-  await website.focus();
-  await expect(website).toBeFocused();
-  await expect(row.getByRole("link", { name: /PPL/ })).toHaveCount(0);
-  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
-  await expect(row.getByRole("button", { name: /상세 보기/ })).toBeFocused();
-  await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  // 공식 사이트는 상세 패널로 옮겼다. 행은 이름(상세) → 대표 영상 → 제안 순서로 이동한다.
+  await expect(row.getByRole("link", { name: "공식 사이트" })).toHaveCount(0);
+  const details = row.getByRole("button", { name: /상세 보기/ });
+  await details.focus();
+  await expect(details).toBeFocused();
+  for (let step = 0; step < 2; step += 1) {
+    if (await action.evaluate((node) => node === document.activeElement)) break;
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+  }
   await expect(action).toBeFocused();
   const border = await row.evaluate((element) =>
     parseFloat(getComputedStyle(element).borderBottomWidth),
@@ -360,9 +367,14 @@ test("이전 기업 링크는 기업명 검색과 기본 외부 링크로 이어
     "aria-busy",
     "false",
   );
-  await expect(page.getByLabel("기업 검색")).toHaveValue("QA 승인 광고주");
+  await expect(page.locator(".advertiser-discovery:visible").getByLabel("기업 검색")).toHaveValue(
+    "QA 승인 광고주",
+  );
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 승인 광고주" });
-  await expect(row.getByRole("link", { name: "공식 사이트" })).toBeVisible();
+  await expect(row).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "광고주 상세" }).getByRole("link", { name: /공식 사이트/ }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: /기업 보기|기업 접기/ })).toHaveCount(0);
   await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("QA 승인 광고주");
 });
@@ -433,31 +445,28 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   );
   await page.goto(`${creatorUrl}/?tab=market`);
   const latest = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
-  await expect(
-    latest.getByRole("link", { name: `최근 PPL: ${longTitle}`, exact: true }),
-  ).toBeVisible();
-  await expect(latest.getByRole("link")).toHaveCount(2);
+  // 최신 YouTube PPL 하나만 썸네일 링크로 보이고, 공식 사이트는 상세 패널에서 연다.
+  const thumbnail = latest.getByRole("link", {
+    name: `PPL 영상 보기: ${longTitle}`,
+    exact: true,
+  });
+  await expect(thumbnail).toBeVisible();
+  await expect(latest.getByRole("link")).toHaveCount(1);
   await expect(latest.locator(".advertiser-products")).toHaveText(description);
-  await expect(latest.locator(".advertiser-products")).toHaveCSS("-webkit-line-clamp", "2");
   await expect(latest.locator('.discovery-avatar[data-image-state="fallback"]')).toContainText(
     "로고 없음",
   );
-  await expect(page.locator(".advertiser-directory-notice")).toHaveCount(0);
-  // Approved UI removed the global notice; official rows and proposal modals retain their own notices.
-  await expect(latest).not.toContainText("운영팀 등록");
-  await expect(latest).not.toContainText("계정 미연결");
-  await expect(latest).not.toContainText("현재 협업 의사는 확인되지");
+  // 공개의 의미는 목록 위에서 한 번만 안내하고 행마다 반복하지 않는다.
+  await expect(page.locator(".advertiser-notice")).toHaveCount(1);
+  await expect(latest).not.toContainText("협업 의사·모집·가입 여부 미확인");
   const missing = page.locator(".advertiser-row").filter({ hasText: "게시일·제목 없는 기업" });
   await expect(
-    missing.getByRole("link", { name: "PPL 영상: YouTube 영상", exact: true }),
+    missing.getByRole("link", { name: "PPL 영상 보기: YouTube 영상", exact: true }),
   ).toBeVisible();
-  await expect(
-    missing.getByRole("link", { name: "PPL 영상: YouTube 영상", exact: true }),
-  ).toHaveText("PPL 사례↗");
   await expect(missing.getByRole("link")).toHaveCount(1);
-  await expect(
-    page.locator(".advertiser-row").filter({ hasText: "사이트만 있는 기업" }).getByRole("link"),
-  ).toHaveCount(1);
+  const siteOnly = page.locator(".advertiser-row").filter({ hasText: "사이트만 있는 기업" });
+  await expect(siteOnly.getByRole("link")).toHaveCount(0);
+  await expect(siteOnly).toContainText("PPL 이력 확인 전");
   await expect(
     page.locator(".advertiser-row").filter({ hasText: "유효한 링크 없는 기업" }).getByRole("link"),
   ).toHaveCount(0);
@@ -474,25 +483,13 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
     expect(action.x + action.width).toBeLessThanOrEqual(row.x + row.width);
     expect(action.y).toBeGreaterThanOrEqual(row.y);
     expect(action.y + action.height).toBeLessThanOrEqual(row.y + row.height);
-    const website = (await latest.getByRole("link", { name: "공식 사이트" }).boundingBox())!;
-    const ppl = (await latest
-      .getByRole("link", { name: `최근 PPL: ${longTitle}`, exact: true })
-      .boundingBox())!;
-    expect(ppl.y).toBeGreaterThanOrEqual(website.y);
-    expect(ppl.x + ppl.width).toBeLessThanOrEqual(
-      (await latest.boundingBox())!.x + (await latest.boundingBox())!.width,
-    );
-    const details = (await latest.getByRole("button", { name: /상세 보기/ }).boundingBox())!;
-    for (const link of [website, ppl, details]) {
-      expect(link.y).toBeGreaterThanOrEqual(row.y);
-      expect(link.y + link.height).toBeLessThanOrEqual(row.y + row.height);
-      expect(
-        action.x + action.width <= link.x + 1 ||
-          link.x + link.width <= action.x + 1 ||
-          action.y + action.height <= link.y + 1 ||
-          link.y + link.height <= action.y + 1,
-      ).toBe(true);
-    }
+    const media = (await thumbnail.boundingBox())!;
+    expect(
+      action.x + action.width <= media.x + 1 ||
+        media.x + media.width <= action.x + 1 ||
+        action.y + action.height <= media.y + 1 ||
+        media.y + media.height <= action.y + 1,
+    ).toBe(true);
     await page.screenshot({
       path: info.outputPath(`advertiser-links-${width}.png`),
       fullPage: true,
@@ -550,7 +547,10 @@ test("대화에서 돌아오면 탐색 검색·페이지·스크롤을 복원한
   await expect(page).toHaveURL(/tab=workspace/);
   await page.goBack();
   await expect(page.locator(".advertiser-row")).toHaveCount(20);
-  await expect(page.getByLabel("기업 검색")).toHaveValue("QA");
+  // 스트리밍 중 숨겨진 서버 사본이 아니라 보이는 검색창의 값을 확인한다.
+  await expect(page.locator(".advertiser-discovery:visible").getByLabel("기업 검색")).toHaveValue(
+    "QA",
+  );
   await expect.poll(async () => Math.abs((await scrollTop()) - top)).toBeLessThanOrEqual(2);
   const filter = page.getByRole("button", { name: "필터", exact: true });
   if (await filter.isVisible()) await filter.click();

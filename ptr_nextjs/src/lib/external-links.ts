@@ -20,6 +20,29 @@ export function youtubeChannelUrl(id: string | null | undefined): string | null 
   return id ? `https://www.youtube.com/channel/${encodeURIComponent(id)}` : null;
 }
 
+/** YouTube 영상 주소에서 11자리 영상 ID만 꺼낸다. 다른 호스트·형식은 무시한다. */
+export function youtubeVideoId(value: string | null | undefined): string | null {
+  const href = safeExternalUrl(value);
+  if (!href) return null;
+  const url = new URL(href);
+  const host = url.hostname.replace(/^(www|m)\./, "");
+  const id =
+    host === "youtu.be"
+      ? url.pathname.split("/")[1]
+      : host === "youtube.com"
+        ? url.pathname === "/watch"
+          ? url.searchParams.get("v")
+          : url.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1]
+        : null;
+  return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+}
+
+/** YouTube가 공개 제공하는 영상 썸네일. 영상 링크와 함께만 표시한다. */
+export function youtubeThumbnail(value: string | null | undefined): string | null {
+  const id = youtubeVideoId(value);
+  return id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : null;
+}
+
 /** 게시일을 우선하고, 게시일이 없거나 같으면 광고 이력 확인일로 비교한다. */
 export function latestPplVideo(
   evidence: readonly AdvertisingEvidence[],

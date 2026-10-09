@@ -1472,3 +1472,46 @@ def test_zero_transcript_budget_skips_fetch_and_continues_to_next_video(tmp_path
         "ABCDEFGHIJK",
         "LMNOPQRSTUV",
     }
+
+
+def test_brand_keywords_ride_with_results_and_relation_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    llm = Mock()
+    llm.relations.return_value = [relation()]
+    llm.last_keywords = {"브랜드a": ["선크림", "자외선 차단제"]}
+    research = Mock()
+    research.investigate.side_effect = LLMError("company_unidentified")
+    monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
+    monkeypatch.setattr(
+        "automation.collector.automatic_worker.AutomaticCompanyResearch",
+        lambda *args, **kwargs: research,
+    )
+    remote, budget = Mock(), Mock()
+    budget.stats = {}
+    remote.post.return_value = {"held": 1}
+    with Store(tmp_path) as store:
+        for attempt in ("first", "cached"):
+            run = store.new_run(utcnow() - timedelta(days=1), utcnow(), tmp_path / "exports")
+            store.save_job(
+                run["id"],
+                {
+                    "key": "refresh:" + attempt,
+                    "done": False,
+                    "records": [record()],
+                    "next_token": None,
+                    "index": 0,
+                },
+            )
+            job = {
+                "id": "job-" + attempt,
+                "lease_token": "lease",
+                "options": {"version": 1, "days": 1, "min_views": 1},
+                "checkpoint": {"run_id": run["id"]},
+            }
+            run_automatic(remote, job, store, Mock(), budget, lambda *args: None)
+            item = remote.post.call_args.args[1]["result"]["relations"][0]
+            assert item["relation"] == relation()
+            assert item["keywords"] == ["선크림", "자외선 차단제"]
+            llm.last_keywords = {}
+    # 두 번째 실행은 같은 원문의 관계 캐시와 키워드를 재사용하고 판정을 다시 부르지 않는다.
+    assert llm.relations.call_count == 1

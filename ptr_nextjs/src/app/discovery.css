@@ -587,93 +587,101 @@
   display: block;
 }
 
-/* 탐색도 채팅·채널의 본문 프레임을 사용하고, 실제 가용 폭에 따라 재배치한다. */
+/* 광고주 탐색: 한 줄에 로고·이름·PPL 근거·대표 영상·전달 방식·버튼. 상세는 우측 패널에서 본다. */
 .advertiser-discovery {
   width: 100%;
 }
 .console[data-console-role="creator"] .discovery.advertiser-discovery > .advertiser-heading {
   justify-content: flex-start;
   align-items: baseline;
-  gap: 8px 12px;
-  margin-bottom: 24px;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-5);
 }
 .advertiser-discovery .advertiser-heading .discovery-count {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   min-width: 3ch;
 }
 .advertiser-discovery .discovery-toolbar {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px 16px;
-  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 .advertiser-discovery .discovery-toolbar .market-keyword-search {
-  grid-column: 1 / -1;
+  flex: none;
   width: 100%;
   max-width: none;
 }
-.advertiser-discovery .discovery-toolbar > .select-field {
-  width: min(100%, 280px);
-  justify-self: end;
-}
 .advertiser-discovery .filter-keyword input {
-  height: 44px;
+  height: var(--control-height);
   line-height: 1.25;
+}
+.advertiser-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+.advertiser-filters > .select-field {
+  width: auto;
+  min-width: 0;
 }
 .advertiser-contact-filter {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 44px;
+  min-height: var(--control-height);
 }
 .advertiser-contact-filter .consent {
   align-items: center;
   margin: 0;
 }
-/* 기업 정보, 확인 링크, 역제안을 한 카드에서 읽는 순서대로 배치한다. */
+.advertiser-notice {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--neutral-soft);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
 .advertiser-discovery .discovery-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
   border: 0;
+  border-top: 1px solid var(--line);
 }
 .advertiser-discovery .discovery-list > .empty-state {
-  grid-column: 1 / -1;
+  margin-top: var(--space-4);
 }
 .advertiser-discovery .discovery-row:is(.advertiser-row, .advertiser-skeleton) {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  align-content: start;
-  gap: 16px 12px;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
+  grid-template-columns: 48px minmax(0, 1fr) 112px 112px auto;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-4) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
 }
-.advertiser-discovery .discovery-row-main {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
-  align-content: start;
-  gap: 6px 12px;
+.advertiser-discovery .advertiser-row {
+  cursor: pointer;
 }
-.advertiser-discovery .discovery-identity {
-  display: contents;
+.advertiser-discovery .advertiser-row:hover,
+.advertiser-discovery .advertiser-row[data-selected] {
+  background: var(--focus-surface);
 }
-.advertiser-discovery .discovery-identity:hover strong {
-  text-decoration: none;
-}
-.advertiser-discovery .discovery-avatar {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  align-self: start;
-  width: 56px;
-  height: 56px;
-  flex-basis: 56px;
-  font-size: var(--text-lg);
+.advertiser-discovery .discovery-row > .discovery-avatar {
+  width: 48px;
+  height: 48px;
+  flex-basis: 48px;
   border-radius: var(--radius-lg);
+}
+/* 이미지가 도착하기 전에도 로고 자리가 빈 흰 상자로 보이지 않게 한다. */
+.discovery-avatar.company[data-image-state="available"] {
+  background: var(--neutral-soft);
 }
 .identity-avatar-fallback {
   display: flex;
@@ -698,131 +706,136 @@
   font-size: clamp(11px, calc(var(--avatar-size) * 0.4), 12px);
   gap: 1px;
 }
-.advertiser-discovery .discovery-name,
-.advertiser-products {
-  grid-column: 2;
-}
-.advertiser-discovery .discovery-name strong {
-  font-size: var(--text-lg);
-}
-.advertiser-products {
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  color: var(--muted);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.advertiser-discovery .discovery-description {
-  grid-column: 1 / -1;
-  margin: 10px 0 0;
-  font-size: var(--text-md);
-  line-height: 1.65;
-  color: var(--body);
-  -webkit-line-clamp: 3;
-}
-.advertiser-links {
-  grid-column: 1;
-  grid-row: 2;
+.advertiser-info {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
-.advertiser-links .button {
-  gap: 5px;
-  min-height: var(--control-height);
-  min-width: 0;
+.advertiser-name {
+  align-self: flex-start;
   max-width: 100%;
-  padding: 9px 12px;
-  font-size: var(--text-sm);
-  border-color: var(--line-strong);
-}
-.advertiser-links .button:hover {
-  background: var(--brand-soft);
-}
-.advertiser-video-title {
-  flex: 1 1 100%;
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--text-xs);
+  /* 글자 크기는 그대로 두고 누르는 영역만 44px로 넓힌다. */
+  padding: 10px 0;
+  margin-block: -10px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.advertiser-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.advertiser-signal {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--body);
+}
+.advertiser-signal--quiet {
+  color: var(--muted);
+}
+.advertiser-products {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.advertiser-media {
+  display: flex;
+  min-width: 0;
+}
+.advertiser-thumb {
+  display: block;
+  width: 112px;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-sm);
+  background: var(--neutral-soft);
+  overflow: hidden;
+}
+.advertiser-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.advertiser-thumb--compact {
+  flex: none;
+  width: 80px;
+}
+.advertiser-status {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.advertiser-status--ok,
+.advertiser-status--wait {
+  justify-self: start;
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+}
+.advertiser-status--ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.advertiser-status--wait {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
 .advertiser-discovery .discovery-actions {
-  grid-column: 2;
-  grid-row: 2;
-  align-self: start;
   justify-self: end;
   width: auto;
 }
-.advertiser-discovery .discovery-actions .button.primary {
-  width: auto;
+.advertiser-discovery .discovery-actions .button {
   min-width: 104px;
-  flex: 0 0 auto;
   font-size: var(--text-sm);
 }
-@container (min-width: 860px) {
-  .advertiser-discovery .discovery-toolbar {
-    grid-template-columns: minmax(280px, 420px) auto minmax(0, 240px);
-    justify-content: start;
-  }
-  .advertiser-discovery .discovery-toolbar .market-keyword-search {
-    grid-column: 1;
-  }
-  .advertiser-discovery .discovery-toolbar > .select-field {
-    width: 100%;
-  }
-}
-@container (min-width: 900px) {
-  .advertiser-discovery .discovery-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container (max-width: 599px) {
-  .advertiser-discovery .discovery-toolbar {
-    column-gap: 12px;
-  }
-  .advertiser-discovery .discovery-toolbar > .select-field {
-    width: 100%;
-  }
-  .advertiser-discovery .discovery-toolbar .select-prefix {
-    display: none;
-  }
-  .advertiser-discovery .discovery-toolbar .select-trigger {
-    padding-inline: 12px;
-    gap: 12px;
-  }
+@container (max-width: 759px) {
   .advertiser-discovery .discovery-row:is(.advertiser-row, .advertiser-skeleton) {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-    padding: 16px;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "logo info action"
+      "logo media status";
+    align-items: start;
+    gap: var(--space-2) var(--space-3);
   }
-  .advertiser-discovery .discovery-row-main {
-    grid-template-columns: 48px minmax(0, 1fr);
-    column-gap: 10px;
+  .advertiser-discovery .discovery-row > .discovery-avatar {
+    grid-area: logo;
+    width: 44px;
+    height: 44px;
+    flex-basis: 44px;
   }
-  .advertiser-discovery .discovery-avatar {
-    width: 48px;
-    height: 48px;
-    flex-basis: 48px;
+  .advertiser-info {
+    grid-area: info;
   }
-  .advertiser-discovery .advertiser-links {
-    grid-column: 1;
-    grid-row: 2;
+  .advertiser-media {
+    grid-area: media;
+  }
+  .advertiser-status {
+    grid-area: status;
+    align-self: center;
+    justify-self: end;
   }
   .advertiser-discovery .discovery-actions {
-    grid-column: 1;
-    grid-row: 3;
-    justify-self: stretch;
-    width: 100%;
+    grid-area: action;
   }
-  .advertiser-discovery .discovery-actions .button.primary {
-    width: 100%;
+  .advertiser-discovery .discovery-actions .button {
+    min-width: 0;
+  }
+  .advertiser-media:empty {
+    display: none;
   }
 }
 /* 슬롯을 실제 행과 공유해 로딩 후 시작선·열 배치가 바뀌지 않는다. */
@@ -836,17 +849,12 @@
   width: min(112px, 100%);
 }
 .advertiser-placeholder-description {
-  height: 18px;
-  width: min(180px, 100%);
-}
-.advertiser-placeholder-link {
   height: 14px;
-  width: 56px;
-  margin-block: 15px;
+  width: min(220px, 100%);
 }
 .advertiser-placeholder-button {
-  height: 44px;
-  width: 100%;
+  height: var(--control-height);
+  width: 104px;
 }
 @media (prefers-reduced-motion: reduce) {
   .advertiser-placeholder {
@@ -860,40 +868,69 @@
   }
 }
 
-/* Advertiser search keeps the existing chat rail and uses the full result area. */
-.advertiser-discovery .discovery-list {
-  gap: 10px;
-}
-.advertiser-discovery .discovery-row:is(.advertiser-row, .advertiser-skeleton) {
-  padding: 16px;
-  gap: 12px;
-}
-.advertiser-discovery .advertiser-products {
-  -webkit-line-clamp: 2;
-}
-.advertiser-links .button {
-  border-color: transparent;
-  padding-inline: 6px;
+/* 우측 패널의 광고주 상세 */
+.advertiser-panel-empty {
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 .advertiser-detail {
   display: grid;
-  gap: 16px;
+  gap: var(--space-4);
+  font-size: var(--text-md);
 }
 .advertiser-detail p {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.advertiser-detail-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.advertiser-detail h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--muted);
 }
-@container (min-width: 600px) {
-  .advertiser-discovery .discovery-toolbar {
-    grid-template-columns: minmax(240px, 1fr) auto;
-  }
-  .advertiser-discovery .discovery-toolbar > .select-field {
-    grid-column: 1 / -1;
-    width: min(100%, 280px);
-  }
+.advertiser-detail-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.advertiser-detail-identity > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.advertiser-detail-identity strong {
+  font-size: var(--text-lg);
+}
+.advertiser-detail-identity a {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.advertiser-history ul {
+  list-style: none;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.advertiser-history li {
+  display: flex;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.advertiser-history li > div {
+  min-width: 0;
+}
+.advertiser-history li a {
+  color: var(--ink);
+  font-weight: 600;
+}
+.advertiser-detail-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.advertiser-detail-actions .inline-action {
+  align-self: center;
 }

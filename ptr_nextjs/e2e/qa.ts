@@ -24,7 +24,12 @@ export async function businessLogin(page: Page, username = "qa-local-business-ma
   }
 }
 
-export async function creatorLogin(page: Page, username = "qa-local-creator-main") {
+/** 인플루언서 첫 화면은 홈이다. 채팅 보드에서 시작하는 시나리오는 showCreatorChat을 함께 쓴다. */
+export async function creatorLogin(
+  page: Page,
+  username = "qa-local-creator-main",
+  { landing = "home" }: { landing?: "chat" | "home" } = {},
+) {
   await page.goto(`${creatorUrl}/api/qa/login/`);
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
@@ -32,6 +37,9 @@ export async function creatorLogin(page: Page, username = "qa-local-creator-main
   await expect(page).toHaveURL(`${creatorUrl}/`);
   if (username === "qa-local-creator-main") {
     await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
+    // 로그인 직후 홈 틀이 그려진 뒤 다음 동작을 시작한다.
+    await expect(page.locator(".creator-home").first()).toBeVisible();
+    if (landing === "chat") await showCreatorChat(page);
   }
 }
 
@@ -67,7 +75,22 @@ export async function operatorLogin(
   await expect(page).toHaveURL(`${djangoUrl}/vhxnfjsqnwkehlwk!/`);
 }
 
+/** 문서를 다시 읽지 않고 사이드바에서 채팅 보드를 연다. 좁은 화면은 메뉴를 먼저 연다. */
+export async function showCreatorChat(page: Page) {
+  // 좁은 화면의 사이드바는 메뉴를 열어야 조작할 수 있다.
+  if ((page.viewportSize()?.width || 1440) < 921)
+    await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+  const chat = page
+    .getByRole("navigation")
+    .getByRole("button", { name: "채팅", exact: true })
+    .and(page.locator(":enabled"));
+  await chat.click();
+  await expect(page.locator(".chat-overview").first()).toBeVisible();
+}
+
 export async function openChat(page: Page, title: string) {
+  // 인플루언서 홈의 좁은 화면 메뉴에는 채팅 검색이 없으므로 채팅 보드로 먼저 이동한다.
+  if (await page.locator(".creator-home").first().isVisible()) await showCreatorChat(page);
   if (!(await page.locator(".chat-panel input[aria-label='채팅 검색']").count())) {
     const chat = page.getByRole("navigation").getByRole("button", { name: "채팅", exact: true });
     if (!(await chat.isVisible()))

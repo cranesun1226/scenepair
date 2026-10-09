@@ -70,7 +70,7 @@ class ValidationPolicyTests(unittest.TestCase):
         )
         self.assertEqual(
             choose(
-                ["ptr_django/automation/research_defaults.py", "unclassified/source.rs"]
+                ["ptr_django/automation/collection.py", "unclassified/source.rs"]
             )[1],
             "full",
         )

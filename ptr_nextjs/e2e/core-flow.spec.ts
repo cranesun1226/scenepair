@@ -133,10 +133,10 @@ test("advertiser website changes wait for review before the directory link chang
     .getByRole("group", { name: "광고주 목록" })
     .locator(".discovery-row")
     .filter({ hasText: "QA 승인 광고주" });
-  await expect(company.getByRole("link", { name: /공식 사이트/ })).toHaveAttribute(
-    "href",
-    "https://example.test/qa",
-  );
+  await company.getByRole("button", { name: /상세 보기/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "광고주 상세" }).getByRole("link", { name: /공식 사이트/ }),
+  ).toHaveAttribute("href", "https://example.test/qa");
 });
 
 test("pending advertiser and empty creator see their gates", async ({ browser }) => {

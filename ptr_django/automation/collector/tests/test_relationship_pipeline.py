@@ -243,3 +243,53 @@ def test_company_lead_cannot_use_fabricated_surrounding_brand_context():
         ],
     }
     assert company_link_leads(video, "브랜드A") == []
+
+
+def test_classification_returns_brand_keywords_without_changing_relation_contract():
+    from automation.automatic_contract import clean_keywords
+
+    item = relation()
+    llm = ResearchLLM("synthetic", lambda search: None)
+    llm.ask = Mock(
+        side_effect=[
+            ({"relations": [{**item, "kind": "UNKNOWN"}]}, set()),
+            (
+                {
+                    "relations": [item],
+                    "keywords": [
+                        {
+                            "brand": "브랜드A",
+                            "keywords": [
+                                "선크림",
+                                "선 크림",
+                                "브랜드A",
+                                "https://x.test",
+                                "자외선 차단제",
+                            ],
+                        },
+                        {"brand": "", "keywords": ["무시"]},
+                    ],
+                },
+                set(),
+            ),
+            ({"relations": [{**item, "kind": "UNKNOWN"}]}, set()),
+            ({"relations": [item]}, set()),
+        ]
+    )
+    assert llm.relations(record()) == [item]
+    assert set(llm.relations(record())[0]) == set(item)
+    # 두 번째 영상의 응답에 키워드가 없으면 앞 영상의 키워드를 남기지 않는다.
+    assert llm.last_keywords == {}
+    assert clean_keywords(["선크림", "선 크림", "브랜드A", "12345", "a" * 21], "브랜드A") == [
+        "선크림"
+    ]
+    llm.client.close()
+
+
+def test_keyword_order_is_preserved_and_limited():
+    from automation.automatic_contract import clean_keywords
+
+    words = ["토너", "패드", "세럼", "크림", "앰플", "마스크팩"]
+    assert clean_keywords(words) == words[:5]
+    assert clean_keywords("선크림") == []
+    assert clean_keywords([None, 3, " 수분  크림 "]) == ["수분 크림"]

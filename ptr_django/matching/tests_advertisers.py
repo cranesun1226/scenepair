@@ -164,8 +164,12 @@ class AdvertiserTests(TestCase):
         )
         response = self.creator.get("/api/matching/advertisers/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.content, first.content)
-        self.assertEqual(len(response.json()["advertisers"][0]["evidence"]), 1)
+        listed, before = response.json()["advertisers"][0], first.json()["advertisers"][0]
+        self.assertEqual(listed["evidence"], before["evidence"])
+        self.assertEqual(len(listed["evidence"]), 1)
+        # 목록은 근거 한 건만 싣고, 표시 가능한 YouTube 근거 수와 최근 확인일을 집계한다.
+        self.assertEqual(listed["ppl_videos"], before["ppl_videos"] + 100)
+        self.assertEqual(listed["last_ppl_checked_on"], timezone.localdate().isoformat())
         detail = self.creator.get(f"/api/matching/advertisers/{self.entry.pk}/")
         self.assertEqual(detail.status_code, 200)
         self.assertEqual(len(detail.json()["advertiser"]["evidence"]), 103)
@@ -234,6 +238,28 @@ class AdvertiserTests(TestCase):
         self.assertEqual(
             self.creator.get("/api/matching/advertisers/?ordering=budget_desc").status_code, 400
         )
+        from .test_factories import directory_logo
+
+        quiet = CompanyDirectoryEntry.objects.create(
+            name="근거 없는 기업", website="https://quiet.example.com"
+        )
+        directory_logo(quiet)
+        CompanyAdvertisingEvidence.objects.create(
+            entry=quiet, source="OTHER", url="https://quiet.example.com/news"
+        )
+        transition_entries(
+            self.operator, CompanyDirectoryEntry.objects.filter(pk=quiet.pk), "publish"
+        )
+        CompanyDirectoryEntry.objects.filter(pk=quiet.pk).update(
+            published_at=timezone.now() + timedelta(days=1)
+        )
+        recent = self.creator.get("/api/matching/advertisers/").json()["advertisers"]
+        self.assertEqual(recent[0]["id"], str(quiet.pk))
+        ranked = self.creator.get("/api/matching/advertisers/?ordering=ppl").json()["advertisers"]
+        self.assertEqual(ranked[0]["id"], str(self.entry.pk))
+        self.assertEqual(ranked[-1]["id"], str(quiet.pk))
+        self.assertEqual(ranked[-1]["ppl_videos"], 0)
+        self.assertIsNone(ranked[-1]["last_ppl_checked_on"])
         business, _ = self.member()
         legacy = self.creator.get(f"/api/matching/companies/{business.pk}/", follow=True)
         self.assertEqual(legacy.status_code, 200, legacy.content)
@@ -339,6 +365,11 @@ class AdvertiserTests(TestCase):
         self.assertEqual(
             self.creator.get("/api/matching/advertisers/?hide_contacted=1").json()["total"], 0
         )
+        # 목록 밖에서 연 상세도 진행 중인 대화를 알려 새 제안을 중복으로 열지 않는다.
+        listed = self.creator.get("/api/matching/advertisers/").json()["advertisers"][0]
+        detail = self.creator.get(f"/api/matching/advertisers/{self.entry.pk}/").json()
+        self.assertIsNotNone(listed["contact_thread"])
+        self.assertEqual(detail["advertiser"]["contact_thread"], listed["contact_thread"])
 
     def test_pitch_daily_limit_comes_from_settings(self):
         with override_settings(MATCHING_MAX_PITCHES_PER_DAY=0):

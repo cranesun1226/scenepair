@@ -23,7 +23,6 @@ from .bundles import import_bundle, read_bundle, research_url
 from .models import BrandSuggestion, CollectionBatch, CollectionJob, CollectorState
 from .ppl_policy import POLICY_VERSION
 from .ppl_policy import REASONS as FILTER_REASONS
-from .research_defaults import RESEARCH_TERMS as TERMS
 
 LEASE_SECONDS = 180
 REASONS = {
@@ -90,40 +89,30 @@ def report_capabilities(body):
     )
 
 
+MANUAL_RETIRED = "키워드 수동 수집은 종료되었습니다. 자동 수집 결과를 사용해 주세요."
+
+
 @advertiser_write()
-def start_job(actor, days=30, terms=None, suggestion=None):
+def start_job(actor, suggestion=None):
+    """공식 사이트 보완 조사 작업만 만든다. 업종 키워드 수동 수집은 자동 경로로 대체했다."""
     require_manager(actor)
     if not settings.ADVERTISER_RESEARCH_ENABLED:
         raise ValidationError("운영 수집 기능이 비활성 상태입니다.")
-    terms = TERMS if terms is None else terms
-    if (
-        type(days) is not int
-        or not 1 <= days <= 90
-        or not terms
-        or not isinstance(terms, list)
-        or any(t not in TERMS for t in terms)
-    ):
-        raise ValidationError("기간과 업종을 확인해 주세요.")
-    options = {"days": days, "terms": list(dict.fromkeys(terms)), "policy_version": POLICY_VERSION}
-    kind = "research"
-    if suggestion:
-        if not suggestion.research_website:
-            raise ValidationError("보완 조사할 공식 사이트를 입력해 주세요.")
-        research_url(suggestion.research_website)
-        snapshot = getattr(suggestion.candidate, "research_snapshot", None)
-        if not snapshot or snapshot.expires_at <= timezone.now():
-            raise ValidationError("영상 원문을 먼저 갱신해 주세요.")
-        kind, options = "enrich", {"suggestion_id": str(suggestion.pk)}
-    if kind == "research":
-        ready, reason = collector_readiness()
-        if not ready:
-            raise ValidationError(reason)
+    if suggestion is None:
+        raise ValidationError(MANUAL_RETIRED)
+    if not suggestion.research_website:
+        raise ValidationError("보완 조사할 공식 사이트를 입력해 주세요.")
+    research_url(suggestion.research_website)
+    snapshot = getattr(suggestion.candidate, "research_snapshot", None)
+    if not snapshot or snapshot.expires_at <= timezone.now():
+        raise ValidationError("영상 원문을 먼저 갱신해 주세요.")
+    kind, options = "enrich", {"suggestion_id": str(suggestion.pk)}
     try:
         with transaction.atomic():
             job = CollectionJob.objects.create(requested_by=actor, options=options, kind=kind)
             OperationLog.objects.create(
                 actor=actor,
-                action="광고주 수집 요청" if kind == "research" else "기업 보완 조사 요청",
+                action="기업 보완 조사 요청",
             )
             return job
     except IntegrityError:
@@ -150,13 +139,7 @@ def control_job(actor, job_id, action):
         }:
             raise ValidationError("이 작업은 이어갈 수 없습니다.")
         if job.kind == "research":
-            if job.options.get("policy_version") != POLICY_VERSION:
-                raise ValidationError(
-                    "이전 수집 기준의 작업입니다. 새 유료 PPL 수집을 시작해 주세요."
-                )
-            ready, reason = collector_readiness()
-            if not ready:
-                raise ValidationError(reason)
+            raise ValidationError(MANUAL_RETIRED)
         job.status, job.active_key = "QUEUED", 1
         job.stop_requested, job.reason = False, ""
         job.lease_token, job.lease_until = None, None

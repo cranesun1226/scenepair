@@ -16,7 +16,7 @@ from .bundles import import_bundle, read_bundle
 from .collection import claim, control_job, report_capabilities, start_job
 from .models import BrandSuggestion, CollectionBatch, CollectionJob
 from .services import review_brand
-from .tests import FIRST, ResearchTests, bundle_bytes
+from .tests import FIRST, ResearchTests, bundle_bytes, legacy_research_job
 
 TOKEN = "synthetic-research-token-0123456789abcdef"
 
@@ -42,7 +42,7 @@ class CollectionTests(TestCase):
         )
 
     def active(self):
-        job = start_job(self.operator)
+        job = legacy_research_job(self.operator)
         owned = self.post("claim").json()
         return job, {"job_id": owned["id"], "lease_token": owned["lease_token"]}
 
@@ -140,14 +140,17 @@ class CollectionTests(TestCase):
 
     def test_one_job_stop_partial_resume_and_permission_revocation(self):
         job, owned = self.active()
-        with self.assertRaises(ValidationError):
+        with self.assertRaisesMessage(ValidationError, "수동 수집은 종료"):
             start_job(self.operator)
         control_job(self.operator, job.pk, "stop")
         self.assertTrue(self.post("heartbeat", owned).json()["stop"])
         self.assertEqual(
             self.post("finish", {**owned, "status": "COMPLETE"}).json()["status"], "STOPPED"
         )
-        control_job(self.operator, job.pk, "resume")
+        # 종료된 수동 수집은 이어가지 않는다. 다른 작업 종류의 재개 경로는 유지한다.
+        with self.assertRaisesMessage(ValidationError, "수동 수집은 종료"):
+            control_job(self.operator, job.pk, "resume")
+        legacy_research_job(self.operator)
         current = claim()
         self.assertNotEqual(current["lease_token"], owned["lease_token"])
         self.operator.is_active = False
@@ -176,6 +179,10 @@ class CollectionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "광고주 발굴·검수")
         self.assertContains(response, "확정 광고주 기업")
+        # 업종 키워드 수동 수집 시작은 없고 자동 수집 상태만 보인다.
+        self.assertNotContains(response, 'value="start"')
+        self.assertNotContains(response, "업종")
+        self.assertContains(response, "자동 수집")
 
     def test_paid_company_requirements_and_stale_review(self):
         import_bundle(self.operator, read_bundle(bundle_bytes()))
@@ -301,7 +308,7 @@ class CollectionTests(TestCase):
             status="PARTIAL",
             options={"days": 30, "terms": ["식품"]},
         )
-        with self.assertRaisesMessage(ValidationError, "이전 수집 기준"):
+        with self.assertRaisesMessage(ValidationError, "수동 수집은 종료"):
             control_job(self.operator, old.pk, "resume")
 
     def test_rejects_old_batch_or_affiliate_even_with_paid_proposal(self):

@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { businessLogin, creatorLogin } from "./qa";
+import { businessLogin, creatorLogin, showCreatorChat } from "./qa";
 
 async function room(page: Page, title: string) {
   const back = page.getByRole("button", { name: "협업 현황으로" });
   if (await back.isVisible()) await back.click();
+  else if (await page.locator(".creator-home").first().isVisible()) await showCreatorChat(page);
   await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill(title);
   if (title.includes("정산 완료")) {
     const history = page.getByRole("tab", { name: /완료·종료/ });
@@ -270,7 +271,7 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
 });
 
 test("대화 로딩이 끝나기 전에는 업무 버튼으로 다른 패널을 열지 않는다", async ({ page }) => {
-  await creatorLogin(page);
+  await creatorLogin(page, undefined, { landing: "chat" });
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;

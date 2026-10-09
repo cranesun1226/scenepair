@@ -8,11 +8,11 @@ from matching.models import AdvertisingCandidate
 
 from .bundles import import_bundle, read_bundle
 from .cleanup import clean_candidates
-from .collection import report_capabilities, start_job
+from .collection import report_capabilities
 from .models import BrandSuggestion, VideoSnapshot
 from .ppl_policy import classify
 from .services import review_brand
-from .tests import FIRST, ResearchTests, bundle_bytes
+from .tests import FIRST, ResearchTests, bundle_bytes, legacy_research_job
 
 
 @override_settings(ADVERTISER_RESEARCH_ENABLED=True)
@@ -113,7 +113,7 @@ class PPLCleanupTests(TestCase):
     def test_fresh_auto_batch_reuses_id_after_legacy_normalization(self):
         row = self.candidate("브랜드A의 유료광고 포함")
         report_capabilities({"policy_version": 2, "extraction_approved": True})
-        job = start_job(self.operator)
+        job = legacy_research_job(self.operator)
         data = read_bundle(bundle_bytes(brands=1, strict=True))
         import uuid
 
@@ -125,7 +125,7 @@ class PPLCleanupTests(TestCase):
     def test_refresh_removes_unreviewed_weak_auto_but_preserves_reviewed(self):
         row = self.candidate("브랜드A의 유료광고 포함")
         report_capabilities({"policy_version": 2, "extraction_approved": True})
-        job = start_job(self.operator)
+        job = legacy_research_job(self.operator)
         data = read_bundle(bundle_bytes(description="광고 아님", brands=1))
         data["candidates"][0]["refresh_only"] = True
         data["suggestions"] = []
@@ -142,7 +142,7 @@ class PPLCleanupTests(TestCase):
 
         row = self.candidate("브랜드A의 유료광고 포함")
         report_capabilities({"policy_version": 2, "extraction_approved": True})
-        job = start_job(self.operator)
+        job = legacy_research_job(self.operator)
         data = read_bundle(
             bundle_bytes(
                 description="수수료 제공", brands=1, fetched=timezone.now() - timedelta(minutes=1)
@@ -165,7 +165,7 @@ class PPLCleanupTests(TestCase):
         candidate.save(update_fields=["title"])
         self.assertEqual(clean_candidates(self.operator)["protected"], 1)
         report_capabilities({"policy_version": 2, "extraction_approved": True})
-        job = start_job(self.operator)
+        job = legacy_research_job(self.operator)
         import_bundle(
             self.operator,
             read_bundle(bundle_bytes(brands=1, strict=True)),

@@ -15,6 +15,41 @@ def canonical(value):
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
+KEYWORD_LIMIT = 5
+
+
+def keyword_key(value):
+    """띄어쓰기·대소문자만 다른 키워드("선 크림"·"선크림")를 같은 값으로 본다."""
+    return "".join(canonical(value).split())
+
+
+def clean_keywords(values, brand=""):
+    """홍보 대상을 설명하는 자유 키워드. 정해진 분류 없이 짧은 일반 명사만 남긴다."""
+    if not isinstance(values, list):
+        return []
+    cleaned, seen = [], set()
+    brand_key = keyword_key(brand) if brand else ""
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        value = " ".join(unicodedata.normalize("NFKC", value).split())
+        key = keyword_key(value)
+        if (
+            not key
+            or len(value) > 20
+            or key in seen
+            or (brand_key and key == brand_key)
+            or re.search(r"https?:|www\.|[@#<>{}]", value)
+            or not re.search(r"[^\W\d_]", value)
+        ):
+            continue
+        seen.add(key)
+        cleaned.append(value)
+        if len(cleaned) == KEYWORD_LIMIT:
+            break
+    return cleaned
+
+
 def brand_spelling(value, *, read_acronym=False):
     """띄어쓰기·구분 기호와 제한된 대문자 약칭/코스메틱 표기만 비교한다."""
     value = unicodedata.normalize("NFKC", value).strip()

@@ -15,9 +15,9 @@ export type ConsoleNavSection = {
   items: ConsoleNavItem[];
 };
 
-/** 역할별 랜딩 탭. 패널 첫 항목(채팅)과 일치시킨다. */
+/** 역할별 랜딩 탭. 사이드바 첫 항목과 일치시킨다. 인플루언서는 PPL 흐름을 보는 홈에서 시작한다. */
 export const CONSOLE_DEFAULT_TAB: Record<ConsoleRole, string> = {
-  creator: "workspace",
+  creator: "home",
   business: "workspace",
 };
 
@@ -27,8 +27,9 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
       id: "collab",
       label: "협업",
       items: [
-        { key: "workspace", label: "채팅", caption: "제안·협의 채팅방" },
+        { key: "home", label: "홈", caption: "새로 확인된 PPL과 광고주 흐름" },
         { key: "market", label: "탐색", caption: "광고주를 탐색하고 협업 역제안" },
+        { key: "workspace", label: "채팅", caption: "제안·협의 채팅방" },
         { key: "channel", label: "채널", caption: "조건·성과·시청자·연결 관리" },
       ],
     },
@@ -99,6 +100,7 @@ export const SELECTION_PARAMS = [
 /** 탭이 소유하는 선택 파라미터. 여기에 없는 선택은 탭 전환 시 삭제한다. */
 export const TAB_SELECTION_PARAMS: Record<ConsoleRole, Record<string, string[]>> = {
   creator: {
+    home: ["advertiser"],
     market: ["opportunity", "advertiser"],
     workspace: ["thread"],
     channel: [],

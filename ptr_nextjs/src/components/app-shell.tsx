@@ -36,6 +36,13 @@ function NavIcon({ tabKey }: { tabKey: string }) {
     "aria-hidden": true,
   } as const;
   switch (tabKey) {
+    case "home":
+      return (
+        <svg {...common}>
+          <path d="M3.5 9 10 3.8 16.5 9v6.7a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3Z" />
+          <path d="M8 17v-4.6h4V17" />
+        </svg>
+      );
     case "workspace":
       return (
         <svg {...common}>
@@ -326,7 +333,9 @@ export function AppShell({
   const meta = role && navigation ? consoleTabMeta(role, navigation.value) : undefined;
   const searchFocusPending = useRef(false);
   const [contextHost, setContextHost] = useState<HTMLElement | null>(null);
-  const contextRoute = ["workspace", "market", "creators"].includes(navigation?.value || "");
+  const contextRoute = ["home", "workspace", "market", "creators"].includes(
+    navigation?.value || "",
+  );
 
   function focusChatSearch() {
     searchFocusPending.current = true;

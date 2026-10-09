@@ -8,14 +8,15 @@ import { productSession } from "./session";
 
 export async function CreatorHome({ params }: { params: EntryParams }) {
   const me = await productSession();
-  if (me?.user)
-    redirect(productTabPath("creator", params.tab || "workspace") + productQuery(params));
+  // 대화 링크는 채팅으로, 그 밖에는 홈으로 들어간다.
+  const tab = params.tab || (params.thread ? "workspace" : "home");
+  if (me?.user) redirect(productTabPath("creator", tab) + productQuery(params));
   return (
     <>
       {!me ? (
         <HomeSessionRecovery
           endpoint="auth/me/"
-          target={productTabPath("creator", params.tab || "workspace") + productQuery(params)}
+          target={productTabPath("creator", tab) + productQuery(params)}
         />
       ) : null}
       <CreatorLanding notice={params.notice} />

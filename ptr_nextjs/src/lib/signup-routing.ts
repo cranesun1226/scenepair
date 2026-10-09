@@ -37,6 +37,7 @@ export function signupReturnTarget(value: string | null | undefined): string {
       "/connect",
       "/payments/return",
       "/console",
+      "/console/chat",
       "/console/discover",
       "/console/channels",
       "/console/company",

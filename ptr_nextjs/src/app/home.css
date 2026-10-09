@@ -1,0 +1,371 @@
+/* 인플루언서 홈: 갱신 상태 → 내 할 일 → 새로 확인된 PPL → 브랜드 흐름. 브랜드 색은 우측 패널의 제안 버튼에만 쓴다. */
+.creator-home {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.home-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.home-header h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+.home-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.home-status-item + .home-status-item::before {
+  content: "· ";
+}
+.home-todo {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4);
+}
+.home-todo h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.home-todo ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.home-todo button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--body);
+  font: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
+}
+.home-todo button:hover {
+  background: var(--focus-surface);
+}
+.home-todo button strong {
+  color: var(--ink);
+}
+.home-todo button span:last-child {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.home-todo-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--warn);
+}
+.home-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.home-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+.home-section-head h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.home-section-head > span {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.home-section-head .inline-action {
+  margin-left: auto;
+}
+.home-empty {
+  margin: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--neutral-soft);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.home-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.home-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2);
+  margin: calc(var(--space-2) * -1);
+  border-radius: var(--radius-lg);
+}
+.home-card[data-selected] {
+  background: var(--focus-surface);
+}
+.home-card .advertiser-thumb {
+  width: 100%;
+  margin-bottom: var(--space-1);
+}
+.home-card-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.home-card-brand > span:not(.sr-only) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-card-brand:hover > span:not(.sr-only) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.home-card-brand .discovery-avatar,
+.home-rank .discovery-avatar {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--radius-sm);
+}
+.home-card-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.home-card-meta,
+.home-card-product {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.home-card-product {
+  color: var(--body);
+}
+.home-card--placeholder .advertiser-placeholder-name,
+.home-card--placeholder .advertiser-placeholder-description {
+  display: block;
+}
+.home-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+.home-rank {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.home-rank button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--body);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.home-rank button:hover,
+.home-rank button[data-selected] {
+  background: var(--focus-surface);
+}
+.home-rank button > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.home-rank strong {
+  color: var(--ink);
+  font-size: var(--text-md);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-rank small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.home-readiness {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--body);
+  font-size: var(--text-sm);
+}
+.home-readiness p {
+  margin: 0;
+}
+@container (max-width: 759px) {
+  .home-feed {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .home-card {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    column-gap: var(--space-3);
+    align-items: start;
+  }
+  .home-card > * {
+    grid-column: 2;
+  }
+  .home-card .advertiser-thumb {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    margin: 0;
+  }
+  .home-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 고정 분류 대신 영상 속 홍보 대상에서 뽑은 키워드. 조작 요소가 아니라 설명이다. */
+.keyword-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.keyword-chips li {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--body);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.advertiser-match {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.home-search {
+  display: flex;
+  gap: var(--space-2);
+}
+.home-search .filter-keyword {
+  flex: 1;
+  min-width: 0;
+}
+.home-search input {
+  width: 100%;
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.home-keywords {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.home-keywords button {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) minmax(0, 1fr) 4em;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.home-keywords button:hover {
+  background: var(--focus-surface);
+}
+.home-keyword-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-keyword-bar {
+  height: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--neutral-soft);
+  overflow: hidden;
+}
+.home-keyword-bar span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+}
+.home-keyword-count {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ppl-video-results {
+  margin-top: var(--space-2);
+}
+@media (forced-colors: active) {
+  .home-keyword-bar span {
+    background: CanvasText;
+  }
+}
