@@ -719,7 +719,7 @@ export function HomeLoading() {
     <Skeleton label="홈을 불러오고 있습니다…">
       <section className="creator-home" aria-hidden="true">
         <header className="home-header">
-          <h2>오늘의 PPL</h2>
+          <h2>새로 확인된 PPL</h2>
           <p className="home-status">
             <LoadingCount />
           </p>

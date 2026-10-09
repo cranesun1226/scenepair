@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { dateLabel, number, type Channel } from "@/lib/creator-api";
 import { matchingApi, type Advertiser, type CreatorHomeData } from "@/lib/matching-api";
 import type { RoomItem } from "@/lib/chat-summary";
@@ -68,6 +68,8 @@ export function CreatorHome({
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState(readSelected);
   const [query, setQuery] = useState("");
+  const [queryHint, setQueryHint] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [detail, setDetail] = useState<Advertiser | null>(null);
   const [detailError, setDetailError] = useState("");
   const [openedFrom, setOpenedFrom] = useState<HTMLElement | null>(null);
@@ -145,12 +147,14 @@ export function CreatorHome({
   }
 
   const todo = todoItems(chats);
+  const lastChecked =
+    data?.feed.items.map((item) => item.checked_on).sort((x, y) => y.localeCompare(x))[0] || "";
   const connected = channels.filter((channel) => channel.status === "CONNECTED");
   const ready = connected.some((channel) => channel.eligible_for_pitch);
   return (
     <section className="creator-home" aria-label="홈">
       <header className="home-header">
-        <h2>오늘의 PPL</h2>
+        <h2>새로 확인된 PPL</h2>
         <p className="home-status" role="status">
           {!data ? (
             error ? (
@@ -160,21 +164,25 @@ export function CreatorHome({
             )
           ) : (
             <>
-              {data.updated_at ? (
+              {stale && data.updated_at ? (
                 <span className="home-status-item">
-                  {stale
-                    ? `갱신이 늦어지고 있어요 · 마지막 ${updatedLabel(data.updated_at)}`
-                    : `${updatedLabel(data.updated_at)} 갱신`}
+                  갱신이 늦어지고 있어요 · 마지막 {updatedLabel(data.updated_at)}
                 </span>
               ) : null}
+              {lastChecked ? (
+                <span className="home-status-item">마지막 확인 {dateLabel(lastChecked)}</span>
+              ) : null}
               <span className="home-status-item">
-                최근 24시간 새로 확인 {number(data.feed.new_24h)}편
+                {data.feed.new_24h
+                  ? `최근 24시간 새로 확인 ${number(data.feed.new_24h)}편`
+                  : "최근 24시간 새로 확인된 PPL은 없어요"}
               </span>
             </>
           )}
           <InfoTip label="집계 기준">
             YouTube에서 유료 광고 표시가 있는 한국어 영상 중 포투런이 확인한 결과예요. 유튜브의 모든
             광고 영상은 아니에요.
+            {data?.updated_at ? ` ${updatedLabel(data.updated_at)}에 집계를 갱신했어요.` : ""}
           </InfoTip>
         </p>
       </header>
@@ -184,21 +192,37 @@ export function CreatorHome({
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
-          if (query.trim()) onSearch(query.trim(), false);
+          if (query.trim()) {
+            setQueryHint("");
+            onSearch(query.trim(), false);
+          } else {
+            setQueryHint("검색어를 입력해 주세요");
+            searchInput.current?.focus();
+          }
         }}
       >
         <label className="filter-keyword">
-          <span className="sr-only">광고주·PPL 검색</span>
+          <span className="sr-only">브랜드·제품·키워드 검색</span>
           <input
+            ref={searchInput}
             value={query}
             maxLength={120}
-            onChange={(event) => setQuery(event.target.value)}
+            aria-describedby={queryHint ? "home-search-hint" : undefined}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setQueryHint("");
+            }}
             placeholder="브랜드·제품·키워드 검색 (예: 선크림, 가계부 앱)"
           />
         </label>
         <button className="button quiet" type="submit">
           검색
         </button>
+        {queryHint ? (
+          <p className="home-search-hint" id="home-search-hint" role="status">
+            {queryHint}
+          </p>
+        ) : null}
       </form>
 
       {todo.length ? (
@@ -233,10 +257,11 @@ export function CreatorHome({
 
       <section className="home-section" aria-labelledby="home-feed-title">
         <div className="home-section-head">
-          <h3 id="home-feed-title">새로 확인된 PPL</h3>
-          <span>확인 시각순</span>
+          <h3 id="home-feed-title" className="sr-only">
+            새로 확인된 PPL 목록
+          </h3>
           <button type="button" className="inline-action" onClick={onMarket}>
-            광고주 모두 보기
+            광고주 탐색
           </button>
         </div>
         {!data && !error ? (
@@ -261,8 +286,14 @@ export function CreatorHome({
                 item={item}
                 selected={item.advertiser.id === selected}
                 onSelect={select}
+                proposeLabel="제안하기"
               />
             ))}
+            <li className="home-card home-card--more">
+              <button type="button" className="home-more" onClick={onMarket}>
+                광고주 탐색에서 더 보기 <span aria-hidden="true">→</span>
+              </button>
+            </li>
           </ul>
         ) : null}
       </section>
@@ -369,7 +400,7 @@ export function CreatorHome({
       ) : null}
 
       <ContextPanel
-        title={selected ? "광고주 상세" : "제안 준비"}
+        title="광고주 상세"
         formKey="home-detail"
         open={!!selected}
         onClose={close}
@@ -380,9 +411,7 @@ export function CreatorHome({
             {!channelsReady ? (
               <p role="status">채널을 확인하고 있어요…</p>
             ) : ready ? (
-              <p>
-                제안할 준비가 됐어요. 마음에 드는 브랜드를 고르면 PPL 이력을 여기서 볼 수 있어요.
-              </p>
+              <p>브랜드를 고르면 PPL 이력과 전달 방식을 여기서 볼 수 있어요.</p>
             ) : connected.length ? (
               <>
                 <p>협업 조건을 등록하면 광고주에게 직접 제안할 수 있어요.</p>
