@@ -70,12 +70,14 @@ def test_all_pages_are_durable_before_first_llm_and_quota_does_not_discard_analy
         assert client.search.return_value.list.call_count == 2
         # 이전 설정의 총량 1을 넘어도 계속 호출한다.
         for _ in range(150):
-            self.reserve(True)
+            self.reserve(False)
         observed.append(value["video_id"])
-        return []
+        return {"advertisers": [], "diagnostics": {}}
 
-    monkeypatch.setattr(ResearchLLM, "relations", relations)
-    monkeypatch.setattr("automation.collector.automatic_worker.supplement", lambda *args: ([], []))
+    monkeypatch.setattr(ResearchLLM, "advertisers", relations)
+    monkeypatch.setattr(
+        "automation.collector.automatic_worker.creator_comments", lambda *args: ([], [])
+    )
     with Store(tmp_path) as store:
         run = seed(store)
         job = {
@@ -193,7 +195,7 @@ def test_llm_provider_limits_are_distinct_and_safe(code, reason):
     )
     llm = ResearchLLM("synthetic", lambda _: None, client)
     with pytest.raises(LLMError, match="^" + reason + "$") as failure:
-        llm.relations(record())
+        llm.advertisers(record())
     assert failure.value.feedback == {"retry_seconds": 120}
 
 
@@ -246,9 +248,11 @@ def test_llm_rate_limit_keeps_video_pending_and_successful_resume_reuses_queue(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
-    monkeypatch.setattr("automation.collector.automatic_worker.supplement", lambda *args: ([], []))
+    monkeypatch.setattr(
+        "automation.collector.automatic_worker.creator_comments", lambda *args: ([], [])
+    )
     llm, remote = Mock(), Mock()
-    llm.relations.side_effect = LLMError("llm_rate_limited", {"retry_seconds": 120})
+    llm.advertisers.side_effect = LLMError("llm_rate_limited", {"retry_seconds": 120})
     remote.post.return_value = {}
     monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
     with Store(tmp_path) as store:
@@ -269,8 +273,8 @@ def test_llm_rate_limit_keeps_video_pending_and_successful_resume_reuses_queue(
         ) == ("PARTIAL", "llm_rate_limited")
         assert store.jobs(run["id"])[0]["index"] == 0
         remote.post.assert_not_called()
-        llm.relations.side_effect = None
-        llm.relations.return_value = []
+        llm.advertisers.side_effect = None
+        llm.advertisers.return_value = {"advertisers": [], "diagnostics": {}}
         assert run_automatic(
             remote, job, store, Mock(), AutomaticBudget(lambda *args: None), lambda *args: None
         ) == ("COMPLETE", "")
@@ -319,15 +323,15 @@ def test_long_analysis_collects_new_window_without_waiting_for_entire_backlog(
     now = [utcnow()]
     monkeypatch.setattr(automatic_worker, "utcnow", lambda: now[0])
     monkeypatch.setattr(automatic_discovery, "utcnow", lambda: now[0])
-    monkeypatch.setattr(automatic_worker, "supplement", lambda *args: ([], []))
+    monkeypatch.setattr(automatic_worker, "creator_comments", lambda *args: ([], []))
     calls = []
 
     def relations(self, value):
         calls.append(value["video_id"])
         now[0] += timedelta(hours=2)
-        return []
+        return {"advertisers": [], "diagnostics": {}}
 
-    monkeypatch.setattr(ResearchLLM, "relations", relations)
+    monkeypatch.setattr(ResearchLLM, "advertisers", relations)
     client, remote = api(), Mock()
     remote.post.return_value = {}
     client.search.return_value.list.return_value.execute.return_value = {"items": []}
@@ -362,7 +366,7 @@ def test_long_analysis_collects_new_window_without_waiting_for_entire_backlog(
         assert run_automatic(
             remote, job, store, client, AutomaticBudget(lambda *args: None), lambda *args: None
         ) == ("COMPLETE", "")
-        assert client.search.return_value.list.call_count == 1
+        assert client.search.return_value.list.call_count == 2
         assert calls == ["0", "1"]
 
 
@@ -386,7 +390,7 @@ def test_reclaim_preserves_provider_wait_and_resumes_after_deadline(
     from automation.collector import automatic_discovery, automatic_worker
 
     monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
-    monkeypatch.setattr(automatic_worker, "supplement", lambda *args: ([], []))
+    monkeypatch.setattr(automatic_worker, "creator_comments", lambda *args: ([], []))
     now = [utcnow()]
     monkeypatch.setattr(automatic_worker, "utcnow", lambda: now[0])
     monkeypatch.setattr(automatic_discovery, "utcnow", lambda: now[0])
@@ -397,9 +401,9 @@ def test_reclaim_preserves_provider_wait_and_resumes_after_deadline(
         external.append(now[0])
         if len(external) == 1:
             raise LLMError(reason, {"retry_seconds": delay})
-        return []
+        return {"advertisers": [], "diagnostics": {}}
 
-    monkeypatch.setattr(ResearchLLM, "relations", relations)
+    monkeypatch.setattr(ResearchLLM, "advertisers", relations)
     remote, client = Mock(), api()
     remote.post.return_value = {}
     client.search.return_value.list.return_value.execute.return_value = {"items": []}
@@ -451,8 +455,8 @@ def test_new_checkpoint_version_is_durable_before_discovery_failure(tmp_path, mo
             run_automatic(
                 Mock(), job, store, api(), AutomaticBudget(lambda *args: None), lambda *args: None
             )
-        assert store.get_run(run["id"])["automatic_version"] == 2
-        run["automatic_version"] = 3
+        assert store.get_run(run["id"])["automatic_version"] == 3
+        run["automatic_version"] = 4
         store.save_run(run)
         with pytest.raises(LLMError, match="policy_changed"):
             run_automatic(
@@ -540,59 +544,8 @@ def test_failed_model_output_still_records_returned_usage_and_tools(status, text
     llm = ResearchLLM("synthetic", lambda _: None, client)
     llm.observe = observed.append
     with pytest.raises(LLMError, match="llm_request_failed"):
-        llm.ask("instructions", {}, {}, search=True)
+        llm.ask("instructions", {}, {})
     assert observed[0]["status"] == "FAILED"
     assert observed[0]["usage"] == usage
-    assert observed[0]["web_search_calls"] == 1
+    assert observed[0]["search"] is False
     client.close()
-
-
-def test_first_company_provider_limit_stops_other_brands_and_preserves_deadline(
-    tmp_path, monkeypatch
-):
-    from automation.collector import automatic_worker
-
-    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
-    text = "브랜드A의 유료광고를 포함합니다. 브랜드B의 유료광고를 포함합니다."
-    video = {**record(), "description": text}
-    relations = [
-        {
-            "brand": brand,
-            "product": "제품",
-            "kind": "PAID",
-            "source_field": "description",
-            "excerpt": brand + "의 유료광고를 포함합니다.",
-        }
-        for brand in ["브랜드A", "브랜드B"]
-    ]
-    llm, researcher = Mock(), Mock()
-    llm.relations.return_value = relations
-    researcher.investigate.side_effect = [
-        LLMError("llm_rate_limited", {"retry_seconds": 7200}),
-        LLMError("llm_rate_limited", {"retry_seconds": 60}),
-    ]
-    monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)
-    monkeypatch.setattr(
-        automatic_worker, "AutomaticCompanyResearch", lambda *args, **kwargs: researcher
-    )
-    remote = Mock()
-    with Store(tmp_path) as store:
-        now = utcnow()
-        run = store.new_run(now - timedelta(days=1), now, tmp_path / "exports")
-        store.save_job(
-            run["id"], {"key": "analysis:one", "records": [video], "index": 0, "done": False}
-        )
-        job = {
-            "id": "job",
-            "lease_token": "lease",
-            "options": {"days": 7, "min_views": 1},
-            "checkpoint": {"run_id": run["id"]},
-        }
-        assert run_automatic(
-            remote, job, store, Mock(), AutomaticBudget(lambda *args: None), lambda *args: None
-        ) == ("PARTIAL", "llm_rate_limited")
-        researcher.investigate.assert_called_once()
-        remote.post.assert_not_called()
-        pause = AutomaticCache(store).get("llm-pause")
-        assert datetime.fromisoformat(pause["retry_at"]) >= now + timedelta(seconds=7200)
-        assert store.job(run["id"], "analysis:one")["index"] == 0
