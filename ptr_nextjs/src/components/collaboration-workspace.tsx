@@ -867,6 +867,7 @@ export function ChatMain({
   onProfile,
   onDiscover,
   onMarket,
+  onRoomMenuChange,
 }: {
   side: Side;
   workspace: ChatWorkspace;
@@ -878,9 +879,14 @@ export function ChatMain({
   onProfile: () => void;
   onDiscover?: () => void;
   onMarket?: () => void;
+  onRoomMenuChange?: (thread: string, ready: boolean) => void;
   onOpenRequest?: (id: string, action?: boolean) => void;
 }) {
   const threadId = useThreadId();
+  const reportRoomMenu = useCallback(
+    (ready: boolean) => onRoomMenuChange?.(threadId, ready),
+    [threadId, onRoomMenuChange],
+  );
   const offerId = /^offer:[a-f0-9-]{36}$/i.test(threadId) ? threadId.slice(6) : "";
   const [offerDetail, setOfferDetail] = useState<Offer>();
   const [detailLoading, setDetailLoading] = useState(false);
@@ -1251,7 +1257,7 @@ export function ChatMain({
                           }
                         />
                       ) : null}
-                      <ChatMenu key={current.id} />
+                      <ChatMenu key={current.id} onReady={reportRoomMenu} />
                     </div>
                   }
                   onReady={setReadyThread}

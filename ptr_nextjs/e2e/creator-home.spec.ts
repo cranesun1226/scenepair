@@ -156,13 +156,32 @@ test("홈 이전의 대화 주소와 채팅 경로는 채팅을 연다", async (
   const thread = new URL(page.url()).searchParams.get("thread");
   expect(thread).toBeTruthy();
   await page.goto(`${creatorUrl}/console?${new URLSearchParams({ thread: thread! })}`);
+  await expect(page.getByRole("region", { name: "채팅방" })).toBeVisible();
+  if (page.viewportSize()!.width < 921) {
+    await expect(page.getByRole("button", { name: "메뉴 열기", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "대화 더보기", exact: true })).toBeVisible();
+  }
   await expectCurrentTab(page, "채팅");
   await expect(page.getByRole("region", { name: "홈" })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "채팅방" })).toBeVisible();
   await page.goto(`${creatorUrl}/console/chat`);
   await expectCurrentTab(page, "채팅");
   await (await navigationButton(page, "홈")).click();
   await expect.poll(() => new URL(page.url()).pathname).toBe("/console");
+  await expect(page.getByRole("region", { name: "홈" })).toBeVisible();
+});
+
+test("존재하지 않는 대화 주소에서도 메뉴로 홈에 돌아간다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  await page.goto(`${creatorUrl}/console?thread=offer:00000000-0000-0000-0000-000000000000`);
+  await expect(
+    page.getByRole("region", { name: "채팅", exact: true }).getByRole("alert"),
+  ).toBeVisible();
+  if (page.viewportSize()!.width < 921)
+    await expect(page.getByRole("button", { name: "메뉴 열기", exact: true })).toBeVisible();
+  await expectCurrentTab(page, "채팅");
+  await (await navigationButton(page, "홈")).click();
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/console");
+  expect(new URL(page.url()).searchParams.has("thread")).toBe(false);
   await expect(page.getByRole("region", { name: "홈" })).toBeVisible();
 });
 

@@ -588,6 +588,11 @@ export function CreatorApp({
   }
 
   const threadId = useThreadId();
+  const [roomMenuThread, setRoomMenuThread] = useState("");
+  const reportRoomMenu = useCallback((id: string, available: boolean) => {
+    // 이전 대화의 메뉴 정리가 새 대화의 준비 상태를 지우지 않는다.
+    setRoomMenuThread((current) => (available ? id : current === id ? "" : current));
+  }, []);
   const chatWorkspace = useChatWorkspace(
     "creator",
     session?.user && !signupRequired && !needsSignupCompletion(session) && session.verified
@@ -867,7 +872,9 @@ export function CreatorApp({
   return (
     <ConsoleLoadingContext value={{ proposalChannelPicker }}>
       <AppShell
-        mobileHeader={tab === "workspace" && threadId ? false : undefined}
+        mobileHeader={
+          tab === "workspace" && threadId && roomMenuThread === threadId ? false : undefined
+        }
         mainHomeUrl={mainHomeUrl}
         alert={error}
         chrome={
@@ -1078,6 +1085,7 @@ export function CreatorApp({
                       replaceSub("profile");
                     }}
                     onMarket={() => setTab("market")}
+                    onRoomMenuChange={reportRoomMenu}
                   />
                 ) : null}
                 {tab === "market" ? (
