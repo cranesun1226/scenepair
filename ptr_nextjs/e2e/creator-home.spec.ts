@@ -121,6 +121,19 @@ test("인플루언서는 홈에서 시작하고 새로 확인된 PPL에서 제�
   await page.goBack();
   await expect.poll(() => new URL(page.url()).pathname).toBe("/console");
   expect(new URL(page.url()).searchParams.has("propose")).toBe(false);
+  // 뒤로 가기는 선택했던 홈 상세를 복원한다. 이를 닫은 뒤 메뉴로 탐색한다.
+  await expect.poll(() => new URL(page.url()).searchParams.get("advertiser")).toBe(brand.id);
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "홈으로 돌아가기" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.has("advertiser")).toBe(false);
+  await expect(card).not.toHaveAttribute("data-selected", "true");
+  await expect(panel.getByRole("button", { name: "홈으로 돌아가기" })).toHaveCount(0);
+  await expect(page.locator("dialog:modal")).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => !!document.activeElement?.closest('dialog[aria-label="광고주 상세"]')),
+    )
+    .toBe(false);
   await (await navigationButton(page, "탐색")).click();
   await expect(page.locator(".advertiser-row").first()).toBeVisible();
   await expect(proposal).toHaveCount(0);
