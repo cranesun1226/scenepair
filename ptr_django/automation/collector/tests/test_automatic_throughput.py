@@ -516,3 +516,83 @@ def test_expired_window_drains_buffered_ids_without_searching_old_pages(tmp_path
         scan = store.job(run["id"], "scan:paid:old")
         assert scan["done"] and scan["expired_window"]
         assert "ids" not in scan
+
+
+@pytest.mark.parametrize(("status", "text"), [("incomplete", "{}"), ("completed", "invalid json")])
+def test_failed_model_output_still_records_returned_usage_and_tools(status, text):
+    usage = {"input_tokens": 321, "output_tokens": 2000}
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                json={
+                    "status": status,
+                    "usage": usage,
+                    "output": [
+                        {"type": "web_search_call", "action": {}},
+                        {"type": "message", "content": [{"type": "output_text", "text": text}]},
+                    ],
+                },
+            )
+        )
+    )
+    observed = []
+    llm = ResearchLLM("synthetic", lambda _: None, client)
+    llm.observe = observed.append
+    with pytest.raises(LLMError, match="llm_request_failed"):
+        llm.ask("instructions", {}, {}, search=True)
+    assert observed[0]["status"] == "FAILED"
+    assert observed[0]["usage"] == usage
+    assert observed[0]["web_search_calls"] == 1
+    client.close()
+
+
+def test_first_company_provider_limit_stops_other_brands_and_preserves_deadline(
+    tmp_path, monkeypatch
+):
+    from automation.collector import automatic_worker
+
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    text = "브랜드A의 유료광고를 포함합니다. 브랜드B의 유료광고를 포함합니다."
+    video = {**record(), "description": text}
+    relations = [
+        {
+            "brand": brand,
+            "product": "제품",
+            "kind": "PAID",
+            "source_field": "description",
+            "excerpt": brand + "의 유료광고를 포함합니다.",
+        }
+        for brand in ["브랜드A", "브랜드B"]
+    ]
+    llm, researcher = Mock(), Mock()
+    llm.relations.return_value = relations
+    researcher.investigate.side_effect = [
+        LLMError("llm_rate_limited", {"retry_seconds": 7200}),
+        LLMError("llm_rate_limited", {"retry_seconds": 60}),
+    ]
+    monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)
+    monkeypatch.setattr(
+        automatic_worker, "AutomaticCompanyResearch", lambda *args, **kwargs: researcher
+    )
+    remote = Mock()
+    with Store(tmp_path) as store:
+        now = utcnow()
+        run = store.new_run(now - timedelta(days=1), now, tmp_path / "exports")
+        store.save_job(
+            run["id"], {"key": "analysis:one", "records": [video], "index": 0, "done": False}
+        )
+        job = {
+            "id": "job",
+            "lease_token": "lease",
+            "options": {"days": 7, "min_views": 1},
+            "checkpoint": {"run_id": run["id"]},
+        }
+        assert run_automatic(
+            remote, job, store, Mock(), AutomaticBudget(lambda *args: None), lambda *args: None
+        ) == ("PARTIAL", "llm_rate_limited")
+        researcher.investigate.assert_called_once()
+        remote.post.assert_not_called()
+        pause = AutomaticCache(store).get("llm-pause")
+        assert datetime.fromisoformat(pause["retry_at"]) >= now + timedelta(seconds=7200)
+        assert store.job(run["id"], "analysis:one")["index"] == 0

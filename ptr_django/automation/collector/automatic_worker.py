@@ -515,6 +515,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                                     if str(exc) in {"llm_rate_limited", "llm_quota_exceeded"}:
                                         retry_reason = str(exc)
                                         retry_seconds = exc.feedback.get("retry_seconds", 60)
+                                        # 첫 제공자 제한 뒤 다른 광고주로 추가 요청하지 않는다.
+                                        raise
                                     if relation["kind"] in {"PAID", "AD_LINK"} and not retry_reason:
                                         cache.set(
                                             company_key,

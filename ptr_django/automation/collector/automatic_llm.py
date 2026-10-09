@@ -180,9 +180,13 @@ class ResearchLLM:
                 raise LLMError(reason, {"retry_seconds": delay})
             response.raise_for_status()
             result = response.json()
+            measurement["usage"] = result.get("usage", {})
+            output = result.get("output", [])
+            measurement["web_search_calls"] = sum(
+                item.get("type") == "web_search_call" for item in output
+            )
             if result.get("status") != "completed":
                 raise ValueError
-            output = result.get("output", [])
             chunks = [
                 part["text"]
                 for item in output
@@ -208,11 +212,7 @@ class ResearchLLM:
                         for a in part.get("annotations", [])
                         if a.get("type") == "url_citation"
                     )
-            measurement.update(
-                status="COMPLETE",
-                usage=result.get("usage", {}),
-                web_search_calls=sum(item.get("type") == "web_search_call" for item in output),
-            )
+            measurement["status"] = "COMPLETE"
             return value, sources
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             # 공급자의 오류 본문/요청/키/제목을 예외와 로그에 넣지 않는다. 과금 불명확 요청은 즉시 반복하지 않는다.
