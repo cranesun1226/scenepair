@@ -57,6 +57,73 @@ def source_identity_profiles(prefix=""):
     )
 
 
+def _source_identity(name, links, channel_id):
+    """Resolve current or reviewed source profiles without guessing a company."""
+    identity_key = observed_identity(name, links, channel_id)
+    entry = (
+        CompanyDirectoryEntry.objects.select_for_update(of=("self",))
+        .filter(source_identity_profiles(), observed_identity_key=identity_key)
+        .first()
+    )
+    scopes = identity_scopes(links, channel_id)
+    channel_scope = "channel:" + channel_id
+    anchors = [
+        (
+            identity_anchor(name, scope),
+            "CHANNEL" if scope.startswith("channel:") else "LINK",
+        )
+        for scope in scopes
+    ]
+    channel_anchor = identity_anchor(name, channel_scope)
+    host_anchors = [
+        identity_anchor(
+            name,
+            channel_scope
+            + ":host:"
+            + (urlsplit(link["url"]).hostname or "").lower().removeprefix("www."),
+        )
+        for link in links
+    ]
+    if entry is None:
+        matches = set(
+            AutomaticIdentityAnchor.objects.filter(
+                source_identity_profiles("company__"), key__in=[key for key, _ in anchors]
+            ).values_list("company_id", flat=True)
+        )
+        if not matches and host_anchors:
+            # 같은 제작자·같은 명칭·같은 안내 호스트에 유일한 프로필만 있을 때
+            # 상품·캠페인 경로 변경을 이어 간다. 다른 채널의 입점 경로는 합치지 않는다.
+            matches = set(
+                AutomaticIdentityAnchor.objects.filter(
+                    source_identity_profiles("company__"),
+                    key__in=host_anchors,
+                    kind="CHANNEL_HOST",
+                ).values_list("company_id", flat=True)
+            )
+        if not matches and any(kind == "LINK" for _, kind in anchors):
+            channel_matches = set(
+                AutomaticIdentityAnchor.objects.filter(
+                    source_identity_profiles("company__"), key=channel_anchor, kind="CHANNEL"
+                ).values_list("company_id", flat=True)
+            )
+            if len(channel_matches) == 1:
+                old_profile = next(iter(channel_matches))
+                if not AutomaticIdentityAnchor.objects.filter(
+                    company_id=old_profile, kind="LINK"
+                ).exists():
+                    matches = channel_matches
+        if len(matches) == 1:
+            entry = CompanyDirectoryEntry.objects.select_for_update().get(pk=next(iter(matches)))
+            identity_key = entry.observed_identity_key
+    return {
+        "entry": entry,
+        "identity_key": identity_key,
+        "anchors": anchors,
+        "channel_anchor": channel_anchor,
+        "host_anchors": host_anchors,
+    }
+
+
 def enabled():
     return settings.ADVERTISER_AUTOMATIC_ENABLED
 
@@ -266,11 +333,35 @@ def ingest(job, body):
     prior_evidence = list(
         AutomaticEvidence.objects.filter(candidate=candidate).select_related("brand")
     )
+    scoped_partial = (
+        old and partial and eligible and candidate.status != AdvertisingCandidate.Status.IGNORED
+    )
+    resolved_names, resolved_identities = {}, {}
+    if scoped_partial:
+        for item in advertisers:
+            for name in item["promoted_names"]:
+                lookup_key = observed_identity(name, item["links"], record["channel_id"])
+                if lookup_key not in resolved_identities:
+                    resolved_identities[lookup_key] = _source_identity(
+                        name, item["links"], record["channel_id"]
+                    )["entry"]
+                entry = resolved_identities[lookup_key]
+                if entry:
+                    resolved_names.setdefault(canonical(name), set()).add(entry.pk)
     for previous in prior_evidence:
-        if accounted_names.intersection(
+        shared_names = accounted_names.intersection(
             canonical(name) for name in [previous.brand.brand, *previous.promoted_names]
-        ):
-            replaced.append(previous.evidence_id)
+        )
+        if not shared_names:
+            continue
+        if scoped_partial and previous.policy_version == VERSION:
+            # A partial name match cannot retire another homonym's LINK scope.
+            # Explicit source aliases use the same unambiguous profile lookup.
+            if not any(
+                previous.brand.company_id in resolved_names.get(name, ()) for name in shared_names
+            ):
+                continue
+        replaced.append(previous.evidence_id)
     prior_v1_company_ids = {
         edge.brand.company_id
         for edge in prior_evidence
@@ -332,64 +423,10 @@ def ingest(job, body):
                 }
             )
             continue
-        identity_key = observed_identity(item["name"], item["links"], record["channel_id"])
-        entry = (
-            CompanyDirectoryEntry.objects.select_for_update(of=("self",))
-            .filter(source_identity_profiles(), observed_identity_key=identity_key)
-            .first()
-        )
-        scopes = identity_scopes(item["links"], record["channel_id"])
-        channel_scope = "channel:" + record["channel_id"]
-        anchors = [
-            (
-                identity_anchor(item["name"], scope),
-                "CHANNEL" if scope.startswith("channel:") else "LINK",
-            )
-            for scope in scopes
-        ]
-        channel_anchor = identity_anchor(item["name"], channel_scope)
-        host_anchors = [
-            identity_anchor(
-                item["name"],
-                channel_scope
-                + ":host:"
-                + (urlsplit(link["url"]).hostname or "").lower().removeprefix("www."),
-            )
-            for link in item["links"]
-        ]
-        if entry is None:
-            matches = set(
-                AutomaticIdentityAnchor.objects.filter(
-                    source_identity_profiles("company__"), key__in=[key for key, _ in anchors]
-                ).values_list("company_id", flat=True)
-            )
-            if not matches and host_anchors:
-                # 같은 제작자·같은 명칭·같은 안내 호스트에 유일한 프로필만 있을 때
-                # 상품·캠페인 경로 변경을 이어 간다. 다른 채널의 입점 경로는 합치지 않는다.
-                matches = set(
-                    AutomaticIdentityAnchor.objects.filter(
-                        source_identity_profiles("company__"),
-                        key__in=host_anchors,
-                        kind="CHANNEL_HOST",
-                    ).values_list("company_id", flat=True)
-                )
-            if not matches and any(kind == "LINK" for _, kind in anchors):
-                channel_matches = set(
-                    AutomaticIdentityAnchor.objects.filter(
-                        source_identity_profiles("company__"), key=channel_anchor, kind="CHANNEL"
-                    ).values_list("company_id", flat=True)
-                )
-                if len(channel_matches) == 1:
-                    old_profile = next(iter(channel_matches))
-                    if not AutomaticIdentityAnchor.objects.filter(
-                        company_id=old_profile, kind="LINK"
-                    ).exists():
-                        matches = channel_matches
-            if len(matches) == 1:
-                entry = CompanyDirectoryEntry.objects.select_for_update().get(
-                    pk=next(iter(matches))
-                )
-                identity_key = entry.observed_identity_key
+        identity = _source_identity(item["name"], item["links"], record["channel_id"])
+        entry, identity_key = identity["entry"], identity["identity_key"]
+        anchors = identity["anchors"]
+        channel_anchor, host_anchors = identity["channel_anchor"], identity["host_anchors"]
         if entry is None:
             entry = CompanyDirectoryEntry(
                 name=item["name"],

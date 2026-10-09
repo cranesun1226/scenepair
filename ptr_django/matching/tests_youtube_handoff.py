@@ -1,6 +1,7 @@
 """승인 가입·독립 사람 근거·같은 UUID·원문 만료의 실제 경계 회귀."""
 
 import io
+import uuid
 from copy import deepcopy
 from datetime import timedelta
 
@@ -354,8 +355,6 @@ class YoutubeIdentityHandoffTests(TestCase):
         old_c = AutomaticEvidence.objects.get(brand__brand="브랜드C")
         prior_ttl = old_c.expires_at
         next_body = deepcopy(body)
-        import uuid
-
         next_body["key"] = str(uuid.uuid4())
         next_body["result"]["advertisers"] = [a, b]
         a["aliases"] = [
@@ -382,4 +381,138 @@ class YoutubeIdentityHandoffTests(TestCase):
         observation = AutomaticObservation.objects.get(candidate__video_id="ABCDEFGHIJK")
         self.assertIn(
             "cyclic_advertiser_alias", observation.payload["diagnostics"]["normalization"]
+        )
+
+    def scoped_payload(self):
+        body = self.payload("LMNOPQRSTUV")
+        lines = [
+            "상위브랜드가 운영하는 동명브랜드의 서울 지점 유료광고 https://seoul-cafe.example/offer",
+            "동명브랜드의 부산 지점 유료광고 https://busan-cafe.example/offer",
+        ]
+        body["result"]["record"]["description"] = "\n".join(lines)
+        first = body["result"]["advertisers"][0]
+        first.update(name="동명브랜드", excerpt=lines[0], link_indexes=[0], keywords=[])
+        second = deepcopy(first)
+        second.update(excerpt=lines[1], link_indexes=[1])
+        body["result"]["advertisers"] = [first, second]
+        return body
+
+    def test_partial_homonym_update_and_role_correction_preserve_other_link_scope_ttl(self):
+        body = self.scoped_payload()
+        self.assertEqual(ingest(self.job, body)["completed"], 2)
+        edges = {
+            edge.source_links[0]["url"]: edge
+            for edge in AutomaticEvidence.objects.filter(candidate__video_id="LMNOPQRSTUV")
+        }
+        seoul = edges["https://seoul-cafe.example/offer"]
+        busan = edges["https://busan-cafe.example/offer"]
+        seoul_ttl, busan_ttl, busan_verified = seoul.expires_at, busan.expires_at, busan.verified_at
+        refreshed = deepcopy(body)
+        refreshed["key"] = str(uuid.uuid4())
+        refreshed["result"]["record"]["fetched_at"] = timezone.now().isoformat()
+        refreshed["result"]["advertisers"] = refreshed["result"]["advertisers"][:1]
+        refreshed["result"]["diagnostics"] = {"rejected_count": 1}
+        counts = ingest(self.job, refreshed)
+        seoul.refresh_from_db()
+        busan.refresh_from_db()
+        self.assertEqual((counts["completed"], counts["partial"]), (1, 1))
+        self.assertTrue(seoul.active and busan.active)
+        self.assertGreater(seoul.expires_at, seoul_ttl)
+        self.assertEqual((busan.expires_at, busan.verified_at), (busan_ttl, busan_verified))
+        refreshed["key"] = str(uuid.uuid4())
+        refreshed["result"]["record"]["fetched_at"] = timezone.now().isoformat()
+        refreshed["result"]["advertisers"][0]["kind"] = "SELF_PROMO"
+        ingest(self.job, refreshed)
+        seoul.refresh_from_db()
+        busan.refresh_from_db()
+        self.assertFalse(seoul.active)
+        self.assertTrue(busan.active)
+        self.assertEqual((busan.expires_at, busan.verified_at), (busan_ttl, busan_verified))
+
+    def test_partial_explicit_alias_restructures_only_its_resolved_link_scope(self):
+        body = self.scoped_payload()
+        ingest(self.job, body)
+        prior = {
+            edge.source_links[0]["url"]: edge
+            for edge in AutomaticEvidence.objects.filter(candidate__video_id="LMNOPQRSTUV")
+        }
+        busan_ttl = prior["https://busan-cafe.example/offer"].expires_at
+        refreshed = deepcopy(body)
+        refreshed["key"] = str(uuid.uuid4())
+        refreshed["result"]["record"]["fetched_at"] = timezone.now().isoformat()
+        parent = refreshed["result"]["advertisers"][0]
+        parent.update(
+            name="상위브랜드",
+            aliases=[
+                {
+                    "name": "동명브랜드",
+                    "kind": "SERVICE_ALIAS",
+                    "source_field": "description",
+                    "excerpt": parent["excerpt"],
+                }
+            ],
+        )
+        refreshed["result"]["advertisers"] = [parent]
+        refreshed["result"]["diagnostics"] = {"rejected_count": 1}
+        ingest(self.job, refreshed)
+        for edge in prior.values():
+            edge.refresh_from_db()
+        self.assertFalse(prior["https://seoul-cafe.example/offer"].active)
+        self.assertTrue(prior["https://busan-cafe.example/offer"].active)
+        self.assertEqual(prior["https://busan-cafe.example/offer"].expires_at, busan_ttl)
+        self.assertTrue(
+            AutomaticEvidence.objects.get(
+                candidate__video_id="LMNOPQRSTUV", brand__brand="상위브랜드"
+            ).active
+        )
+
+    def test_partial_linkless_alias_does_not_retire_ambiguous_homonym_profiles(self):
+        body = self.scoped_payload()
+        ingest(self.job, body)
+        prior = list(AutomaticEvidence.objects.filter(candidate__video_id="LMNOPQRSTUV"))
+        ttls = {edge.pk: edge.expires_at for edge in prior}
+        refreshed = deepcopy(body)
+        refreshed["key"] = str(uuid.uuid4())
+        refreshed["result"]["record"]["fetched_at"] = timezone.now().isoformat()
+        parent = refreshed["result"]["advertisers"][0]
+        parent.update(
+            name="상위브랜드",
+            link_indexes=[],
+            aliases=[
+                {
+                    "name": "동명브랜드",
+                    "kind": "SERVICE_ALIAS",
+                    "source_field": "description",
+                    "excerpt": parent["excerpt"],
+                }
+            ],
+        )
+        refreshed["result"]["advertisers"] = [parent]
+        refreshed["result"]["diagnostics"] = {"rejected_count": 1}
+        ingest(self.job, refreshed)
+        for edge in prior:
+            edge.refresh_from_db()
+            self.assertTrue(edge.active)
+            self.assertEqual(edge.expires_at, ttls[edge.pk])
+
+    def test_partial_product_path_change_replaces_same_unique_channel_host_profile(self):
+        body = self.payload("LMNOPQRSTUV")
+        text = "단일브랜드의 유료광고 https://scope.example/old https://scope.example/new"
+        body["result"]["record"]["description"] = text
+        item = body["result"]["advertisers"][0]
+        item.update(name="단일브랜드", excerpt=text, link_indexes=[0])
+        ingest(self.job, body)
+        prior = AutomaticEvidence.objects.get(candidate__video_id="LMNOPQRSTUV")
+        company_id = prior.brand.company_id
+        refreshed = deepcopy(body)
+        refreshed["key"] = str(uuid.uuid4())
+        refreshed["result"]["record"]["fetched_at"] = timezone.now().isoformat()
+        refreshed["result"]["advertisers"][0].update(link_indexes=[1], kind="UNKNOWN")
+        refreshed["result"]["diagnostics"] = {"rejected_count": 1}
+        ingest(self.job, refreshed)
+        prior.refresh_from_db()
+        self.assertFalse(prior.active)
+        self.assertEqual(prior.brand.company_id, company_id)
+        self.assertEqual(
+            AutomaticEvidence.objects.filter(candidate__video_id="LMNOPQRSTUV").count(), 1
         )
