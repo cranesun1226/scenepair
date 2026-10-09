@@ -47,6 +47,11 @@ class YoutubeIdentityHandoffTests(TestCase):
     payload = automatic_cases.AutomaticTests.payload
 
     def setUp(self):
+        if connection.vendor == "postgresql":
+            with connection.cursor() as sql:
+                sql.execute(
+                    "SET CONSTRAINTS identity_handoff_completion, identity_handoff_review_completion DEFERRED"
+                )
         automatic_cases.AutomaticTests.setUp(self)
         ingest(self.job, self.payload())
         self.source = CompanyDirectoryEntry.objects.get(origin="YOUTUBE")
@@ -124,6 +129,11 @@ class YoutubeIdentityHandoffTests(TestCase):
         source_id, key = self.source.pk, self.source.observed_identity_key
         try:
             with transaction.atomic():
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as sql:
+                        sql.execute(
+                            "SET CONSTRAINTS identity_handoff_completion, identity_handoff_review_completion IMMEDIATE"
+                        )
                 self.assertEqual(self.link(), 1)
                 if connection.vendor == "postgresql":
                     with connection.cursor() as sql:

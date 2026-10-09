@@ -164,6 +164,13 @@ def promote_youtube_identity(actor, entry, business, data, reason):
         raise ValidationError(
             "이미지 검수 이력이 있는 영상 프로필은 운영팀에서 먼저 확인해 주세요."
         )
+    if connection.vendor == "postgresql":
+        # The review, profile conversion, and logo are one ordered write. Own
+        # only these completion modes even when the caller forced IMMEDIATE.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SET CONSTRAINTS identity_handoff_completion, identity_handoff_review_completion DEFERRED"
+            )
     now = timezone.now()
     review = CompanyIdentityHandoffReview.objects.create(
         company=entry,
