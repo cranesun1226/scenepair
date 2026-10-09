@@ -36,9 +36,7 @@ function readParameter(
 ) {
   const url = new URL(window.location.href);
   const next =
-    url.searchParams.get(parameter) ||
-    (product && productLocationTab(product, url)) ||
-    fallback;
+    url.searchParams.get(parameter) || (product && productLocationTab(product, url)) || fallback;
   return allowed.includes(next) ? next : fallback;
 }
 
