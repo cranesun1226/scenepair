@@ -34,7 +34,8 @@ END $$;
 
 
 class Migration(migrations.Migration):
-    dependencies = [("matching", "0050_retire_categories")]
+    # Source profiles are additive at transition; legacy physical removal stays deferred.
+    dependencies = [("matching", "0048_directory_deletion_archive")]
     operations = [
         migrations.AddField(
             model_name="companydirectoryentry",
