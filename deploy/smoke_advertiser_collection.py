@@ -31,6 +31,7 @@ if stage == "actor":
     print("smoke-automatic-actor=" + str(actor.pk))
 elif stage == "seed":
     actor = get_user_model().objects.get(username="smoke-research")
+    print("smoke-automatic-actor=" + str(actor.pk))
     try:
         start_job(actor)
     except ValidationError:
