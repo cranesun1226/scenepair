@@ -2,6 +2,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.db.models import JSONField, Value
 from django.utils import timezone
 
 
@@ -214,6 +215,9 @@ class AutomaticEvidence(models.Model):
     brand = models.ForeignKey(AutomaticBrand, on_delete=models.PROTECT)
     product = models.CharField(max_length=300, blank=True)
     excerpt = models.TextField()
+    # 홍보 대상을 설명하는 자유 키워드. 업종 같은 고정 분류 대신 검색·집계에 쓴다.
+    # 이전 슬롯의 쓰기를 위해 DB 기본값을 둔다.
+    keywords = models.JSONField(default=list, blank=True, db_default=Value([], JSONField()))
     model = models.CharField(max_length=64, default="gpt-6-luna")
     policy_version = models.PositiveIntegerField(default=1)
     verified_at = models.DateTimeField()

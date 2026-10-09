@@ -29,6 +29,7 @@ from .automatic_contract import (
     VERSION,
     brand_identity_matches,
     canonical,
+    clean_keywords,
     company_source_identity,
     fingerprint,
     identity,
@@ -341,6 +342,8 @@ def ingest(job, body):
             defaults={
                 "evidence": evidence,
                 "product": relation["product"],
+                # 선택 필드다. 키워드가 없거나 형식이 다르면 비워 두고 근거 저장은 막지 않는다.
+                "keywords": clean_keywords(item.get("keywords"), relation["brand"]),
                 "excerpt": relation["excerpt"],
                 "verified_at": fetched,
                 "expires_at": expires,

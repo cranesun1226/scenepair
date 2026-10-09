@@ -7,8 +7,10 @@ import time
 import httpx
 
 from automation.automatic_contract import (
+    KEYWORD_LIMIT,
     MODEL,
     canonical,
+    clean_keywords,
     relation_source,
     source_brand_spellings,
     validate_relations,
@@ -35,6 +37,14 @@ RELATION = object_schema(
     {key: TEXT for key in ("brand", "product", "kind", "source_field", "excerpt")}
 )
 PROOF = object_schema({key: TEXT for key in ("url", "excerpt")})
+# 관계 계약(RELATION)은 바꾸지 않고 같은 호출에서 브랜드별 홍보 대상 키워드를 따로 받는다.
+BRAND_KEYWORDS = object_schema(
+    {"brand": TEXT, "keywords": {"type": "array", "items": TEXT, "maxItems": KEYWORD_LIMIT}}
+)
+KEYWORD_GUIDANCE = (
+    "keywords에는 브랜드마다 영상에서 홍보한 대상이 무엇인지 사람이 검색할 만한 짧은 일반 명사를 3~5개 쓴다. "
+    "일반어와 구체어를 함께 쓴다(예: 선크림, 자외선 차단제). 브랜드명·채널명·과장 표현·URL은 쓰지 않고 원문으로 알 수 없으면 빈 배열이다. "
+)
 COMPANY = object_schema(
     {
         "legal_name": TEXT,
@@ -95,6 +105,7 @@ class ResearchLLM:
     def __init__(self, key, reserve, client=None):
         self.key, self.reserve = key, reserve
         self.calls = []
+        self.last_keywords = {}
         self.client = client or httpx.Client(timeout=90, trust_env=False)
 
     def ask(self, instructions, data, schema, *, search=False, images=()):
@@ -211,6 +222,8 @@ class ResearchLLM:
         return candidates[:10]
 
     def relations(self, record):
+        # 영상마다 새로 채운다. 이전 영상의 키워드를 다른 영상에 붙이지 않는다.
+        self.last_keywords = {}
         candidates = self.candidates(record)
         self.last_candidates = candidates
         if not candidates:
@@ -223,6 +236,7 @@ class ResearchLLM:
     def classify_relations(self, record):
         value, _ = self.ask(
             RELATION_GUIDANCE
+            + KEYWORD_GUIDANCE
             + "영상의 광고주 브랜드별 관계를 추출한다. kind는 PAID, PRODUCT_GIFT, AFFILIATE, SUPPORT, VENUE_GIFT, SELF_PROMO, UNKNOWN 중 하나다. 협찬·제작지원은 SUPPORT, 장소·서비스 제공은 VENUE_GIFT, 자체판매는 SELF_PROMO다. 소비자 혜택과 제작자 대가를 구분한다.  "
             "직접 광고 고지는 PAID로 저장한다. 별도 고지가 없어도 유료 표시와 브랜드 홍보·링크가 있는 대상은 UNKNOWN으로 보존해 연결 후보 검수에 전달한다. 현금 수령은 별개의 사실이다. "
             "브랜드와 관계가 함께 있는 연속된 원문 excerpt를 반환한다. source_field는 title/description 또는 보완 원문의 creator_comment:N/linked_page:N이다. linked_page는 브랜드 식별용이며 PAID 근거로 쓰지 않는다. 원문의 줄바꿈·띄어쓰기·기호를 그대로 복사한다. brand도 excerpt 안에 실제 등장하는 표기를 그대로 사용하며 이름을 정규화하거나 번역하지 않는다. 브랜드당 한 관계만 반환한다. 제작비 지원 : 브랜드 같은 명시적 지원 표기도 PAID다. 일반 언급·후원 요청·개인 구매는 제외한다.",
@@ -235,8 +249,19 @@ class ResearchLLM:
                     for i, x in enumerate(record.get("supplemental_sources", []))
                 },
             },
-            object_schema({"relations": {"type": "array", "items": RELATION, "maxItems": 10}}),
+            object_schema(
+                {
+                    "relations": {"type": "array", "items": RELATION, "maxItems": 10},
+                    "keywords": {"type": "array", "items": BRAND_KEYWORDS, "maxItems": 10},
+                }
+            ),
         )
+        keywords = value.get("keywords", []) if isinstance(value, dict) else []
+        for row in keywords if isinstance(keywords, list) else []:
+            if isinstance(row, dict) and isinstance(row.get("brand"), str):
+                cleaned = clean_keywords(row.get("keywords"), row["brand"])
+                if cleaned:
+                    self.last_keywords[canonical(row["brand"])] = cleaned
         try:
             items = value["relations"]
             if not isinstance(items, list) or len(items) > 10:

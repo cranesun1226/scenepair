@@ -395,6 +395,23 @@ class AutomaticTests(TestCase):
         self.assertEqual(detail["evidence"][0]["brand"], "브랜드A")
         self.assertEqual(detail["evidence"][0]["product"], "제품A")
 
+    def test_brand_keywords_are_cleaned_and_optional(self):
+        body = self.payload()
+        body["result"]["relations"][0]["keywords"] = ["선크림", "선 크림", "브랜드A", "x" * 30]
+        self.assertEqual(ingest(self.job, body)["completed"], 1)
+        self.assertEqual(AutomaticEvidence.objects.get().keywords, ["선크림"])
+        company = CompanyDirectoryEntry.objects.get(name="법인A")
+        detail = advertiser_data(visible_advertisers().get(pk=company.pk))
+        self.assertEqual(detail["evidence"][0]["keywords"], ["선크림"])
+        # 형식이 다른 키워드는 비우고 근거 저장은 막지 않는다. 이전 수집기는 키워드를 보내지 않는다.
+        for value in ({"bad": 1}, None):
+            body = self.payload("LMNOPQRSTUV")
+            if value is not None:
+                body["result"]["relations"][0]["keywords"] = value
+            self.assertEqual(ingest(self.job, body)["completed"], 1)
+            evidence = AutomaticEvidence.objects.get(candidate__video_id="LMNOPQRSTUV")
+            self.assertEqual(evidence.keywords, [])
+
     @override_settings(ADVERTISER_RESEARCH_TOKEN="synthetic-auto-token-0123456789abcdef")
     def test_internal_lease_and_result_endpoint(self):
         token = "Bearer synthetic-auto-token-0123456789abcdef"

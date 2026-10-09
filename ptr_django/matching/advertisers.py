@@ -110,6 +110,7 @@ def visible_advertisers(*, summary=False):
                 "automatic_context__evidence_id",
                 "automatic_context__brand_id",
                 "automatic_context__product",
+                "automatic_context__keywords",
                 "automatic_context__expires_at",
                 "automatic_context__brand__id",
                 "automatic_context__brand__brand",
@@ -229,6 +230,7 @@ def evidence_data(evidence):
             {
                 "brand": automatic.brand.brand if not expired else "",
                 "product": automatic.product if not expired else "",
+                "keywords": automatic.keywords if not expired else [],
                 "verification": "AUTOMATIC",
             }
             if automatic
