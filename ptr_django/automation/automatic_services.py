@@ -334,7 +334,7 @@ def ingest(job, body):
             continue
         identity_key = observed_identity(item["name"], item["links"], record["channel_id"])
         entry = (
-            CompanyDirectoryEntry.objects.select_for_update()
+            CompanyDirectoryEntry.objects.select_for_update(of=("self",))
             .filter(source_identity_profiles(), observed_identity_key=identity_key)
             .first()
         )
