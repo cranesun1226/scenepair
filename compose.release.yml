@@ -59,8 +59,8 @@ services:
   advertiser-collector:
     <<: *runtime
     image: porturun-advertiser:${RELEASE_TAG}
-    # 수집기는 production 또는 browser target을 별도 태깅한다. 슬롯·rollback 검사는 이 이름을 확인한다.
-    build: {context: ./ptr_django, target: "${RESEARCH_IMAGE_TARGET:-production}"}
+    # 수집기는 Django production 이미지를 별도 태깅한다. 슬롯·rollback 검사는 이 이름을 확인한다.
+    build: {context: ./ptr_django, target: production}
     profiles: [research]
     entrypoint: [python, -m, automation.collector.server_worker]
     # 같은 운영 환경 파일에서 수집 값과 후보 등록 토큰만 전달한다. DB·관리자·결제 값은 넘기지 않는다.
@@ -68,11 +68,6 @@ services:
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
       RESEARCH_OPENAI_API_KEY: ${RESEARCH_OPENAI_API_KEY:-}
       RESEARCH_LLM_APPROVED: ${RESEARCH_LLM_APPROVED:-false}
-      NAVER_SEARCH_PROVIDER: ${NAVER_SEARCH_PROVIDER:-api_hub}
-      NAVER_SEARCH_CLIENT_ID: ${NAVER_SEARCH_CLIENT_ID:-}
-      NAVER_SEARCH_CLIENT_SECRET: ${NAVER_SEARCH_CLIENT_SECRET:-}
-      NAVER_SEARCH_APPROVED: ${NAVER_SEARCH_APPROVED:-false}
-      RESEARCH_BROWSER: ${RESEARCH_BROWSER:-false}
       RESEARCH_API_TOKEN: ${ADVERTISER_RESEARCH_TOKEN:-}
       RESEARCH_API_ORIGIN: http://${BACKEND_HOST}:8000
       RESEARCH_DATA_DIR: /state
