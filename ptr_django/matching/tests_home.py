@@ -253,7 +253,7 @@ class HomeTests(TestCase):
         updated = parse_datetime(self.client.get("/api/matching/home/").json()["updated_at"])
         self.assertAlmostEqual(updated.timestamp(), job.updated_at.timestamp(), places=2)
 
-    def test_observed_profile_without_website_disappears_with_expired_evidence(self):
+    def observed_company(self):
         from automation.models import AutomaticBrand, AutomaticEvidence, VideoSnapshot
         from automation.youtube_advertiser_contract import VERSION, observed_identity
 
@@ -308,6 +308,10 @@ class HomeTests(TestCase):
         transition_entries(
             self.operator, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
         )
+        return entry, automatic
+
+    def test_observed_profile_without_website_disappears_with_expired_evidence(self):
+        entry, automatic = self.observed_company()
         result = self.client.get(f"/api/matching/advertisers/{entry.pk}/")
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["advertiser"]["origin"], "YOUTUBE")
@@ -317,3 +321,71 @@ class HomeTests(TestCase):
         automatic.save()
         self.assertEqual(self.client.get(f"/api/matching/advertisers/{entry.pk}/").status_code, 404)
         self.assertEqual(self.client.get("/api/matching/videos/").json()["total"], 0)
+
+    def test_observed_profile_manual_evidence_cannot_replace_current_automatic_source(self):
+        entry, automatic = self.observed_company()
+        CompanyAdvertisingEvidence.objects.create(
+            entry=entry,
+            source="YOUTUBE",
+            url="https://www.youtube.com/watch?v=MANUAL00001",
+            title="사람이 추가한 영상",
+            channel_name="제작자",
+            checked_on=self.today,
+        )
+        manual, _ = self.company("정상 수동 광고주", [("NORMAL00001", "제작자", self.today)])
+
+        def hidden():
+            self.assertEqual(
+                self.client.get(f"/api/matching/advertisers/{entry.pk}/").status_code, 404
+            )
+            listed = self.client.get("/api/matching/advertisers/").json()["advertisers"]
+            self.assertEqual([row["id"] for row in listed], [str(manual.pk)])
+            videos = self.client.get("/api/matching/videos/").json()
+            self.assertEqual(videos["total"], 1)
+            self.assertEqual(videos["videos"][0]["video_id"], "NORMAL00001")
+            home = self.client.get("/api/matching/home/").json()
+            self.assertEqual(
+                [row["advertiser"]["id"] for row in home["feed"]["items"]], [str(manual.pk)]
+            )
+            self.assertEqual([row["advertiser"]["id"] for row in home["brands"]], [str(manual.pk)])
+            self.assertNotIn(str(entry.pk), str(home))
+            self.assertEqual(
+                self.client.get(f"/api/matching/advertisers/{manual.pk}/").status_code, 200
+            )
+
+        with self.subTest(state="rejected"):
+            automatic.active = False
+            automatic.save(update_fields=["active"])
+            hidden()
+        with self.subTest(state="expired"):
+            automatic.active, automatic.expires_at = True, timezone.now() - timedelta(seconds=1)
+            automatic.save(update_fields=["active", "expires_at"])
+            hidden()
+        automatic.expires_at = timezone.now() + timedelta(days=30)
+        automatic.save(update_fields=["expires_at"])
+        with self.subTest(state="legacy_contract"):
+            automatic.policy_version = 1
+            automatic.save(update_fields=["policy_version"])
+            hidden()
+        automatic.policy_version = 2
+        automatic.save(update_fields=["policy_version"])
+        with self.subTest(state="brand_expired"):
+            automatic.brand.expires_at = timezone.now() - timedelta(seconds=1)
+            automatic.brand.save(update_fields=["expires_at"])
+            hidden()
+        automatic.brand.expires_at = timezone.now() + timedelta(days=30)
+        automatic.brand.save(update_fields=["expires_at"])
+        snapshot = automatic.candidate.research_snapshot
+        for field, invalid in (
+            ("available", False),
+            ("paid_promotion", False),
+            ("expires_at", timezone.now() - timedelta(seconds=1)),
+        ):
+            with self.subTest(state="snapshot_" + field):
+                original = getattr(snapshot, field)
+                setattr(snapshot, field, invalid)
+                snapshot.save(update_fields=[field])
+                hidden()
+                setattr(snapshot, field, original)
+                snapshot.save(update_fields=[field])
+        self.assertEqual(self.client.get(f"/api/matching/advertisers/{entry.pk}/").status_code, 200)

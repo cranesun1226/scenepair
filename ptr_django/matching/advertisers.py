@@ -65,6 +65,28 @@ def visible_ppl_q(prefix="evidence__"):
 
 
 def visible_advertisers(*, summary=False):
+    from automation.youtube_advertiser_contract import VERSION
+
+    now = timezone.now()
+    # 원문 프로필의 수동 근거는 새 원문 확인을 대신하지 않는다. 기존 MANUAL 정책은 유지한다.
+    current_youtube = CompanyAdvertisingEvidence.objects.filter(
+        visible_ppl_q(prefix=""),
+        entry_id=OuterRef("pk"),
+        automatic_context__active=True,
+        automatic_context__policy_version=VERSION,
+        automatic_context__brand__company_id=OuterRef("pk"),
+        automatic_context__brand__identity_key=OuterRef("observed_identity_key"),
+        automatic_context__source_field__in=[
+            "description",
+            "creator_comment:0",
+            "creator_comment:1",
+            "creator_comment:2",
+            "creator_comment:3",
+        ],
+        automatic_context__candidate__research_snapshot__available=True,
+        automatic_context__candidate__research_snapshot__paid_promotion=True,
+        automatic_context__candidate__research_snapshot__expires_at__gt=now,
+    ).exclude(automatic_context__excerpt="")
     evidence = (
         CompanyAdvertisingEvidence.objects.select_related(
             "research_context", "candidate", "automatic_context__brand"
@@ -73,8 +95,8 @@ def visible_advertisers(*, summary=False):
             Q(automatic_context__isnull=True)
             | Q(
                 automatic_context__active=True,
-                automatic_context__expires_at__gt=timezone.now(),
-                automatic_context__brand__expires_at__gt=timezone.now(),
+                automatic_context__expires_at__gt=now,
+                automatic_context__brand__expires_at__gt=now,
             )
         )
         .defer("automatic_context__brand__payload", "automatic_context__brand__logo")
@@ -84,7 +106,6 @@ def visible_advertisers(*, summary=False):
         evidence = evidence.select_related("entry__official_source_candidate__approved_review")
     if summary:
         # 영상 요약과 공식 발표 요약을 별도로 한 개씩 보존한다.
-        now = timezone.now()
         evidence = (
             evidence.filter(
                 source="YOUTUBE",
@@ -130,14 +151,7 @@ def visible_advertisers(*, summary=False):
         CompanyDirectoryEntry.objects.filter(status="PUBLISHED")
         .filter(Q(linked_business=None) | Q(linked_business__user__is_active=True))
         .filter(Q(origin="YOUTUBE") | ~Q(website=""))
-        .filter(
-            ~Q(origin="YOUTUBE")
-            | Exists(
-                CompanyAdvertisingEvidence.objects.filter(
-                    visible_ppl_q(prefix=""), entry_id=OuterRef("pk")
-                )
-            )
-        )
+        .filter(~Q(origin="YOUTUBE") | Exists(current_youtube))
         .select_related("linked_business__user", "logo")
         .defer("logo__content")
         .prefetch_related(
