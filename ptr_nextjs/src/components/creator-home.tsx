@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { dateLabel, number, type Channel } from "@/lib/creator-api";
 import { matchingApi, type Advertiser, type CreatorHomeData } from "@/lib/matching-api";
 import type { RoomItem } from "@/lib/chat-summary";
@@ -72,7 +72,14 @@ export function CreatorHome({
   const [detail, setDetail] = useState<Advertiser | null>(null);
   const [detailError, setDetailError] = useState("");
   const [openedFrom, setOpenedFrom] = useState<HTMLElement | null>(null);
+  const previousSelection = useRef(selected);
   const [stale, setStale] = useState(false);
+  useLayoutEffect(() => {
+    // PC 레일은 닫혀도 유지된다. 뒤로 가기가 선택을 지운 뒤 원래 카드로 초점을 돌린다.
+    if (previousSelection.current && !selected && openedFrom?.isConnected)
+      openedFrom.focus({ preventScroll: true });
+    previousSelection.current = selected;
+  }, [selected, openedFrom]);
   useEffect(() => {
     const controller = new AbortController();
     void matchingApi<CreatorHomeData>("matching/home/", undefined, undefined, controller.signal)

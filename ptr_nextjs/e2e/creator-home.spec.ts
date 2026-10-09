@@ -228,7 +228,7 @@ test("홈의 키워드와 검색창은 탐색 결과로 이어지고 일치 이�
   await expect(market).toContainText("포투런이 확인한 PPL 중에는 아직 없어요");
 });
 
-test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세를 연다", async ({ page }) => {
+test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세를 연다", async ({ page }, info) => {
   await creatorLogin(page, undefined, { landing: "home" });
   const { brand, data } = await homeFixture(page);
   const other = {
@@ -293,8 +293,16 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(card.getByRole("button", { name: `${other.name} 제안하기` })).toBeVisible();
+    await card.getByRole("button", { name: `${other.name} 상세 보기` }).press("Enter");
+    await expect(panel).toContainText(other.name);
+    await panel.getByRole("button", { name: "홈으로 돌아가기" }).click();
+    await expect(card.getByRole("button", { name: `${other.name} 상세 보기` })).toBeFocused();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);
+    await page.screenshot({
+      path: info.outputPath(`multi-advertiser-${width}.png`),
+      fullPage: true,
+    });
   }
 });
