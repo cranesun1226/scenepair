@@ -6,21 +6,33 @@ import { matchingApi, type ThreadSummary } from "@/lib/matching-api";
 import { recentFirst, summaryItem, type RoomItem } from "@/lib/chat-summary";
 import { startWorkspaceRefresh } from "@/lib/workspace-refresh";
 import { readPinnedThreads, PINNED_THREADS_KEY } from "@/lib/chat-pins";
+import type { RoomDraft } from "./collab-room";
+import { useUnsavedChanges } from "./use-unsaved-changes";
 
 export type WorkspaceMode = "overview" | "sidebar";
-export type WorkspaceGroup = "pinned" | "active" | "before" | "history";
-export type WorkspaceFilters = { q?: string; mine?: boolean; unread?: boolean };
+export type WorkspaceGroup = "pinned" | "active" | "before" | "history" | "queue";
+export type Attention = "mine" | "unread" | "waiting";
+export type WorkspaceFilters = {
+  q?: string;
+  mine?: boolean;
+  unread?: boolean;
+  attention?: Attention;
+  group?: "active" | "before" | "history";
+};
 type WirePage = { items: ThreadSummary[]; count: number; next_cursor: string | null };
 type WireView = {
   groups: Partial<Record<WorkspaceGroup, WirePage>>;
   counts: Record<string, number>;
   unread: number;
+  attention_counts?: Partial<Record<Attention, number>>;
 };
 type Page = { items: RoomItem[]; count: number; next_cursor: string | null };
 export type WorkspaceView = {
   groups: Partial<Record<WorkspaceGroup, Page>>;
   counts: Record<string, number>;
   unread: number;
+  attentionCounts: Partial<Record<Attention, number>>;
+  attentionSupported: boolean | null;
   loading: boolean;
   ready: boolean;
   error: string;
@@ -29,6 +41,8 @@ const empty = (): WorkspaceView => ({
   groups: {},
   counts: {},
   unread: 0,
+  attentionCounts: {},
+  attentionSupported: null,
   loading: false,
   ready: false,
   error: "",
@@ -42,18 +56,61 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
   });
   const [extras, setExtras] = useState<Record<string, RoomItem>>({});
   const extraState = useRef(extras);
-  extraState.current = extras;
+  useLayoutEffect(() => {
+    extraState.current = extras;
+  }, [extras]);
   const [pinError, setPinError] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, RoomDraft>>({});
+  const [draftEpoch, setDraftEpoch] = useState(0);
+  const draftGeneration = useRef(0);
+  const draftMemory = useRef(drafts);
+  useLayoutEffect(() => {
+    draftMemory.current = drafts;
+  }, [drafts]);
+  const rememberDraft = useCallback(
+    (id: string, draft: RoomDraft) => {
+      if (draftEpoch !== draftGeneration.current) return;
+      setDrafts((previous) => ({ ...previous, [id]: draft }));
+    },
+    [draftEpoch],
+  );
+  const clearDrafts = useCallback(() => {
+    draftGeneration.current++;
+    draftMemory.current = {};
+    setDrafts({});
+    setDraftEpoch(draftGeneration.current);
+  }, []);
+  const draftProtection = useUnsavedChanges(
+    () =>
+      Object.values(draftMemory.current).some(
+        (draft) => !!draft.text || !!draft.files.length || !!draft.pending,
+      ),
+    false,
+    undefined,
+    clearDrafts,
+    "chat-draft",
+  );
+  useEffect(() => {
+    window.addEventListener("porturun:access-reset", clearDrafts);
+    return () => window.removeEventListener("porturun:access-reset", clearDrafts);
+  }, [clearDrafts]);
   const overviewControls = {
     query: useState(""),
+    attention: useState<Attention | "all">("mine"),
     mine: useState(false),
     unread: useState(false),
-    section: useState<"active" | "before" | "history">("active"),
+    section: useState<"all" | "active" | "before" | "history">("all"),
     limits: useState({ active: 20, before: 20, history: 20 }),
   };
   const overviewScroll = useRef(0);
+  const readOverviewScroll = useCallback(() => overviewScroll.current, []);
+  const rememberOverviewScroll = useCallback((position: number) => {
+    overviewScroll.current = position;
+  }, []);
   const state = useRef(views);
-  state.current = views;
+  useLayoutEffect(() => {
+    state.current = views;
+  }, [views]);
   const filters = useRef<Partial<Record<WorkspaceMode, WorkspaceFilters>>>({});
   const remembered = useRef<Partial<Record<WorkspaceMode, WorkspaceFilters>>>({});
   const loadedAt = useRef<Partial<Record<WorkspaceMode, number>>>({});
@@ -86,6 +143,12 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
       if (values.q) params.set("q", values.q);
       if (values.mine) params.set("mine", "1");
       if (values.unread) params.set("unread", "1");
+      if (values.attention) params.set("attention", values.attention);
+      if (mode === "overview") {
+        params.set("attention_counts", "1");
+        params.set("queue", "1");
+      }
+      if (values.group) params.set("group", values.group);
       if (group) {
         params.set("group", group);
         const cursor = state.current[mode].groups[group]?.next_cursor;
@@ -154,6 +217,8 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
                 groups,
                 counts: data.counts,
                 unread: data.unread,
+                attentionCounts: data.attention_counts || {},
+                attentionSupported: data.attention_counts != null,
                 loading: false,
                 ready: true,
                 error: "",
@@ -199,7 +264,10 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
             request.controller.abort();
             pending.current.delete(key);
           }
-        setViews((current) => ({ ...current, [mode]: empty() }));
+        setViews((current) => ({
+          ...current,
+          [mode]: { ...empty(), attentionSupported: current[mode].attentionSupported },
+        }));
         loadedAt.current[mode] = 0;
       }
       if (
@@ -341,7 +409,8 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
                 previous.pinned !== item.pinned ||
                 searchChanged ||
                 (values?.mine && previous.mine !== item.mine) ||
-                (values?.unread && !!previous.unread !== !!item.unread)
+                (values?.unread && !!previous.unread !== !!item.unread) ||
+                !!values?.attention
               )
                 void load(mode).catch(() => {});
             }
@@ -383,9 +452,11 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
     setExtras({});
     setPinError("");
     overviewControls.query[1]("");
+    overviewControls.attention[1]("mine");
+    clearDrafts();
     overviewControls.mine[1](false);
     overviewControls.unread[1](false);
-    overviewControls.section[1]("active");
+    overviewControls.section[1]("all");
     overviewControls.limits[1]({ active: 20, before: 20, history: 20 });
     overviewScroll.current = 0;
     return () => {
@@ -393,7 +464,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
       for (const request of pending.current.values()) request.controller.abort();
       pending.current.clear();
     };
-  }, [csrf, side]);
+  }, [csrf, side, clearDrafts]);
 
   useEffect(() => {
     if (!csrf) return;
@@ -515,7 +586,12 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
     items,
     views,
     overviewControls,
-    overviewScroll,
+    readOverviewScroll,
+    rememberOverviewScroll,
+    drafts,
+    rememberDraft,
+    draftEpoch,
+    draftDialog: draftProtection.dialog,
     pinnedIds: items.filter((item) => item.pinned).map((item) => item.id),
     pinError,
     togglePin,
@@ -533,6 +609,8 @@ export function useWorkspaceView(
   mine = false,
   unread = false,
   enabled = true,
+  attention?: Attention,
+  group?: "active" | "before" | "history",
 ) {
   const [term, setTerm] = useState(q);
   useEffect(() => {
@@ -540,8 +618,9 @@ export function useWorkspaceView(
     return () => clearTimeout(timer);
   }, [q]);
   useEffect(
-    () => (enabled ? workspace.watch(mode, { q: term, mine, unread }) : undefined),
-    [workspace.watch, mode, term, mine, unread, enabled],
+    () =>
+      enabled ? workspace.watch(mode, { q: term, mine, unread, attention, group }) : undefined,
+    [workspace.watch, mode, term, mine, unread, enabled, attention, group],
   );
   return workspace.views[mode];
 }

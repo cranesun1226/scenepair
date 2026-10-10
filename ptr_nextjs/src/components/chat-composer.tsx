@@ -2,7 +2,7 @@
 
 import { createResizeObserver } from "./resize-observer";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { RoomFile } from "@/lib/matching-api";
 import { ChatIcon } from "./chat-icon";
 import { fileSize } from "./chat-message";
@@ -51,6 +51,7 @@ export function ChatComposer({
   const fileInput = useRef<HTMLInputElement>(null);
   const focusAfterSend = useRef(false);
   const hintId = useId();
+  const [pasteError, setPasteError] = useState("");
   const disabled = blocked || pending || sending;
   const resize = useCallback(() => {
     const node = input.current;
@@ -219,7 +220,23 @@ export function ChatComposer({
               disabled={disabled}
               placeholder={blocked ? "지금은 메시지를 보낼 수 없어요" : placeholder}
               value={text}
-              onChange={(event) => onTextChange(event.target.value)}
+              onChange={(event) => {
+                setPasteError("");
+                onTextChange(event.target.value);
+              }}
+              onPaste={(event) => {
+                const node = event.currentTarget;
+                const nextLength =
+                  text.length -
+                  (node.selectionEnd - node.selectionStart) +
+                  event.clipboardData.getData("text/plain").length;
+                if (nextLength > 3000) {
+                  event.preventDefault();
+                  setPasteError(
+                    "3,000자를 넘는 내용은 붙여넣을 수 없습니다. 작성한 내용은 유지했습니다. 나누어 보내주세요.",
+                  );
+                }
+              }}
               onKeyDown={(event) => {
                 if (
                   event.key === "Enter" &&
@@ -247,6 +264,20 @@ export function ChatComposer({
             <span className="chat-composer-count">
               {text.length.toLocaleString("ko-KR")} / 3,000자
             </span>
+          ) : null}
+          {pasteError ? (
+            <p className="chat-send-hint" role="alert">
+              {pasteError}
+            </p>
+          ) : null}
+          {text || files.length || pending ? (
+            <details className="chat-draft-help">
+              <summary>미전송 초안 안내</summary>
+              <p>
+                방을 옮겨도 이 콘솔에서 초안을 유지합니다. 새로고침하거나 콘솔을 떠나면 사라집니다.
+                모바일에서 앱이나 브라우저를 강제 종료하면 안내 없이 사라질 수 있습니다.
+              </p>
+            </details>
           ) : null}
         </>
       )}

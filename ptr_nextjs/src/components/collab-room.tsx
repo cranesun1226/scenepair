@@ -49,7 +49,7 @@ import { ChatDetailPanel } from "./chat-detail-panel";
 import { ChatComposer } from "./chat-composer";
 import { ChatBubble, MessageTime, UnreadDivider, messageDate } from "./chat-message";
 import { ExternalResourceLink } from "./external-resource-link";
-import { guardNavigation } from "./use-unsaved-changes";
+import { guardChatNavigation as guardNavigation } from "./use-unsaved-changes";
 import { startVisibleRefresh } from "@/lib/refresh-loop";
 import { startStreamWatchdog } from "@/lib/stream-watchdog";
 import { ChatIcon } from "./chat-icon";
@@ -147,6 +147,8 @@ export function CollabRoom({
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
+  const reconcilingRef = useRef(false);
   const [uploading, setUploading] = useState(false);
   const [attachmentError, setAttachmentError] = useState("");
   const [error, setError] = useState("");
@@ -229,13 +231,14 @@ export function CollabRoom({
     draftRef.current?.(currentDraft.current);
   }, [text, files, pending]);
   useEffect(() => {
-    onReady?.(room ? offer.id : "");
+    onReady?.(room && !reconciling ? offer.id : "");
     return () => onReady?.("");
-  }, [room !== undefined, offer.id, onReady]);
+  }, [room !== undefined, reconciling, offer.id, onReady]);
 
   const load = useCallback(
     async (signal: AbortSignal) => {
-      if (!activeRef.current || actingRef.current || sendingRef.current) return;
+      if (!activeRef.current || reconcilingRef.current || actingRef.current || sendingRef.current)
+        return;
       const version = mutationVersion.current;
       let cursor = roomRef.current?.messages.at(-1)?.id || 0;
       const contextAfter = cursor;
@@ -486,12 +489,45 @@ export function CollabRoom({
     };
   }, [markVisibleRead, form, contextPanel]);
 
+  useEffect(() => {
+    const end = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== offer.id || !roomRef.current) return;
+      mutationVersion.current++;
+      reconcilingRef.current = false;
+      setReconciling(false);
+      roomRef.current = { ...roomRef.current, open: false, can_send: false, actions: [] };
+      setRoom(roomRef.current);
+      setForm("");
+    };
+    const reconcile = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string; locked: boolean; room?: Room }>).detail;
+      if (detail.id !== offer.id) return;
+      mutationVersion.current++;
+      reconcilingRef.current = detail.locked;
+      setReconciling(detail.locked);
+      if (detail.locked) setForm("");
+      if (detail.room) {
+        roomRef.current = {
+          ...detail.room,
+          messages: mergeRoomMessages(roomRef.current?.messages || [], detail.room.messages),
+        };
+        setRoom(roomRef.current);
+      }
+    };
+    window.addEventListener("porturun:room-ended", end);
+    window.addEventListener("porturun:room-reconciling", reconcile);
+    return () => {
+      window.removeEventListener("porturun:room-ended", end);
+      window.removeEventListener("porturun:room-reconciling", reconcile);
+    };
+  }, [offer.id]);
+
   function openDetail(key: string, id: number | null = null) {
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     guardNavigation(() => openDetailUnchecked(key, id, origin));
   }
   function openDetailUnchecked(key: string, id: number | null, origin: HTMLElement | null) {
-    if (actingRef.current) return;
+    if (actingRef.current || reconcilingRef.current) return;
     detailOrigin.current = origin;
     onOpenContextRef.current?.();
     setTarget(id);
@@ -543,7 +579,7 @@ export function CollabRoom({
       <button
         type="button"
         className="button quiet"
-        disabled={busy}
+        disabled={busy || reconciling}
         onClick={() =>
           void loadContext(
             new URLSearchParams({
@@ -564,7 +600,7 @@ export function CollabRoom({
         if (!actingRef.current) setForm("");
       },
       openAction(key) {
-        if (!room || actingRef.current) return false;
+        if (!room || actingRef.current || reconcilingRef.current) return false;
         if (key === "overview" || key === "manage") {
           openDetail(key);
           return true;
@@ -585,7 +621,7 @@ export function CollabRoom({
   );
 
   async function act(action: string, data: Record<string, unknown> = {}) {
-    if (actingRef.current) return;
+    if (actingRef.current || reconcilingRef.current) return;
     mutationVersion.current += 1;
     actingRef.current = true;
     setBusy(true);
@@ -626,6 +662,7 @@ export function CollabRoom({
     event?.preventDefault();
     if (
       sendingRef.current ||
+      reconcilingRef.current ||
       uploading ||
       (!pending &&
         (roomRef.current?.can_send === false ||
@@ -684,7 +721,7 @@ export function CollabRoom({
     }
   }
   async function uploadFile(upload: File) {
-    if (!upload || files.length >= 5 || uploading || pending) return;
+    if (!upload || reconcilingRef.current || files.length >= 5 || uploading || pending) return;
     if (upload.size > 10 * 1024 * 1024) {
       setAttachmentError("10MB 이하의 파일을 첨부해 주세요.");
       return;
@@ -695,6 +732,7 @@ export function CollabRoom({
       const data = new FormData();
       data.append("file", upload);
       const result = await matchingApi<{ file: RoomFile }>(endpoint + "files/", csrf, data);
+      if (!activeRef.current) return;
       const nextDraft = {
         ...currentDraft.current,
         files: [...currentDraft.current.files, result.file],
@@ -703,9 +741,9 @@ export function CollabRoom({
       draftRef.current?.(nextDraft);
       setFiles((previous) => [...previous, result.file]);
     } catch (e) {
-      setAttachmentError((e as Error).message);
+      if (activeRef.current) setAttachmentError((e as Error).message);
     } finally {
-      setUploading(false);
+      if (activeRef.current) setUploading(false);
     }
   }
   async function loadOlder() {
@@ -839,7 +877,7 @@ export function CollabRoom({
             <button
               type="button"
               className="room-older"
-              disabled={busy}
+              disabled={busy || reconciling}
               onClick={() => void loadOlder()}
             >
               이전 메시지 더 보기
@@ -889,9 +927,13 @@ export function CollabRoom({
           onTextChange={setText}
           onSend={() => void send()}
           open={room.open}
-          blocked={blocked}
-          reason={room.send_block_reason}
-          sending={sending}
+          blocked={blocked || reconciling}
+          reason={
+            reconciling
+              ? "처리 결과를 확인한 뒤 대화를 이어갈 수 있습니다."
+              : room.send_block_reason
+          }
+          sending={sending || reconciling}
           pending={!!pending}
           uploading={uploading}
           attachmentError={attachmentError}
@@ -904,9 +946,10 @@ export function CollabRoom({
       </div>
       {form || contextPanel ? (
         <ChatDetailPanel
+          presentation={form ? "task" : "summary"}
           returnFocus={form ? detailOrigin.current : undefined}
           open={!!form || contextOpen}
-          busy={busy}
+          busy={busy || reconciling}
           title="협업 관리"
           formKey={`${offer.id}:${form}:${target ?? ""}`}
           onClose={() => {
@@ -922,7 +965,7 @@ export function CollabRoom({
               <button
                 className="button quiet"
                 type="button"
-                disabled={busy}
+                disabled={busy || reconciling}
                 onClick={() =>
                   guardNavigation(() => {
                     setForm("");
@@ -930,7 +973,7 @@ export function CollabRoom({
                   })
                 }
               >
-                ← 전체 현황
+                ← 협업 정보
               </button>
               <h3>{ACTION_LABELS[form] || "협업 상세"}</h3>
             </div>
@@ -951,7 +994,7 @@ export function CollabRoom({
                       type="button"
                       className="button quiet"
                       key={action}
-                      disabled={busy}
+                      disabled={busy || reconciling}
                       onClick={() =>
                         guardNavigation(() =>
                           openDetailUnchecked(action, null, detailOrigin.current),
@@ -965,23 +1008,49 @@ export function CollabRoom({
             </section>
           ) : null}
           {form === "share_brief" ? (
-            <BriefForm busy={busy} onSubmit={(data) => void act("share_brief", data)} />
-          ) : null}
-          {form === "submit_plan" || form === "submit_draft" ? (
-            <SubmitForm
-              key={form}
-              kind={form === "submit_plan" ? "PLAN" : "DRAFT"}
-              busy={busy}
-              onSubmit={(data) =>
-                void act("submit_work", {
-                  kind: form === "submit_plan" ? "PLAN" : "DRAFT",
-                  ...data,
-                })
-              }
+            <BriefForm
+              busy={busy || reconciling}
+              onSubmit={(data) => void act("share_brief", data)}
             />
           ) : null}
+          {form === "submit_plan" || form === "submit_draft" ? (
+            <>
+              {room.brief ? <h4>제작 가이드</h4> : null}
+              <RoomState
+                room={{
+                  ...room,
+                  submissions: room.submissions.filter(
+                    (row) => row.kind === (form === "submit_plan" ? "PLAN" : "DRAFT"),
+                  ),
+                  publication: null,
+                  settlement: null,
+                  actions: [],
+                }}
+                side={side}
+                busy={busy || reconciling}
+                onAct={act}
+                expanded
+                showChecks={false}
+              />
+              {historyButton}
+              <SubmitForm
+                key={form}
+                kind={form === "submit_plan" ? "PLAN" : "DRAFT"}
+                busy={busy || reconciling}
+                onSubmit={(data) =>
+                  void act("submit_work", {
+                    kind: form === "submit_plan" ? "PLAN" : "DRAFT",
+                    ...data,
+                  })
+                }
+              />
+            </>
+          ) : null}
           {form === "report_live" ? (
-            <LiveForm busy={busy} onSubmit={(data) => void act("report_live", data)} />
+            <LiveForm
+              busy={busy || reconciling}
+              onSubmit={(data) => void act("report_live", data)}
+            />
           ) : null}
           {form === "verify_live" ? (
             <>
@@ -989,15 +1058,21 @@ export function CollabRoom({
                 showChecks={false}
                 room={{ ...room, brief: null, submissions: [], settlement: null }}
                 side={side}
-                busy={busy}
+                busy={busy || reconciling}
                 onAct={act}
                 expanded
               />
-              <VerifyForm busy={busy} onSubmit={(data) => void act("verify_live", data)} />
+              <VerifyForm
+                busy={busy || reconciling}
+                onSubmit={(data) => void act("verify_live", data)}
+              />
             </>
           ) : null}
           {form === "report_settlement" ? (
-            <SettleForm busy={busy} onSubmit={(data) => void act("report_settlement", data)} />
+            <SettleForm
+              busy={busy || reconciling}
+              onSubmit={(data) => void act("report_settlement", data)}
+            />
           ) : null}
           {[
             "overview",
@@ -1008,13 +1083,19 @@ export function CollabRoom({
             "confirm_settlement",
           ].includes(form) ? (
             <>
-              <RoomState room={displayedRoom} side={side} busy={busy} onAct={act} expanded />
+              <RoomState
+                room={displayedRoom}
+                side={side}
+                busy={busy || reconciling}
+                onAct={act}
+                expanded
+              />
               {!target ? historyButton : null}
               {["acknowledge_brief", "confirm_settlement"].includes(form) &&
               room.actions.includes(form) ? (
                 <button
                   className="button primary"
-                  disabled={busy}
+                  disabled={busy || reconciling}
                   onClick={() =>
                     void act(
                       form,
@@ -1030,7 +1111,7 @@ export function CollabRoom({
               room.actions.includes("acknowledge_brief") ? (
                 <button
                   className="button primary"
-                  disabled={busy}
+                  disabled={busy || reconciling}
                   onClick={() => void act("acknowledge_brief", { version: selectedBrief?.version })}
                 >
                   이 가이드 확인
@@ -1045,7 +1126,7 @@ export function CollabRoom({
                         type="button"
                         className="button quiet"
                         key={action}
-                        disabled={busy}
+                        disabled={busy || reconciling}
                         onClick={() =>
                           openDetail(
                             action,
@@ -1096,7 +1177,7 @@ export function CollabRoom({
                         type="button"
                         className="button quiet"
                         key={action}
-                        disabled={busy}
+                        disabled={busy || reconciling}
                         onClick={() =>
                           openDetail(
                             action,
@@ -1108,7 +1189,13 @@ export function CollabRoom({
                       </button>
                     ))}
                 </div>
-                <RoomState room={room} side={side} busy={busy} onAct={act} expanded />
+                <RoomState
+                  room={room}
+                  side={side}
+                  busy={busy || reconciling}
+                  onAct={act}
+                  expanded
+                />
                 {historyButton}
                 {!room.brief &&
                 !room.submissions.length &&

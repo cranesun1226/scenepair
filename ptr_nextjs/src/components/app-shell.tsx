@@ -308,7 +308,7 @@ export function AppShell({
   panel?: ReactNode;
   children: ReactNode;
 }) {
-  useGuardedHistory();
+  useGuardedHistory(chrome?.role === "business" ? "advertiser" : chrome?.role);
   const [interactive, setInteractive] = useState(false);
   useEffect(() => {
     setInteractive(true);
@@ -434,7 +434,7 @@ export function AppShell({
     if (wasOpen.current && !sidebarOpen) {
       if (sidebarViaKeyboard.current)
         (
-          menuButtonRef.current || document.querySelector<HTMLButtonElement>(".chat-more-trigger")
+          menuButtonRef.current || document.querySelector<HTMLButtonElement>(".chat-menu-trigger")
         )?.focus();
       else if (sidebarRef.current?.contains(document.activeElement))
         (document.activeElement as HTMLElement).blur();

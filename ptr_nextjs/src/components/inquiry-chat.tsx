@@ -21,8 +21,9 @@ import { isNearBottom, prepareMessage, type PendingMessage } from "@/lib/room-wo
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
 import { ChatComposer } from "./chat-composer";
 import { ChatBubble, messageDate, UnreadDivider } from "./chat-message";
-import { afterFormSaved, guardNavigation } from "./use-unsaved-changes";
+import { afterFormSaved, guardChatNavigation as guardNavigation } from "./use-unsaved-changes";
 import { ChatDetailPanel } from "./chat-detail-panel";
+import { EndingConfirmation } from "./ending-confirmation";
 import { ChatIcon } from "./chat-icon";
 import { DiscoveryAvatar } from "./discovery-shared";
 import { ReportButton } from "./safety-report";
@@ -71,6 +72,9 @@ export function InquiryChat({
   );
   const [retry, setRetry] = useState(0);
   const [panel, setPanel] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const closing = useRef(false);
+  const [closeLocked, setCloseLocked] = useState(false);
   const [termsOpen, setTermsOpen] = useState(true);
   const [askFirst, setAskFirst] = useState(false);
   const [hasNew, setHasNew] = useState(false);
@@ -407,20 +411,82 @@ export function InquiryChat({
     }
   }
   async function closeInquiry() {
-    if (sending) return;
+    if (closing.current || sendingRef.current || closeLocked) return;
+    closing.current = true;
+    sendingRef.current = true;
+    accessEpoch.current++;
     setSending(true);
+    setError("");
     const epoch = accessEpoch.current;
     try {
       await matchingApi(endpoint + "close/", csrf, {});
       if (!active.current || epoch !== accessEpoch.current) return;
-      await onChanged(`inquiry:${inquiryId}`);
-      if (!active.current || epoch !== accessEpoch.current) return;
+      setConfirmClose(false);
+      setInquiry((previous) => (previous ? { ...previous, open: false } : previous));
+      if (roomRef.current) {
+        roomRef.current = { ...roomRef.current, open: false, can_send: false };
+        setRoom(roomRef.current);
+      }
       setPanel(false);
-      await refreshRef.current?.();
+      try {
+        await onChanged(`inquiry:${inquiryId}`);
+        await refreshRef.current?.();
+      } catch {
+        setCloseLocked(true);
+        setError("문의는 종료했습니다. 최신 기록을 불러오지 못했습니다. 새로고침해 주세요.");
+      }
     } catch (e) {
-      setError((e as Error).message);
+      if (active.current && epoch === accessEpoch.current) {
+        const failure = (e as Error).message;
+        setCloseLocked(true);
+        if (await reconcileClose()) setError(failure);
+      }
     } finally {
-      setSending(false);
+      closing.current = false;
+      sendingRef.current = false;
+      if (active.current) setSending(false);
+    }
+  }
+  async function reconcileClose(): Promise<boolean> {
+    accessEpoch.current++;
+    const epoch = accessEpoch.current;
+    try {
+      const result = await matchingApi<{
+        inquiry: Inquiry;
+        room: InquiryRoom;
+        thread: ContactThread;
+      }>(endpoint);
+      if (!active.current || epoch !== accessEpoch.current) return false;
+      if (result.thread.kind !== "inquiry") {
+        callbacks.current.onOpenThread(`offer:${result.thread.id}`);
+        return false;
+      }
+      setInquiry(result.inquiry);
+      setContext(result.inquiry);
+      const next = {
+        ...result.room,
+        messages: Array.from(
+          new Map(
+            [...(roomRef.current?.messages || []), ...result.room.messages].map((item) => [
+              item.id,
+              item,
+            ]),
+          ).values(),
+        ).sort((a, b) => a.id - b.id),
+      };
+      roomRef.current = next;
+      setRoom(next);
+      if (!result.inquiry.open) setConfirmClose(false);
+      await onChanged(`inquiry:${inquiryId}`);
+      if (!active.current || epoch !== accessEpoch.current) return false;
+      setCloseLocked(false);
+      return true;
+    } catch {
+      if (active.current && epoch === accessEpoch.current) {
+        setCloseLocked(true);
+        setError("처리 결과를 확인하지 못했습니다. 최신 상태를 다시 확인해 주세요.");
+      }
+      return false;
     }
   }
   if (!context)
@@ -554,7 +620,15 @@ export function InquiryChat({
             <strong>
               {name} {external ? "↗" : ""}
             </strong>
-            <small>{"새로운 협업 문의"}</small>
+            <small>
+              {[
+                context.ppl_type_label || "협업 문의",
+                side === "creator" ? context.channel_title : "",
+                inquiryId ? (inquiry?.open ? "문의 중" : "문의 종료") : "새 문의",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
           </span>
         </a>
         {
@@ -574,7 +648,10 @@ export function InquiryChat({
           {error ? (
             <p className="notice chat-error" role="alert">
               {error}
-              <button className="inline-action" onClick={() => setRetry((v) => v + 1)}>
+              <button
+                className="inline-action"
+                onClick={() => (closeLocked ? void reconcileClose() : setRetry((v) => v + 1))}
+              >
                 다시 불러오기
               </button>
             </p>
@@ -678,7 +755,7 @@ export function InquiryChat({
             open={room?.open ?? true}
             blocked={room?.can_send === false}
             reason={room?.send_block_reason}
-            sending={sending}
+            sending={sending || closeLocked}
             pending={!!pending}
             uploading={uploading}
             attachmentError={attachmentError}
@@ -732,8 +809,11 @@ export function InquiryChat({
                 {inquiry?.open ? (
                   <button
                     className="button quiet"
-                    disabled={sending}
-                    onClick={() => void closeInquiry()}
+                    disabled={sending || closeLocked}
+                    onClick={() => {
+                      setError("");
+                      setConfirmClose(true);
+                    }}
                   >
                     문의 종료
                   </button>
@@ -743,6 +823,24 @@ export function InquiryChat({
           </ChatDetailPanel>
         )}
       </section>
+      {confirmClose ? (
+        <EndingConfirmation
+          action="문의 종료"
+          target={[
+            name,
+            context.ppl_type_label || "협업 문의",
+            side === "creator" ? context.channel_title : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          busy={sending}
+          error={error}
+          onCancel={() => setConfirmClose(false)}
+          onConfirm={() => void closeInquiry()}
+          confirmDisabled={closeLocked}
+          onRetry={closeLocked ? () => void reconcileClose() : undefined}
+        />
+      ) : null}
     </>
   );
 }

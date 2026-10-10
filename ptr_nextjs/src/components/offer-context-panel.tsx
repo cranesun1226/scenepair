@@ -3,9 +3,9 @@
 import { useLayoutEffect, useRef } from "react";
 import { type Offer, type Room } from "@/lib/matching-api";
 import type { RoomItem } from "@/lib/chat-summary";
-import { feeRangeLabel, feeWonLabel } from "@/lib/matching-options";
+import { OfferFeeSummary } from "./offer-fee-summary";
 import { EXPIRING_OFFER_STATUSES, dDay } from "@/lib/thread-format";
-import { OfferCard, creatorFeeSummary } from "./matching-shared";
+import { OfferCard } from "./matching-shared";
 import { DisclosureSummary } from "./ui";
 
 import { SchedulePanel } from "./schedule-panel";
@@ -21,18 +21,6 @@ function OfferDetailBody({ offer, side }: { offer: Offer; side: Side }) {
             <dt>채널</dt>
             <dd>{offer.channel_title}</dd>
           </div>
-          {feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max) ? (
-            <div>
-              <dt>제안 보수</dt>
-              <dd>{feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)}</dd>
-            </div>
-          ) : null}
-          {creatorFeeSummary(offer) ? (
-            <div>
-              <dt>희망 보수</dt>
-              <dd>{creatorFeeSummary(offer)}</dd>
-            </div>
-          ) : null}
           {offer.idea ? (
             <div>
               <dt>아이디어·조건</dt>
@@ -52,6 +40,7 @@ function OfferDetailBody({ offer, side }: { offer: Offer; side: Side }) {
             </div>
           ) : null}
         </dl>
+        <OfferFeeSummary offer={offer} />
         {offer.channel_youtube_id ? (
           <a
             href={`https://www.youtube.com/channel/${encodeURIComponent(offer.channel_youtube_id)}`}
@@ -104,13 +93,7 @@ function ContextSummary({ offer, item }: { offer: Offer; item: RoomItem }) {
               ? "진행 중"
               : "진행 전"}
         </strong>
-        <p>
-          {offer.status === "CONFIRMED" && offer.creator_fee != null
-            ? `합의 보수 ${feeWonLabel(offer.creator_fee)}`
-            : feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)
-              ? `제안 보수 ${feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)}`
-              : "보수 협의"}
-        </p>
+        <OfferFeeSummary offer={offer} />
         <small>
           {item.section === "history"
             ? "대화와 협업 기록을 확인할 수 있습니다."
