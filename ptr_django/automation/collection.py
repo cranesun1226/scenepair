@@ -111,7 +111,7 @@ def control_job(actor, job_id, action):
     job = CollectionJob.objects.select_for_update().get(pk=job_id)
     if action == "stop":
         if job.status == "QUEUED":
-            job.status, job.active_key = "STOPPED", None
+            job.status, job.active_key, job.reason = "STOPPED", None, "operator_stopped"
         elif job.status == "RUNNING":
             job.stop_requested = True
         else:
@@ -385,17 +385,39 @@ def internal_view(request, operation):
                     return JsonResponse(prior.counts)
                 raise ValidationError(MANUAL_RETIRED)
             if operation == "finish":
+                interrupted = body.get("interrupted", False)
+                if (
+                    type(interrupted) is not bool
+                    or interrupted
+                    and (
+                        job.kind != "automatic"
+                        or body["status"] != "PARTIAL"
+                        or body.get("reason") != "network_error"
+                    )
+                ):
+                    raise ValidationError("인계 정보 형식을 확인해 주세요.")
                 status = "STOPPED" if job.stop_requested else body["status"]
                 if (
                     status not in {"PARTIAL", "COMPLETE", "STOPPED", "FAILED"}
                     or body.get("reason", "") not in REASONS
                 ):
                     raise ValidationError("종료 정보 형식을 확인해 주세요.")
-                job.status, job.active_key, job.reason = status, None, body.get("reason", "")
+                handoff = interrupted and not job.stop_requested
+                job.status = "QUEUED" if handoff else status
+                job.active_key = 1 if handoff else None
+                job.reason = (
+                    ""
+                    if handoff
+                    else ("operator_stopped" if job.stop_requested else body.get("reason", ""))
+                )
                 job.lease_token, job.lease_until = None, None
                 job.stats = {**job.stats, **clean_stats(body.get("stats", {}))}
                 job.save()
-                if job.kind == "automatic":
+                if handoff:
+                    OperationLog.objects.create(
+                        actor=job.requested_by, action="수집 작업 인계", reason="worker_shutdown"
+                    )
+                elif job.kind == "automatic":
                     from .models import AutomaticSchedule
 
                     AutomaticSchedule.objects.filter(pk=1).update(

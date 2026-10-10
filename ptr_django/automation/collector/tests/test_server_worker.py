@@ -106,3 +106,33 @@ def test_heartbeat_snapshots_and_throttles_without_suppressing_failure():
     pulse.failure = Stopped()
     with pytest.raises(Stopped):
         pulse(stats)
+
+
+@pytest.mark.parametrize("shutdown", [False, True])
+def test_process_shutdown_hands_off_but_operator_stop_stays_stopped(
+    tmp_path, monkeypatch, shutdown
+):
+    from automation.collector import automatic_worker, server_worker
+
+    event = server_worker.threading.Event()
+    if shutdown:
+        event.set()
+    monkeypatch.setattr(server_worker, "SHUTDOWN", event)
+    monkeypatch.setattr(automatic_worker, "run_automatic", Mock(return_value=("COMPLETE", "")))
+    remote = Mock()
+    remote.post.return_value = {"stop": not shutdown}
+    process(
+        remote,
+        {"kind": "automatic", "id": "auto-job", "lease_token": "lease"},
+        tmp_path,
+        SimpleNamespace(youtube_api_key="synthetic"),
+        lambda key: Mock(),
+    )
+    finish = [call.args[1] for call in remote.post.call_args_list if call.args[0] == "finish"]
+    assert len(finish) == 1
+    if shutdown:
+        assert (finish[0]["status"], finish[0]["reason"]) == ("PARTIAL", "network_error")
+        assert finish[0]["interrupted"] is True
+    else:
+        assert (finish[0]["status"], finish[0]["reason"]) == ("STOPPED", "operator_stopped")
+        assert "interrupted" not in finish[0]

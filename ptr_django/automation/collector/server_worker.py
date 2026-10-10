@@ -29,6 +29,10 @@ class Stopped(Exception):
     pass
 
 
+class Interrupted(Exception):
+    """프로세스 교체 시 남은 작업을 다음 worker에 인계한다."""
+
+
 SHUTDOWN = threading.Event()
 
 
@@ -58,7 +62,7 @@ class LeaseHeartbeat:
             if self.failure is not None:
                 raise self.failure
             if SHUTDOWN.is_set():
-                raise Stopped()
+                raise Interrupted()
             self.stats = dict(stats)
             now = time.monotonic()
             if checkpoint is None:
@@ -193,6 +197,7 @@ def process(remote, job, directory, settings, client_factory=build_client):
         from automation.collector.automatic_limits import AutomaticBudget
 
         budget = AutomaticBudget(heartbeat)
+        interrupted = False
         with Store(Path(directory) / "automatic") as store, store.locked():
             with LeaseHeartbeat(heartbeat, budget.stats) as pulse:
                 budget.heartbeat = pulse
@@ -208,10 +213,21 @@ def process(remote, job, directory, settings, client_factory=build_client):
                     pulse(budget.stats)
                 except Stopped:
                     status, reason = "STOPPED", "operator_stopped"
+                except Interrupted:
+                    # 이전 서버도 이해하는 종료 상태를 사용한다. 새 서버는 같은
+                    # 작업을 즉시 인계하고, 이전 서버는 기존 부분 작업 예약을 따른다.
+                    status, reason, interrupted = "PARTIAL", "network_error", True
                 except APIError as exc:
                     status, reason = _api_failure_outcome(exc)
             remote.post(
-                "finish", {**credentials, "status": status, "reason": reason, "stats": budget.stats}
+                "finish",
+                {
+                    **credentials,
+                    "status": status,
+                    "reason": reason,
+                    "stats": budget.stats,
+                    **({"interrupted": True} if interrupted else {}),
+                },
             )
         return
     # 종료된 수집·기업 조사 작업은 외부 요청과 outbox 재전송 없이 닫는다.

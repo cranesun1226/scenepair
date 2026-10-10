@@ -258,3 +258,91 @@ class AutomaticCycleTests(TestCase):
         next_run = AutomaticSchedule.objects.get().next_run_at
         self.assertGreater(next_run, timezone.now() + timedelta(minutes=59))
         self.assertLess(next_run, timezone.now() + timedelta(minutes=61))
+
+    def test_shutdown_requeues_same_checkpoint_and_options_with_fresh_lease(self):
+        from matching.models import OperationLog
+
+        lease, _ = self.leased()
+        checkpoint = {"run_id": "00000000-0000-0000-0000-000000000001"}
+        CollectionJob.objects.filter(pk=self.job.pk).update(
+            options={**self.job.options, "analysis_paused": True, "analysis_control_id": "retained"}
+        )
+        self.assertEqual(
+            self.post(
+                "heartbeat",
+                {**lease, **self.caps, "checkpoint": checkpoint, "stats": {"videos": 12}},
+            ).status_code,
+            200,
+        )
+        body = {**lease, "status": "PARTIAL", "reason": "network_error", "interrupted": True}
+        self.assertEqual(self.post("finish", body).json()["status"], "QUEUED")
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.checkpoint, checkpoint)
+        self.assertEqual(self.job.stats["videos"], 12)
+        self.assertTrue(self.job.options["analysis_paused"])
+        self.assertEqual(self.job.active_key, 1)
+        self.assertIsNone(self.job.lease_token)
+        self.assertIsNone(self.job.lease_until)
+        self.assertTrue(OperationLog.objects.filter(action="수집 작업 인계").exists())
+        self.assertEqual(self.post("finish", body).status_code, 409)
+        new_lease, new_job = self.leased()
+        self.assertEqual(new_job["id"], lease["job_id"])
+        self.assertNotEqual(new_lease["lease_token"], lease["lease_token"])
+        self.assertEqual(new_job["checkpoint"], checkpoint)
+        self.assertEqual(new_job["options"]["analysis_control_id"], "retained")
+        self.assertEqual(CollectionJob.objects.count(), 1)
+        self.assertEqual(self.post("heartbeat", {**lease, **self.caps}).status_code, 409)
+
+    def test_operator_stop_wins_over_shutdown_and_does_not_auto_resume(self):
+        from automation.collection import control_job
+
+        lease, _ = self.leased()
+        control_job(self.operator, self.job.pk, "stop")
+        self.assertEqual(
+            self.post(
+                "finish",
+                {**lease, "status": "PARTIAL", "reason": "network_error", "interrupted": True},
+            ).json()["status"],
+            "STOPPED",
+        )
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.reason, "operator_stopped")
+        AutomaticSchedule.objects.update(next_run_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self.post("claim", self.caps).status_code, 204)
+        self.assertEqual(CollectionJob.objects.count(), 1)
+        control_job(self.operator, self.job.pk, "resume")
+        self.assertEqual(self.leased()[1]["id"], str(self.job.pk))
+
+    def test_queued_operator_stop_does_not_auto_resume(self):
+        from automation.collection import control_job
+
+        control_job(self.operator, self.job.pk, "stop")
+        self.assertEqual(self.post("claim", self.caps).status_code, 204)
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.reason, "operator_stopped")
+        self.assertEqual(CollectionJob.objects.count(), 1)
+
+    def test_shutdown_marker_requires_matching_outcome_and_boolean(self):
+        lease, _ = self.leased()
+        for changes in [
+            {"interrupted": "true"},
+            {"interrupted": 1},
+            {"status": "COMPLETE"},
+            {"reason": "llm_rate_limited"},
+        ]:
+            with self.subTest(changes=changes):
+                self.assertEqual(
+                    self.post(
+                        "finish",
+                        {
+                            **lease,
+                            "status": "PARTIAL",
+                            "reason": "network_error",
+                            "interrupted": True,
+                            **changes,
+                        },
+                    ).status_code,
+                    409,
+                )
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, "RUNNING")
