@@ -4,6 +4,7 @@ import io
 import os
 import re
 import runpy
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -462,6 +463,32 @@ docker() {
             else:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn('docker start', files['trace'])
+
+
+class CollectorResumeProtocolTests(unittest.TestCase):
+    def test_previous_collector_cannot_replay_pending_batch_or_response(self):
+        code = re.search(r"import pathlib,sqlite3\n.*?(?=\n' \|\| return 1)", PRODUCTION.read_text(), re.S).group(0)
+        for protocol, pending in ((1, "batch"), (1, "staged"), (1, "started"), (1, "none"), (2, "batch"), (2, "staged"), (2, "started")):
+            with self.subTest(protocol=protocol, pending=pending), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "jobs.sqlite3"
+                with sqlite3.connect(path) as db:
+                    db.execute("CREATE TABLE llm_batch_groups (payload TEXT)")
+                    db.execute("CREATE TABLE automatic_cache (key TEXT, expires TEXT)")
+                    db.execute("CREATE TABLE llm_calls (payload TEXT)")
+                    if pending == "batch":
+                        db.execute("INSERT INTO llm_batch_groups VALUES ('{}')")
+                    elif pending == "staged":
+                        db.execute("INSERT INTO automatic_cache VALUES ('llm-outcome:fingerprint','2999-01-01')")
+                    elif pending == "started":
+                        db.execute('INSERT INTO llm_calls VALUES (?)', ('{"status":"STARTED"}',))
+                module = types.ModuleType("automation.collector.server_worker")
+                module.capabilities = lambda: {"analysis_protocol_version": protocol}
+                with patch.dict(sys.modules, {module.__name__: module}), patch("pathlib.Path", return_value=path):
+                    if protocol == 1 and pending != "none":
+                        with self.assertRaises(SystemExit):
+                            exec(code, {})
+                    else:
+                        exec(code, {})
 
 
 class AdvertiserSmokeFixtureTests(unittest.TestCase):

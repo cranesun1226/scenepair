@@ -535,12 +535,15 @@ require_collector_image() {
 import pathlib,sqlite3
 from automation.collector.server_worker import capabilities
 p=pathlib.Path("/state/automatic/jobs.sqlite3")
-if p.exists():
+if p.exists() and capabilities().get("analysis_protocol_version",0)<2:
     db=sqlite3.connect("file:"+str(p)+"?mode=ro",uri=True,timeout=5)
+    tables={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type=\"table\"")}
     pending=db.execute("SELECT 1 FROM sqlite_master WHERE name=?",("llm_batch_groups",)).fetchone() and db.execute("SELECT 1 FROM llm_batch_groups LIMIT 1").fetchone()
+    pending=pending or "automatic_cache" in tables and db.execute("SELECT 1 FROM automatic_cache WHERE key>=? AND key<? AND expires>strftime(\"%Y-%m-%dT%H:%M:%f+00:00\",\"now\") LIMIT 1",("llm-outcome:","llm-outcome;")).fetchone()
+    pending=pending or "llm_calls" in tables and db.execute("SELECT 1 FROM llm_calls WHERE json_extract(payload,\"$.status\")=\"STARTED\" LIMIT 1").fetchone()
     db.close()
-    if pending and capabilities().get("analysis_protocol_version",0)<2:
-        raise SystemExit("미완료 Batch: 수집기 회수/정리 후 복귀하거나 제한 복구를 사용하세요.")
+    if pending:
+        raise SystemExit("미완료 판정: 수집기 응답 회수/정리 후 복귀하거나 제한 복구를 사용하세요.")
 ' || return 1
     else
         status=$?
@@ -746,6 +749,8 @@ rollback() {
     SKIP_RELEASE_HEADER=1 public_check
     stop_old_workers
     if [[ "$recovery" != --restricted ]]; then
+        # preflight 이후 진행 중이던 HTTP가 종료 정리에서 응답을 저장할 수 있다.
+        require_collector_image "$new_slot"
         for service in youtube-worker matching-worker; do
             docker start "$(new_worker_name "$service")" >/dev/null
         done
