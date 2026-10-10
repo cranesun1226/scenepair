@@ -38,6 +38,13 @@ class Store:
             CREATE TABLE IF NOT EXISTS proposals (
                 id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, payload TEXT NOT NULL,
                 logo BLOB, expires_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS llm_calls (
+                id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
+                payload TEXT NOT NULL, started_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS analysis_limits (
+                fingerprint TEXT PRIMARY KEY, dispatches INTEGER NOT NULL DEFAULT 0,
+                payload TEXT NOT NULL DEFAULT '{}');
+            CREATE INDEX IF NOT EXISTS llm_calls_fingerprint ON llm_calls(fingerprint);
         """)
         os.chmod(self.directory / "jobs.sqlite3", 0o600)
 
@@ -67,6 +74,7 @@ class Store:
         return json.loads(row[0])
 
     def save_run(self, run):
+        run["updated_at"] = stamp()
         self.connection.execute(
             "INSERT OR REPLACE INTO runs VALUES (?,?)",
             (run["id"], json.dumps(run, ensure_ascii=False)),
@@ -141,14 +149,86 @@ class Store:
             self.connection.execute("DELETE FROM automatic_cache WHERE expires<=?", (stamp(),))
         self.connection.execute("DELETE FROM videos WHERE fetched_at<=?", (cutoff,))
         self.connection.execute("DELETE FROM proposals WHERE expires_at<=?", (stamp(),))
+        self.connection.execute("DELETE FROM llm_calls WHERE started_at<=?", (cutoff,))
         stale_runs = [
             row[0]
             for row in self.connection.execute("SELECT id,payload FROM runs")
-            if json.loads(row[1])["created_at"] <= cutoff
+            if json.loads(row[1]).get("updated_at", json.loads(row[1])["created_at"]) <= cutoff
         ]
         for run_id in stale_runs:
             self.connection.execute("DELETE FROM jobs WHERE run_id=?", (run_id,))
             self.connection.execute("DELETE FROM runs WHERE id=?", (run_id,))
+
+        def fresh(record):
+            return record.get("fetched_at", "") > cutoff and all(
+                source.get("checked_at", "") > cutoff
+                for source in record.get("supplemental_sources", [])
+            )
+
+        for video_id, payload in self.connection.execute(
+            "SELECT id,payload FROM videos"
+        ).fetchall():
+            if not fresh(json.loads(payload)):
+                self.connection.execute("DELETE FROM videos WHERE id=?", (video_id,))
+
+        # 오래 유지되는 checkpoint도 개별 원문 확인 기한을 넘기지 않는다.
+        from automation.automatic_contract import fingerprint
+
+        for run_id, key, payload in self.connection.execute(
+            "SELECT run_id,key,payload FROM jobs"
+        ).fetchall():
+            job = json.loads(payload)
+            expired = []
+            records = job.get("records", [])
+            retained = [r for r in records if fresh(r)]
+            expired.extend(r["video_id"] for r in records if r not in retained)
+            old_index = job.get("index", 0)
+            job["index"] = sum(fresh(r) for r in records[:old_index])
+            if "records" in job:
+                job["records"] = retained
+            pending = job.get("pending_record")
+            if pending and not fresh(pending):
+                expired.append(job.pop("pending_record")["video_id"])
+            outbox = job.get("outbox")
+            if outbox and not fresh(outbox.get("result", {}).get("record", {})):
+                record = outbox["result"]["record"]
+                expired.append(record["video_id"])
+                job.setdefault("superseded_receipts", []).append(
+                    {
+                        "key": outbox["key"],
+                        "digest": fingerprint(outbox["result"]),
+                        "superseded_at": stamp(),
+                    }
+                )
+                job.pop("outbox", None)
+                job.pop("outbox_algorithm", None)
+            if expired:
+                self.save_job(
+                    run_id,
+                    {
+                        "key": "refresh:retention:" + key,
+                        "ids": list(dict.fromkeys(expired)),
+                        "done": False,
+                    },
+                )
+                job["done"] = not retained
+                if job.get("pending_record") and not job.get("outbox"):
+                    current = job.pop("pending_record")
+                    rest = [
+                        r for r in retained[job["index"] :] if r["video_id"] != current["video_id"]
+                    ]
+                    job.update(records=[current, *rest], index=0, done=False)
+            if job.get("source_fetched_at", stamp()) <= cutoff:
+                for name in (
+                    "ids",
+                    "token",
+                    "seen",
+                    "next_token",
+                    "source_fetched_at",
+                    "playlist_id",
+                ):
+                    job.pop(name, None)
+            self.save_job(run_id, job)
         for path, expires in self.connection.execute(
             "SELECT path,expires_at FROM exports"
         ).fetchall():

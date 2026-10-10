@@ -78,6 +78,8 @@ elif stage == "seed":
         actor=actor, action="수집 스모크 과거 감사", reason=str(job.pk)
     )
 else:
+    from automation.automatic_services import supply_totals
+
     assert stage == "assert"
     actor = get_user_model().objects.get(username="smoke-research")
     legacy = CollectionJob.objects.get(requested_by=actor, kind="research")
@@ -107,10 +109,17 @@ else:
     )
     job = CollectionJob.objects.get(requested_by=actor, kind="automatic")
     assert job.status == "COMPLETE" and job.active_key is None
-    assert job.stats["llm_calls"] == 1 and job.stats["completed"] == 2
+    assert job.stats["llm_calls"] == 1 and job.stats["completed"] == 6
     assert job.stats["held"] == 2
-    assert CollectionBatch.objects.filter(job=job).count() == 3
-    assert AutomaticDecision.objects.filter(receipt__job=job).count() == 3
+    assert job.stats["llm_initial_calls"] == 1 and job.stats["llm_repair_calls"] == 0
+    assert job.stats["llm_cache_hits"] == 2
+    assert supply_totals(CollectionBatch.objects.filter(job=job)) == {
+        "newly_public_videos": 1,
+        "updated_public_videos": 2,
+        "new_relations": 2,
+    }
+    assert CollectionBatch.objects.filter(job=job).count() == 5
+    assert AutomaticDecision.objects.filter(receipt__job=job).count() == 5
     candidate = AdvertisingCandidate.objects.get(video_id="ABCDEFGHIJK")
     relations = list(
         AutomaticEvidence.objects.filter(candidate=candidate).select_related(

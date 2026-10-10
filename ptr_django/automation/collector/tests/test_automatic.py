@@ -18,6 +18,12 @@ from automation.collector.relationship_sources import creator_comments
 from automation.collector.research_store import Store, stamp, utcnow
 
 
+@pytest.fixture(autouse=True)
+def analysis_only_worker(monkeypatch):
+    for name in ("extend_window", "schedule_refresh", "uploads_step", "refresh_step"):
+        monkeypatch.setattr("automation.collector.automatic_worker." + name, lambda *args: "")
+
+
 def record():
     return {
         "video_id": "ABCDEFGHIJK",
@@ -665,7 +671,7 @@ def test_alias_guidance_reaches_provider_as_general_source_only_policy(case_id):
     llm, requests = model([])
     llm.advertisers(case["record"])
     payload = requests[0]
-    instructions = payload["instructions"]
+    instructions = payload["input"][0]["content"][0]["text"]
     assert "부모 브랜드의 원문 이름을 대표 name" in instructions
     assert "대표의 aliases에만 기록하고 별도 광고주 항목으로 중복 출력하지 않는다" in instructions
     assert "하위 서비스·상품의 실제 홍보 근거와 관련 안내 링크도 대표 결과에 연결" in instructions
@@ -675,7 +681,7 @@ def test_alias_guidance_reaches_provider_as_general_source_only_policy(case_id):
     )
     assert all(name not in instructions for name in case["expected_public"])
     assert all(child not in instructions for _, child in case["expected_aliases"])
-    input_data = json.loads(payload["input"][0]["content"][0]["text"])
+    input_data = json.loads(payload["input"][1]["content"][0]["text"])
     assert set(input_data).isdisjoint({"expected_public", "expected_aliases", "expected_links"})
     assert input_data["source_links"][0]["index"] == 0
     assert "[링크:0]" in input_data["documents"][0]["text"]
@@ -799,7 +805,7 @@ def test_general_name_guidance_does_not_leak_labels_or_silently_strip_grounded_m
     oversized = parent + " 신규 서비스"
     llm, requests = model([raw(oversized, link_indexes=[0])])
     response = llm.advertisers(case["record"])
-    instructions = requests[0]["instructions"]
+    instructions = requests[0]["input"][0]["content"][0]["text"]
     assert "일반 상품군 설명·시즌·혜택·구매·가입 유도 문구를 이름에 붙이지 않는다" in instructions
     assert "별도 고유 이름이 없는 신규 서비스의 홍보는 확인된 브랜드명" in instructions
     assert (
@@ -889,7 +895,7 @@ def test_same_name_role_conflict_keeps_public_proof_without_copying_affiliate_li
     }
 
 
-def test_same_name_conflict_is_delivered_once_then_durably_retried_without_success_cache(
+def test_same_name_conflict_is_delivered_and_partial_result_is_cached_for_one_repair(
     tmp_path, monkeypatch
 ):
     value = record()
@@ -913,7 +919,7 @@ def test_same_name_conflict_is_delivered_once_then_durably_retried_without_succe
             store.connection.execute(
                 "SELECT count(*) FROM automatic_cache WHERE key LIKE 'advertisers:%'"
             ).fetchone()[0]
-            == 0
+            == 1
         )
 
 
@@ -935,9 +941,7 @@ def test_same_excerpt_same_name_different_host_candidates_keep_separate_links(re
     }
 
 
-def test_same_name_scope_ambiguity_is_delivered_and_durably_retried_without_success_cache(
-    tmp_path, monkeypatch
-):
+def test_same_name_scope_ambiguity_is_cached_and_scheduled_for_one_repair(tmp_path, monkeypatch):
     value = {
         **record(),
         "description": "브랜드A 서울 매장 할인 https://seoul-cafe.example/offer 브랜드A 부산 매장 예약 https://busan-cafe.example/offer",
@@ -961,5 +965,5 @@ def test_same_name_scope_ambiguity_is_delivered_and_durably_retried_without_succ
             store.connection.execute(
                 "SELECT count(*) FROM automatic_cache WHERE key LIKE 'advertisers:%'"
             ).fetchone()[0]
-            == 0
+            == 1
         )

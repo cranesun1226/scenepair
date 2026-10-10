@@ -21,12 +21,18 @@ model_calls = []
 class API:
     def __init__(self):
         self.search_calls = 0
+        self.orders = set()
+        self.channel_calls = 0
+        self.playlist_calls = 0
 
     def __getattr__(self, resource):
         def listing(**params):
             if resource == "search":
                 assert params["videoPaidProductPlacement"] == "true"
                 self.search_calls += 1
+                self.orders.add(params["order"])
+                assert "q" not in params and "regionCode" not in params
+                assert params["maxResults"] == 50
                 body = {
                     "items": [
                         {"id": {"videoId": key}}
@@ -57,6 +63,38 @@ class API:
                         }
                         for key in params["id"].split(",")
                         if key != "ZYXWVUTSRQP"
+                    ]
+                }
+            elif resource == "channels":
+                assert params["part"] == "contentDetails" and params["id"] == "UC-smoke"
+                self.channel_calls += 1
+                body = {
+                    "items": [
+                        {
+                            "id": "UC-smoke",
+                            "contentDetails": {
+                                "relatedPlaylists": {
+                                    "uploads": "official-smoke-uploads"
+                                }
+                            },
+                        }
+                    ]
+                }
+            elif resource == "playlistItems":
+                assert (
+                    params["playlistId"] == "official-smoke-uploads"
+                    and params["maxResults"] == 50
+                )
+                self.playlist_calls += 1
+                body = {
+                    "items": [
+                        {
+                            "contentDetails": {
+                                "videoId": key,
+                                "videoPublishedAt": utcnow().isoformat(),
+                            }
+                        }
+                        for key in ("ABCDEFGHIJK", "LMNOPQRSTUV", "ZYXWVUTSRQP")
                     ]
                 }
             elif resource == "commentThreads":
@@ -95,7 +133,12 @@ def model_response(request):
     assert "token=private" not in json.dumps(body) and "뷰어만" not in json.dumps(
         body, ensure_ascii=False
     )
-    data = json.loads(body["input"][0]["content"][0]["text"])
+    assert body["input"][0]["role"] == "developer"
+    assert body["input"][0]["content"][0]["prompt_cache_breakpoint"] == {
+        "mode": "explicit"
+    }
+    assert body["prompt_cache_options"] == {"mode": "explicit", "ttl": "30m"}
+    data = json.loads(body["input"][1]["content"][0]["text"])
     assert data["video_id"] == "ABCDEFGHIJK" and data["paid_promotion"] is True
     source_ids = {
         document["source_field"]: document["id"] for document in data["documents"]
@@ -178,6 +221,8 @@ with patch.object(automatic_worker, "ResearchLLM", mock_judge):
         config.load_settings(),
         lambda _: api,
     )
-assert model_calls == ["ABCDEFGHIJK"] and api.search_calls == 7
+assert model_calls == ["ABCDEFGHIJK"] and api.search_calls >= job["options"]["days"] * 3
+assert api.orders == {"date", "relevance", "viewCount"}
+assert api.channel_calls == 1 and api.playlist_calls == 2
 assert remote.post("claim", capabilities()) is None
 print("모의 GPT1회·YouTube 원문·실제 내부 HTTP·동일 영수증 재전송·자동 작업 완료 통과")

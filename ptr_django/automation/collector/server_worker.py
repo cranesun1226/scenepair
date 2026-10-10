@@ -127,23 +127,12 @@ class LimitedClient:
                     request = original.list(**parameters)
 
                     class Request:
+                        automatic_budget = budget if hasattr(budget, "succeeded") else None
+                        resource_name = name
+
                         def execute(self):
                             budget.before(name, parameters)
-                            from googleapiclient.errors import HttpError
-
-                            try:
-                                return request.execute()
-                            except HttpError as exc:
-                                failure = getattr(budget, "failed", None)
-                                if failure:
-                                    try:
-                                        reason = json.loads(exc.content)["error"]["errors"][0][
-                                            "reason"
-                                        ]
-                                    except (ValueError, KeyError, IndexError, TypeError):
-                                        reason = "api_error"
-                                    failure(name, reason)
-                                raise
+                            return request.execute()
 
                     return Request()
 

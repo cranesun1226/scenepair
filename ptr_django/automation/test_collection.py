@@ -410,3 +410,29 @@ class CollectionTests(TestCase):
         self.assertContains(page, "게임 리뷰")
         self.assertContains(page, "크리에이터")
         self.assertContains(page, "브랜드A의 유료광고 포함")
+
+
+class SupplyStatsTests(TestCase):
+    def test_extended_cost_stats_and_old_fields_remain_valid_without_private_values(self):
+        from .collection import clean_stats
+
+        counts = {
+            name: 1
+            for name in (
+                "llm_initial_calls",
+                "llm_repair_calls",
+                "llm_cache_hits",
+                "analysis_limited",
+                "llm_cached_tokens",
+                "llm_cache_write_tokens",
+                "llm_reasoning_tokens",
+                "llm_usage_unknown",
+                "discovery_steps",
+                "llm_calls",
+                "completed",
+            )
+        }
+        self.assertEqual(clean_stats(counts), counts)
+        for invalid in ({"prompt": "private"}, {"llm_calls": None}, {"llm_usage_unknown": True}):
+            with self.assertRaises(ValidationError):
+                clean_stats(invalid)
