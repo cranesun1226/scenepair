@@ -59,6 +59,8 @@ export type NextAction = {
   actor: "business" | "creator" | "operator" | "none";
   due_at: string | null;
   key: string;
+  due_label?: string;
+  submission_kind?: "PLAN" | "DRAFT";
 };
 export type ThreadSummary = {
   id: string;
