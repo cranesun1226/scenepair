@@ -851,9 +851,7 @@ class MatchOffer(models.Model):
             )
             if update_fields is not None:
                 kwargs["update_fields"] = {*update_fields, "proposed_fee"}
-        if self.closed_at is None and (
-            self.status in {"DECLINED", "WITHDRAWN", "EXPIRED"} or self.progress == "SETTLED"
-        ):
+        if self.closed_at is None and self.status in {"DECLINED", "WITHDRAWN", "EXPIRED"}:
             self.closed_at = timezone.now()
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = {*kwargs["update_fields"], "closed_at"}

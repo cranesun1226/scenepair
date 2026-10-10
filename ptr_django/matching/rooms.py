@@ -92,9 +92,29 @@ def room_open(offer):
     return not is_closed_offer(offer) and offer.status in CHAT_STATUSES | PRE_CHAT_STATUSES
 
 
+def conversation_open(offer):
+    """업무 종료는 유지하고, 명시적 중단 없는 정상 지급 완료에만 후속 대화를 허용한다."""
+    if room_open(offer):
+        return True
+    if isinstance(offer, InquiryThread):
+        return False
+    from .advertiser_services import approved_business
+
+    settlement = getattr(offer, "settlement", None)
+    return bool(
+        offer.status == "CONFIRMED"
+        and offer.progress == "SETTLED"
+        and offer.closed_at is None
+        and settlement
+        and settlement.status == "CONFIRMED"
+        and settlement.confirmed_at
+        and approved_business(offer.advertiser)
+    )
+
+
 def send_block_reason(offer, side):
     """입력창 안내와 실제 발신 검증이 같은 규칙을 사용한다."""
-    if not room_open(offer):
+    if not conversation_open(offer):
         return "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."
     if isinstance(offer, InquiryThread):
         if (
@@ -243,7 +263,7 @@ def store_file(offer, user, upload):
 
 
 def store_prepared_file(offer, user, prepared):
-    if not room_open(offer):
+    if not conversation_open(offer):
         raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
     if offer.files.count() >= 100:
         raise ValidationError("협업방당 첨부 자료는 100개까지 보관합니다.")
@@ -1029,6 +1049,20 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True, pa
         "peer_last_read": peer.last_read_id if peer else 0,
         "has_more": has_more,
         "open": room_open(offer),
+        "conversation_open": conversation_open(offer),
+        "followup_at": (
+            offer.settlement.confirmed_at
+            if offer.progress == "SETTLED" and conversation_open(offer)
+            else None
+        ),
+        "new_proposal_target": (
+            {"advertiser_id": str(offer.advertiser_id), "channel_id": str(offer.channel_id)}
+            if offer.progress == "SETTLED"
+            and conversation_open(offer)
+            and offer.channel.status == "CONNECTED"
+            and offer.channel.collaboration.prices.filter(amount__gt=0).exists()
+            else None
+        ),
         "can_send": not bool(blocked),
         "send_block_reason": blocked,
         "progress": offer.progress,

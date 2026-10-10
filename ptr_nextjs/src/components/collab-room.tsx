@@ -53,6 +53,7 @@ import { guardChatNavigation as guardNavigation } from "./use-unsaved-changes";
 import { startVisibleRefresh } from "@/lib/refresh-loop";
 import { startStreamWatchdog } from "@/lib/stream-watchdog";
 import { ChatIcon } from "./chat-icon";
+import { productTabPath } from "@/lib/product-routing";
 
 const STEPS = [
   { key: "NONE", label: "조건 협의" },
@@ -666,7 +667,7 @@ export function CollabRoom({
       uploading ||
       (!pending &&
         (roomRef.current?.can_send === false ||
-          !roomRef.current?.open ||
+          !(roomRef.current?.conversation_open ?? roomRef.current?.open) ||
           (!text.trim() && !files.length)))
     )
       return;
@@ -821,7 +822,8 @@ export function CollabRoom({
       </section>
     );
   const firstUnread = room.messages.find((item) => !item.mine && item.id > lastReadRef.current)?.id;
-  const blocked = room.can_send === false || !room.open;
+  const conversationOpen = room.conversation_open ?? room.open;
+  const blocked = room.can_send === false || !conversationOpen;
   const showIntro = !room.has_more && Boolean(intro);
   const stepIndex = Math.max(
     0,
@@ -853,6 +855,29 @@ export function CollabRoom({
       <div className="chat-conversation">
         {header}
         {notice}
+        {room.followup_at ? (
+          <div className="notice">
+            <p role="status">협업 완료 · 후속 대화 가능. 확정한 협업 기록은 유지됩니다.</p>
+            {room.new_proposal_target ? (
+              <a
+                className="button quiet"
+                href={
+                  side === "business"
+                    ? productTabPath("advertiser", "creators") +
+                      "?creator=" +
+                      room.new_proposal_target.channel_id
+                    : productTabPath("creator", "market") +
+                      "?advertiser=" +
+                      room.new_proposal_target.advertiser_id +
+                      "&proposal_channel=" +
+                      room.new_proposal_target.channel_id
+                }
+              >
+                새 협업 제안
+              </a>
+            ) : null}
+          </div>
+        ) : null}
         {!live ? (
           <p className="chat-connection" role="status">
             연결을 복구하고 있습니다. 대화는 자동으로 다시 불러옵니다.
@@ -892,6 +917,13 @@ export function CollabRoom({
                 messageDate(room.messages[index - 1].created_at) ? (
                 <p className="chat-date">{messageDate(message.created_at)}</p>
               ) : null}
+              {room.followup_at &&
+              message.created_at > room.followup_at &&
+              (!index || room.messages[index - 1].created_at <= room.followup_at) ? (
+                <div className="room-unread-divider" role="separator">
+                  <span>협업 완료 후 대화</span>
+                </div>
+              ) : null}
               <RoomEntry
                 message={message}
                 room={room}
@@ -926,7 +958,7 @@ export function CollabRoom({
           text={text}
           onTextChange={setText}
           onSend={() => void send()}
-          open={room.open}
+          open={conversationOpen}
           blocked={blocked || reconciling}
           reason={
             reconciling

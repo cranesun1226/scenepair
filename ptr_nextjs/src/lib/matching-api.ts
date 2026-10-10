@@ -150,6 +150,9 @@ export type RoomContext = {
 
 export type Room = {
   open: boolean;
+  conversation_open?: boolean;
+  followup_at?: string | null;
+  new_proposal_target?: { advertiser_id: string; channel_id: string } | null;
   can_send?: boolean;
   send_block_reason?: string;
   progress: string;

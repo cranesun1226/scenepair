@@ -36,6 +36,7 @@ from .models import (
     QuickPhrase,
     RoomReadCursor,
     SchedulePlan,
+    Settlement,
     Submission,
 )
 from .services import refresh_publications
@@ -253,6 +254,50 @@ class RoomTests(TestCase):
             )
             self.assertEqual(self.message(self.brand, "협의합시다.").status_code, 201)
 
+    def test_completed_conversation_keeps_workflow_locked(self):
+        self.offer.progress = "SETTLED"
+        self.offer.save(update_fields=["progress"])
+        completed = timezone.now()
+        Settlement.objects.create(offer=self.offer, status="CONFIRMED", confirmed_at=completed)
+        for client, business in ((self.brand, True), (self.creator, False)):
+            state = self.room(client, business=business).json()["room"]
+            self.assertFalse(state["open"])
+            self.assertTrue(state["conversation_open"])
+            self.assertTrue(state["can_send"])
+            self.assertEqual(state["actions"], [])
+            response = self.message(
+                client, "완료 후 확인", business=business, client_key=str(business)
+            )
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(
+                self.message(
+                    client, "완료 후 확인", business=business, client_key=str(business)
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                self.upload(client, "후속.txt", b"followup", business=business).status_code, 201
+            )
+            self.assertEqual(
+                self.progress(
+                    client, "share_brief", business=business, key_points="재개"
+                ).status_code,
+                400,
+            )
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "SETTLED")
+        self.assertIsNone(self.offer.closed_at)
+        for status in ("DECLINED", "WITHDRAWN", "EXPIRED"):
+            self.offer.status = status
+            self.offer.save(update_fields=["status"])
+            self.assertEqual(self.message(self.creator, "금지", business=False).status_code, 400)
+        self.offer.status = "CONFIRMED"
+        self.offer.closed_at = timezone.now()
+        self.offer.save(update_fields=["status", "closed_at"])
+        self.assertEqual(
+            self.message(self.creator, "중단 후 금지", business=False).status_code, 400
+        )
+
     def test_settled_legacy_offer_without_closed_at_remains_read_only(self):
         MatchOffer.objects.filter(pk=self.offer.pk).update(progress="SETTLED", closed_at=None)
         room = self.room(self.creator, business=False).json()["room"]
@@ -443,7 +488,7 @@ class RoomTests(TestCase):
         self.offer.refresh_from_db()
         self.advertiser.refresh_from_db()
         self.assertEqual(self.offer.progress, "SETTLED")
-        self.assertIsNotNone(self.offer.closed_at)
+        self.assertIsNone(self.offer.closed_at)
         kinds = [m.kind for m in self.offer.messages.all()]
         self.assertIn("CARD", kinds)
         self.assertIn("SYSTEM", kinds)

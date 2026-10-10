@@ -1815,7 +1815,7 @@ def room_messages_view(side):
             existing = offer.messages.filter(author=request.user, client_key=client_key).first()
             if existing:
                 return JsonResponse({"message": rooms.message_data(existing, request.user)})
-        if not rooms.room_open(offer):
+        if not rooms.conversation_open(offer):
             raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
         files = rooms.attach_files(offer, request.user, data.get("file_ids") or [])
         if not text and not files:
@@ -1906,6 +1906,9 @@ def room_file_upload_view(side):
         prepared = rooms.prepare_file(request.FILES.get("file"))
         with transaction.atomic():
             offer = get_offer(request, offer_id, side, lock=True)
+            blocked = rooms.send_block_reason(offer, side)
+            if blocked:
+                raise ValidationError(blocked)
             item = rooms.store_prepared_file(offer, request.user, prepared)
         return JsonResponse({"file": rooms.file_data(item)}, status=201)
 
