@@ -1,5 +1,6 @@
 """알려진 채널의 원문 확보 단계. 검색·댓글·LLM·공개 접수는 호출하지 않는다."""
 
+from automation.collector.automatic_discovery import ready
 from automation.collector.automatic_uploads import schedule_uploads, seed_channels
 from automation.collector.research_store import stamp
 
@@ -25,7 +26,14 @@ def collect_known_uploads(store, run, client, budget, cache, days, step):
         if budget.stats.get("discovery_steps", 0) == before:
             # 일시 실패한 페이지를 제외하고 다른 채널은 계속 수집한다.
             # 진행이 없으면 다음 예약에서 저장된 커서/재시도 시각으로 재개한다.
-            if result and result not in {"quotaExceeded", "dailyLimitExceeded", "circuit_open"}:
+            if result and result not in {"quotaExceeded", "dailyLimitExceeded"}:
+                # channels circuit은 아직 메타데이터가 없는 채널에만 해당한다.
+                # 이 시점에 선택 가능한 uploads 페이지가 없으면 재개를 기다린다.
+                if result == "circuit_open" and not any(
+                    ready(p) and (cache.get("channel:" + p["channel_id"]) or {}).get("playlist_id")
+                    for p in store.jobs(run["id"], "uploads:")
+                ):
+                    break
                 continue
             break
     current_keys = {f"uploads:{channel}:backfill:initial:{days}" for channel in channels}

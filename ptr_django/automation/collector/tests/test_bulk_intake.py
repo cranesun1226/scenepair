@@ -303,3 +303,66 @@ def test_expired_old_channel_completion_cannot_cover_current_missing_channel(tmp
         assert run["uploads_intake"]["phase"] == "waiting"
         assert run["uploads_intake"]["completed_channels"] == 0
         assert run["uploads_intake"]["pending_channels"] == 1
+
+
+def test_detail_circuit_still_drains_channel_with_cached_official_details(tmp_path):
+    api = client()
+    with Store(tmp_path) as store:
+        run, cache = seed(store, 2)
+        cache.set(
+            "youtube-circuit:videos",
+            {"retry_at": (utcnow() + timedelta(minutes=30)).isoformat()},
+            days=1,
+        )
+        api.playlistItems.return_value.list.return_value.execute.side_effect = [
+            {
+                "items": [
+                    {
+                        "contentDetails": {
+                            "videoId": "MISSINGID01",
+                            "videoPublishedAt": utcnow().isoformat(),
+                        }
+                    }
+                ]
+            },
+            {
+                "items": [
+                    {
+                        "contentDetails": {
+                            "videoId": "S0000000001",
+                            "videoPublishedAt": utcnow().isoformat(),
+                        }
+                    }
+                ]
+            },
+        ]
+        budget = AutomaticBudget(lambda *args: None)
+        budget.bind_cache(cache)
+        assert collect(store, run, cache, LimitedClient(api, budget), budget) == "circuit_open"
+        assert api.playlistItems.return_value.list.call_count == 2
+        assert api.videos.return_value.list.return_value.execute.call_count == 0
+        assert run["uploads_intake"]["completed_channels"] == 1
+        assert run["uploads_intake"]["pending_channels"] == 1
+
+
+def test_old_seven_day_completed_marker_cannot_prove_ninety_day_coverage(tmp_path):
+    api = client()
+    with Store(tmp_path) as store:
+        run, cache = seed(store, 1)
+        key = "uploads:UC0000000000000000000000:backfill:initial"
+        store.save_job(
+            run["id"],
+            {
+                "key": key,
+                "channel_id": "UC0000000000000000000000",
+                "scope": "backfill",
+                "since": (utcnow() - timedelta(days=97)).isoformat(),
+                "scheduled_at": (utcnow() - timedelta(days=90)).isoformat(),
+                "persistent": True,
+                "done": True,
+            },
+        )
+        collect(store, run, cache, api)
+        assert api.playlistItems.return_value.list.call_count == 1
+        assert "pageToken" not in api.playlistItems.return_value.list.call_args.kwargs
+        assert run["uploads_intake"]["completed_channels"] == 1

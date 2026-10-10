@@ -63,6 +63,10 @@ def schedule_uploads(store, run, cache, days, channels=None):
                 if (
                     legacy
                     and legacy.get("since")
+                    and legacy.get("scheduled_at")
+                    and datetime.fromisoformat(legacy["scheduled_at"])
+                    - datetime.fromisoformat(legacy["since"])
+                    >= timedelta(days=days)
                     and datetime.fromisoformat(legacy["since"]) <= now - timedelta(days=days)
                 ):
                     # 같은 기간을 이미 읽고 있다면 영속 IDs/pageToken을 그대로
