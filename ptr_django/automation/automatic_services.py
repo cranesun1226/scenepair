@@ -225,6 +225,29 @@ def validate_record(record, *, refresh=False):
     return fetched
 
 
+def public_relation_ids(candidate):
+    from matching.advertisers import visible_advertisers, visible_ppl_q
+
+    return set(
+        CompanyAdvertisingEvidence.objects.filter(
+            visible_ppl_q(prefix=""),
+            candidate=candidate,
+            entry_id__in=visible_advertisers().values("pk"),
+        ).values_list("entry_id", flat=True)
+    )
+
+
+def supply_totals(receipts):
+    """정식 접수 영수증의 공급량. worker heartbeat/completed는 공급 지표가 아니다."""
+    result = {key: 0 for key in ("newly_public_videos", "updated_public_videos", "new_relations")}
+    for _, counts in receipts.order_by("pk").values_list("pk", "counts").distinct():
+        for key in result:
+            number = counts.get(key, 0)
+            if type(number) is int and number >= 0:
+                result[key] += number
+    return result
+
+
 @transaction.atomic
 @advertiser_write()
 def ingest(job, body):
@@ -272,6 +295,12 @@ def ingest(job, body):
         defaults={"url": record["url"], "imported_by": job.requested_by},
     )
     candidate = AdvertisingCandidate.objects.select_for_update().get(pk=candidate.pk)
+    public_before = public_relation_ids(candidate)
+    prior_relations = set(
+        CompanyAdvertisingEvidence.objects.filter(candidate=candidate).values_list(
+            "entry_id", flat=True
+        )
+    )
     old = VideoSnapshot.objects.filter(candidate=candidate).first()
     diagnostics = payload.get("diagnostics", {})
     diagnostics = dict(diagnostics) if isinstance(diagnostics, dict) else {}
@@ -540,7 +569,11 @@ def ingest(job, body):
         action="자동 PPL 판정",
         reason=f"v{VERSION} · {state} · 광고주 {completed}건 · 구조 검토 {len(normalization_reasons)}건",
     )
+    public_after = public_relation_ids(candidate)
     counts = {
+        "newly_public_videos": int(not public_before and bool(public_after)),
+        "updated_public_videos": int(bool(public_before) and bool(public_after)),
+        "new_relations": len(public_after - prior_relations),
         "completed": completed,
         "held": int(not completed),
         "videos": int(bool(completed)),

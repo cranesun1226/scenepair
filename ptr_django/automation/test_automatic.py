@@ -19,7 +19,7 @@ from matching.models import (
 )
 
 from .automatic_contract import fingerprint
-from .automatic_services import ingest, schedule_if_due
+from .automatic_services import ingest, schedule_if_due, supply_totals
 from .collection import claim, control_job, report_capabilities, start_job
 from .models import (
     AutomaticBrand,
@@ -99,6 +99,52 @@ class AutomaticTests(TestCase):
             "advertiser_identity_version": VERSION,
             "refresh_feed_version": 1,
         }
+
+    def test_canonical_supply_uses_receipt_identity_and_replay_does_not_add_supply(self):
+        first = self.payload()
+        counts = ingest(self.job, first)
+        self.assertEqual((counts["newly_public_videos"], counts["new_relations"]), (1, 1))
+        self.assertEqual(ingest(self.job, first), counts)
+        second = self.payload("SECONDVID12")
+        other_counts = ingest(self.job, second)
+        self.assertEqual(other_counts["newly_public_videos"], 1)
+        self.assertEqual(counts, other_counts)
+        self.assertEqual(
+            supply_totals(CollectionBatch.objects.filter(job=self.job)),
+            {
+                "newly_public_videos": 2,
+                "updated_public_videos": 0,
+                "new_relations": 2,
+            },
+        )
+        update = self.payload()
+        refreshed = ingest(self.job, update)
+        self.assertEqual(
+            (
+                refreshed["newly_public_videos"],
+                refreshed["updated_public_videos"],
+                refreshed["new_relations"],
+            ),
+            (0, 1, 0),
+        )
+
+    def test_supply_reactivation_is_new_public_but_existing_relation(self):
+        ingest(self.job, self.payload())
+        AutomaticEvidence.objects.update(active=False)
+        counts = ingest(self.job, self.payload())
+        self.assertEqual(
+            (
+                counts["newly_public_videos"],
+                counts["updated_public_videos"],
+                counts["new_relations"],
+            ),
+            (1, 0, 0),
+        )
+
+    def test_no_supply_when_publication_disabled(self):
+        with override_settings(ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=False):
+            counts = ingest(self.job, self.payload())
+        self.assertEqual((counts["newly_public_videos"], counts["new_relations"]), (0, 0))
 
     def test_brand_and_public_video_need_no_company_site_logo_or_cash_claim(self):
         counts = ingest(self.job, self.payload())
