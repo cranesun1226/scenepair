@@ -22,7 +22,7 @@ from automation.collector.tests.test_automatic import record
 def separate_schedulers(monkeypatch):
     # These tests exercise legacy run migration/provider waits. New scheduler integration
     # and fairness are covered in test_supply.py with the complete worker.
-    for name in ("schedule_refresh", "uploads_step", "extend_window"):
+    for name in ("schedule_refresh", "uploads_step", "extend_window", "collect_known_uploads"):
         monkeypatch.setattr("automation.collector.automatic_worker." + name, lambda *args: "")
 
 

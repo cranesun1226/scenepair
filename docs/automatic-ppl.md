@@ -5,7 +5,7 @@
 ## 수집·판정·공개 흐름
 
 1. Django가 준비 상태와 운영자 권한을 확인해 시간별 자동 작업을 예약한다. 기본 검색은 최근 90일·한국어·조회수 하한 0·`videoPaidProductPlacement=true` 영상이며 업종 키워드를 사용하지 않는다. 누적 영상은 인증된 `refresh-videos` 내부 API에서 ID를 50개씩 읽어 현재 상태를 갱신한다.
-2. 검색과 상세 결과를 외부 SQLite에 먼저 저장하고 분석 대기열로 나눈다. 최근 48시간을 6시간마다 재탐색하고 UTC 날짜별 date/relevance/viewCount 검색을 최신/3–30일/31–90일 순으로 한 페이지씩 순환한다. 구간 커서는 run 간에 유지한다. 알려진 한국어 PPL 채널은 공식 uploads playlist를 24시간마다 확인하며 최초 90일 backfill과 최신 커서를 분리한다. 유료 표시 해제·삭제·비공개 갱신은 모델 분석보다 먼저 서버에 전달한다.
+2. 알려진 한국어 PPL 채널의 공식 uploads 목록을 검색·댓글·LLM 호출 없이 먼저 확보한다. 실행 가능한 모든 채널의 페이지를 순환하며 90일 경계까지 진행하고 적격 영상만 외부 SQLite의 분석 대기열에 넣는다. 미적격 상세도 하루 내 중복 조회를 줄이는 캐시로 보존하며 30일 만료를 따른다. 최초 backfill에는 기간별 커서를 사용하고 같은 기간의 기존 커서는 인계한다. 완료한 채널의 최신 조회는 24시간마다 확인한다. 중단·할당량 오류는 커서를 보존한다. 이후 분석 대기열을 처리하며 장기 분석 중에는 15분마다 확보 단계를 다시 확인한다. 두 단계는 단일 저장소 잠금 안에서 순차 실행하며 별도 프로세스의 동시 분석을 의미하지 않는다. 검색은 확보 단계 이후 최근 48시간을 6시간마다 재탐색하고 UTC 날짜별 date/relevance/viewCount 구간을 최신/3–30일/31–90일 순으로 한 페이지씩 진행한다. 검색 구간과 uploads 커서는 run 간 유지한다. 검색이 제한되어도 알려진 채널 확보와 저장된 원문 분석은 진행한다. 유료 표시 해제·삭제·비공개 갱신은 정상 영상의 모델 분석보다 먼저 서버에 전달한다.
 3. 적격 영상의 제작자 댓글은 빈 결과·commentsDisabled를 포함해 24시간 캐시한다. 만료 시 YouTube 댓글 API를 확인한다. 관련도순 상위 50개에서 작성 채널 ID가 영상 채널과 같은 댓글만 최대 4개·각 2000자로 사용한다. 전체 댓글이나 고정 댓글을 확인했다고 표현하지 않는다.
 4. GPT `gpt-6-luna`가 보통 영상당 한 번의 통합 판정으로 모든 홍보 대상·관계 유형·자체 홍보·판매처·명시된 소속·상품 표기·키워드와 안내 링크 index를 선택한다. 원문 구간은 900자·700자 간격으로 겹쳐 제공하며 모델이 선택한 구간의 실제 발췌를 코드가 복사한다. 제목·채널명은 문맥만 제공한다.
 5. 수집기와 Django의 `youtube_advertiser_contract`가 이름·발췌·작성 채널·상품·링크 index를 같은 규칙으로 검증한다. 부분 오류가 정상 광고주를 모두 버리게 하지 않는다. 잘못된 별칭·상품·링크 선택은 진단을 남기고 정상 대표 이름을 유지한다.
@@ -116,7 +116,7 @@ PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m automation.
 
 SQLite `llm_calls`는 POST 전에 호출 ID와 목적을 커밋하고 같은 ID의 usage를 한 번만 기록한다. response/request ID, returned model, tier, cached/cache_write/reasoning tokens와 usage unknown을 저장하고 원문·프롬프트·응답 전문은 저장하지 않는다. `analysis_limits`는 비가역 지문과 횟수·종료 표식만 유지해 30일 원문 정리 후에도 한도가 리셋되지 않게 한다. 판정 본문·댓글·채널 메타데이터는 실제 확인 시각 기준 30일을 넘기지 않는다. 만료되어 사라진 판정 결과는 같은 지문으로 자동 재구매하지 않고 `analysis_result_expired`로 보류한다. 내용 수정 또는 운영자의 명시적 재검사에는 별도 검증이 필요하다.
 
-고정 developer 지시 끝에 explicit prompt cache breakpoint를 두고 동적 영상은 뒤의 user 메시지에 넣는다. 캐시 TTL은 30분, 모델은 gpt-6-luna/medium/출력 상한 6500으로 유지한다. 비용 추정은 [공식 모델 가격](https://developers.openai.com/api/docs/models/gpt-6-luna)의 2026-10-10 기준 returned model/tier/context에만 적용하며 정보가 없으면 금액도 미확인이다. output에 포함된 reasoning tokens를 별도 가산하지 않는다. `CallLedger.report(supply, since=...)`는 initial/repair별 확인 금액·미확인 호출, 새 공개 영상당 호출·토큰을 산출한다. 동일 시간 구간의 `supply_totals(CollectionBatch queryset)` 값을 전달한다. usage unknown이 있으면 토큰당 성과도 미정이며 분모 0을 0원/성공률로 바꾸지 않는다.
+고정 developer 지시 끝에 explicit prompt cache breakpoint를 두고 동적 영상은 뒤의 user 메시지에 넣는다. 캐시 TTL은 30분, 모델은 gpt-6-luna/medium/출력 상한 6500으로 유지한다. 비용 추정은 [공식 모델 가격](https://developers.openai.com/api/docs/models/gpt-6-luna)의 2026-10-10 기준 returned model/tier/context에만 적용하며 standard/default와 fast(해당 단가의 2배)를 지원한다. 정보가 없으면 금액도 미확인이다. output에 포함된 reasoning tokens를 별도 가산하지 않는다. `CallLedger.report(supply, since=...)`는 initial/repair별 확인 금액·미확인 호출, 새 공개 영상당 호출·토큰을 산출한다. 동일 시간 구간의 `supply_totals(CollectionBatch queryset)` 값을 전달한다. usage unknown이 있으면 토큰당 성과도 미정이며 분모 0을 0원/성공률로 바꾸지 않는다.
 
 Django 접수 영수증의 `newly_public_videos`는 실제 홈 미공개→공개(재활성화 포함), `updated_public_videos`는 공개 상태 유지 갱신, `new_relations`는 새로 공개된 기존에 없던 광고주–영상 관계 수다. 같은 counts라도 서로 다른 영수증이면 각각 집계하며 재전송은 기존 영수증을 반환한다. 과거 영수증에 새 필드가 없으면 과거 신규 공급을 추정하지 않는다. `completed`는 기존 관계 처리 횟수로 남기며 신규 공급량으로 쓰지 않는다.
 

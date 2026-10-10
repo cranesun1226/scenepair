@@ -109,17 +109,18 @@ else:
     )
     job = CollectionJob.objects.get(requested_by=actor, kind="automatic")
     assert job.status == "COMPLETE" and job.active_key is None
-    assert job.stats["llm_calls"] == 1 and job.stats["completed"] == 6
+    assert job.stats["llm_calls"] == 1 and job.stats["completed"] == 2
     assert job.stats["held"] == 2
     assert job.stats["llm_initial_calls"] == 1 and job.stats["llm_repair_calls"] == 0
-    assert job.stats["llm_cache_hits"] == 2
+    # uploads와 검색이 같은 분석 대기열로 합쳐져 재판정/재공개하지 않는다.
+    assert job.stats.get("llm_cache_hits", 0) == 0
     assert supply_totals(CollectionBatch.objects.filter(job=job)) == {
         "newly_public_videos": 1,
-        "updated_public_videos": 2,
+        "updated_public_videos": 0,
         "new_relations": 2,
     }
-    assert CollectionBatch.objects.filter(job=job).count() == 5
-    assert AutomaticDecision.objects.filter(receipt__job=job).count() == 5
+    assert CollectionBatch.objects.filter(job=job).count() == 3
+    assert AutomaticDecision.objects.filter(receipt__job=job).count() == 3
     candidate = AdvertisingCandidate.objects.get(video_id="ABCDEFGHIJK")
     relations = list(
         AutomaticEvidence.objects.filter(candidate=candidate).select_related(

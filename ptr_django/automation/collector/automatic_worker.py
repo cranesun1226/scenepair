@@ -13,6 +13,7 @@ from automation.collector.automatic_analysis import (
     relation_retention_days,
 )
 from automation.collector.automatic_discovery import discover, extend_window, resumable_reason
+from automation.collector.automatic_intake import collect_known_uploads
 from automation.collector.automatic_llm import LLMError, ResearchLLM
 from automation.collector.automatic_refresh import refresh_step, schedule_refresh
 from automation.collector.automatic_uploads import uploads_step
@@ -215,6 +216,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
 
     llm.observe = observe
     next_schedule = utcnow()
+    next_intake = utcnow()
     discovery_reason = ""
 
     def transmit(page):
@@ -253,16 +255,17 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 extend_window(store, run, options, cache)
                 next_schedule = utcnow() + timedelta(hours=1)
             schedule_refresh(store, run, remote, job, cache)
+            if utcnow() >= next_intake:
+                # 90일 원문을 먼저 확보한다. 분석 대기량/LLM 제한과 무관하게
+                # runnable uploads 커서를 모두 진행하고 이후 분석 단계로 넘어간다.
+                intake_reason = collect_known_uploads(
+                    store, run, client, budget, cache, options["days"], uploads_step
+                )
+                discovery_reason = intake_reason or discovery_reason
+                next_intake = utcnow() + timedelta(minutes=15)
             steps = budget.stats.get("discovery_steps", 0)
             reason = discover(store, run, client, budget, heartbeat, options, cache)
-            other_turn = run.get("other_turn", 0)
-            other = uploads_step if other_turn % 2 == 0 else refresh_step
-            if other is uploads_step:
-                other_reason = other(store, run, client, budget, cache, options["days"])
-            else:
-                other_reason = other(store, run, client, budget, cache)
-            run["other_turn"] = other_turn + 1
-            store.save_run(run)
+            other_reason = refresh_step(store, run, client, budget, cache)
             discovery_reason = reason or other_reason or discovery_reason
             pages = [
                 p
@@ -279,14 +282,6 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             ready = [p for p in ready if "records" in p or p.get("outbox")]
             if not ready:
                 if budget.stats.get("discovery_steps", 0) > steps or cache.get("refresh-feed"):
-                    continue
-                # 선택한 other 그룹이 비어 있어도 반대 그룹을 한 번 확인한다.
-                if other is uploads_step:
-                    extra = refresh_step(store, run, client, budget, cache)
-                else:
-                    extra = uploads_step(store, run, client, budget, cache, options["days"])
-                discovery_reason = extra or discovery_reason
-                if budget.stats.get("discovery_steps", 0) > steps:
                     continue
                 break
             page = _next_page(ready, run)

@@ -112,7 +112,8 @@ def extend_window(store, run, options, cache=None):
     # 지난 최신 탐색은 확보한 IDs를 처리하고 미확보 다음 페이지를 중지한다.
     for page in store.jobs(run["id"]):
         if (
-            page.get("scope") == "recent"
+            page["key"].startswith("scan:")
+            and page.get("scope") == "recent"
             and page.get("generation") != generation
             and not page.get("ids")
         ):
@@ -156,9 +157,10 @@ def enqueue(store, run, records, budget):
         else:
             queued.update(records=[record], index=0, done=False)
         store.save_job(run["id"], queued)
-    budget.stats["discovered"] = sum(
-        p["key"].startswith("analysis:") for p in store.jobs(run["id"])
-    )
+    budget.stats["discovered"] = store.connection.execute(
+        "SELECT count(*) FROM jobs WHERE run_id=? AND key>=? AND key<?",
+        (run["id"], "analysis:", "analysis:\uffff"),
+    ).fetchone()[0]
 
 
 def ready(page):

@@ -428,6 +428,12 @@ class SupplyStatsTests(TestCase):
                 "llm_reasoning_tokens",
                 "llm_usage_unknown",
                 "discovery_steps",
+                "uploads_candidates",
+                "uploads_detail_cache_hits",
+                "uploads_pages",
+                "uploads_channels",
+                "uploads_backfill_completed",
+                "uploads_backfill_pending",
                 "llm_calls",
                 "completed",
             )
