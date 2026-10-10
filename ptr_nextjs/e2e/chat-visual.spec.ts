@@ -156,7 +156,7 @@ test("협업 현황·대화·입력 오류·상세의 시각 기준", async ({ p
       },
     });
   });
-  await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill("QA 조건 협의 · 양측 승인");
+  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).fill("QA 조건 협의 · 양측 승인");
   await page
     .locator(".chat-overview-card-main:visible")
     .filter({ hasText: "QA 조건 협의 · 양측 승인" })

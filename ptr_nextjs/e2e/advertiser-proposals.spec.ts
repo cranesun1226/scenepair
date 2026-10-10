@@ -88,7 +88,8 @@ test("reverse pitch receives without claiming delivery and leaves channel prices
   await fillPitch(page);
   await dialog.getByRole("button", { name: "제안하기" }).click();
   await expect(page).toHaveURL(/thread=offer%3A/);
-  await expect(page.locator(".chat-main-header")).toContainText("진행 전");
+  await expect(page.locator(".chat-main-header")).toContainText("제안 접수");
+  await expect(page.locator(".chat-main-header")).not.toContainText(/제안 전달|읽음|검토 중/);
   const { offers } = (await (
     await page.request.get(`${creatorUrl}/api/matching/offers/`)
   ).json()) as { offers: Offer[] };
@@ -384,7 +385,12 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   const { advertisers } = (await (
     await page.request.get(`${creatorUrl}/api/matching/advertisers/`)
   ).json()) as { advertisers: Advertiser[] };
-  const original = advertisers.find((item) => item.name === "QA 조사 브랜드")!;
+  // 이 표시는 실제 대화 여부와 독립된 합성 행이다. 앞선 발송 검사의 상태를 복사하지 않는다.
+  const original: Advertiser = {
+    ...advertisers.find((item) => item.name === "QA 조사 브랜드")!,
+    my_pitch: null,
+    contact_thread: null,
+  };
   const video = {
     source: "YOUTUBE",
     source_label: "YouTube",
@@ -453,9 +459,8 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   await expect(thumbnail).toBeVisible();
   await expect(latest.getByRole("link")).toHaveCount(1);
   await expect(latest.locator(".advertiser-products")).toHaveText(description);
-  await expect(latest.locator('.discovery-avatar[data-image-state="fallback"]')).toContainText(
-    "로고 없음",
-  );
+  // main의 현재 목록은 기업 로고 대신 이름과 PPL 영상으로 식별한다.
+  await expect(latest.locator(".discovery-avatar")).toHaveCount(0);
   // 공개의 의미는 목록 위에서 한 번만 안내하고 행마다 반복하지 않는다.
   await expect(page.locator(".advertiser-notice")).toHaveCount(1);
   await expect(latest).not.toContainText("협업 의사·모집·가입 여부 미확인");
@@ -683,7 +688,7 @@ for (const role of ["creator", "business"] as const) {
       expect(submitted).toEqual([]);
       await form.getByRole("checkbox").check();
       await form.getByRole("button", { name: "확인하고 계속하기" }).click();
-      await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
+      await expect(page.locator(".chat-panel input[aria-label='상대·협업 찾기']")).toHaveCount(1);
       expect(submitted).toEqual([{ documents: { terms: { ...terms, accepted: true } } }]);
       expect((await (await page.request.get(endpoint)).json()).required).toEqual([]);
     } finally {

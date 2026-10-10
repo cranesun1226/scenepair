@@ -198,7 +198,7 @@ test("새 제안의 지연된 상대 응답은 권한 초기화 뒤 레일과 �
 });
 
 for (const role of ["business", "creator"] as const) {
-  test(`${role}: 로딩 레일 교체는 열린 대화 메뉴의 포커스를 가져오지 않는다`, async ({ page }) => {
+  test(`${role}: 로딩 레일 교체는 열린 전체 메뉴의 포커스를 가져오지 않는다`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     let release!: () => void;
@@ -213,17 +213,19 @@ for (const role of ["business", "creator"] as const) {
     });
     await openChat(page, "QA 기획안 제출 · 광고주 검수");
     await expect(page.locator(".chat-detail-panel")).toContainText("대화 정보 확인 중");
-    const more = page.getByRole("button", { name: "대화 더보기" });
-    await more.press("ArrowDown");
-    const menu = page.getByRole("menu", { name: "대화 메뉴" });
+    const more = page.getByRole("button", { name: "전체 메뉴" });
+    await more.press("Enter");
+    const menu = page.getByRole("navigation", {
+      name: role === "business" ? "광고주 메뉴" : "인플루언서 메뉴",
+    });
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole("menuitem")).toBeFocused();
+    await expect(menu.locator("button").first()).toBeFocused();
     release();
     await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole("menuitem")).toBeFocused();
+    await expect(menu.locator("button").first()).toBeFocused();
     await page.keyboard.press("Escape");
-    await expect(menu).toHaveCount(0);
+    await expect(page.locator(".console-sidebar")).toBeHidden();
     await expect(more).toBeFocused();
   });
 }

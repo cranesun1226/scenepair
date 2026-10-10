@@ -653,13 +653,16 @@ for (const side of ["creator", "business"] as const) {
           .click({ position: { x: size.width - 8, y: 8 } });
       await openChat(page, "QA 기획안 제출 · 광고주 검수");
       if (size.width <= 920) {
-        const more = page.getByRole("button", { name: "대화 더보기" });
-        await more.click();
-        const chatMenu = page.getByRole("menu", { name: "대화 메뉴" });
-        await popupFits(page, chatMenu, more, 8);
-        await more.press("Escape");
-        await expect(chatMenu).toHaveCount(0);
-        await expect(more).toBeFocused();
+        const menuTrigger = page.getByRole("button", { name: "전체 메뉴" });
+        await menuTrigger.press("Enter");
+        const navigation = page.getByRole("navigation", {
+          name: side === "business" ? "광고주 메뉴" : "인플루언서 메뉴",
+        });
+        await expect(navigation).toBeVisible();
+        await expect(navigation.locator("button").first()).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(page.locator(".console-sidebar")).toBeHidden();
+        await expect(menuTrigger).toBeFocused();
       }
     }
   });

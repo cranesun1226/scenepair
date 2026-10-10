@@ -11,8 +11,21 @@ export const businessUrl = process.env.QA_BUSINESS_URL || "http://localhost:3200
 export const creatorUrl = process.env.QA_CREATOR_URL || "http://localhost:3000";
 export const djangoUrl = process.env.QA_DJANGO_URL || "http://localhost:8100";
 
+// Fixtures explicitly accept losing an earlier synthetic session's draft on account switch.
+async function gotoForLogin(page: Page, url: string) {
+  const acceptUnload = async (dialog: import("@playwright/test").Dialog) => {
+    if (dialog.type() === "beforeunload") await dialog.accept();
+  };
+  page.on("dialog", acceptUnload);
+  try {
+    await page.goto(url);
+  } finally {
+    page.off("dialog", acceptUnload);
+  }
+}
+
 export async function businessLogin(page: Page, username = "qa-local-business-main") {
-  await page.goto(`${businessUrl}/?auth=login`);
+  await gotoForLogin(page, `${businessUrl}/?auth=login`);
   // 서버의 기본 가입 폼이 URL을 읽어 로그인 폼으로 전환된 뒤 입력한다.
   await expect(page.getByRole("heading", { name: "광고주 로그인", exact: true })).toBeVisible();
   await page.getByLabel("이메일", { exact: true }).fill(`${username}@example.test`);
@@ -20,7 +33,7 @@ export async function businessLogin(page: Page, username = "qa-local-business-ma
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page).toHaveURL(`${businessUrl}/`);
   if (username === "qa-local-business-main") {
-    await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
+    await expect(page.locator(".chat-panel input[aria-label='상대·협업 찾기']")).toHaveCount(1);
   }
 }
 
@@ -30,13 +43,13 @@ export async function creatorLogin(
   username = "qa-local-creator-main",
   { landing = "home" }: { landing?: "chat" | "home" } = {},
 ) {
-  await page.goto(`${creatorUrl}/api/qa/login/`);
+  await gotoForLogin(page, `${creatorUrl}/api/qa/login/`);
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "로그인" }).click();
   await expect(page).toHaveURL(`${creatorUrl}/`);
   if (username === "qa-local-creator-main") {
-    await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
+    await expect(page.locator(".chat-panel input[aria-label='상대·협업 찾기']")).toHaveCount(1);
     // 로그인 직후 홈 틀이 그려진 뒤 다음 동작을 시작한다.
     await expect(page.locator(".creator-home").first()).toBeVisible();
     if (landing === "chat") await showCreatorChat(page);
@@ -89,18 +102,22 @@ export async function showCreatorChat(page: Page) {
 }
 
 export async function openChat(page: Page, title: string) {
-  // 인플루언서 홈의 좁은 화면 메뉴에는 채팅 검색이 없으므로 채팅 보드로 먼저 이동한다.
+  const openSidebar = async () => {
+    const menu = page.getByRole("button", { name: "메뉴 열기", exact: true });
+    if (await menu.isVisible()) await menu.click();
+    else await page.getByRole("button", { name: "전체 메뉴", exact: true }).click();
+  };
+  // 인플루언서 홈의 좁은 화면 메뉴에는 상대·협업 찾기이 없으므로 채팅 보드로 먼저 이동한다.
   if (await page.locator(".creator-home").first().isVisible()) await showCreatorChat(page);
-  if (!(await page.locator(".chat-panel input[aria-label='채팅 검색']").count())) {
+  if (!(await page.locator(".chat-panel input[aria-label='상대·협업 찾기']").count())) {
     const chat = page.getByRole("navigation").getByRole("button", { name: "채팅", exact: true });
-    if (!(await chat.isVisible()))
-      await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
+    if (!(await chat.isVisible())) await openSidebar();
     await chat.click();
   }
-  await expect(page.locator(".chat-panel input[aria-label='채팅 검색']")).toHaveCount(1);
-  if (!(await page.getByRole("searchbox", { name: "채팅 검색" }).isVisible()))
-    await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
-  await page.getByRole("searchbox", { name: "채팅 검색" }).fill(title);
+  await expect(page.locator(".chat-panel input[aria-label='상대·협업 찾기']")).toHaveCount(1);
+  const search = page.locator(".chat-panel").getByRole("searchbox", { name: "상대·협업 찾기" });
+  if (!(await search.isVisible())) await openSidebar();
+  await search.fill(title);
   const selected = page.locator(".workspace-room-item").filter({ hasText: title });
   await selected.click();
   await expect(selected).toHaveAttribute("aria-current", "true");

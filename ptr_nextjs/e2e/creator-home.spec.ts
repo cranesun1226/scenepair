@@ -12,8 +12,7 @@ async function navigationButton(page: Page, name: string) {
     const menu = page.getByRole("button", { name: "메뉴 열기", exact: true });
     if (await menu.isVisible()) await menu.click();
     else {
-      await page.getByRole("button", { name: "대화 더보기", exact: true }).click();
-      await page.getByRole("menuitem", { name: "전체 메뉴", exact: true }).click();
+      await page.getByRole("button", { name: "전체 메뉴", exact: true }).click();
     }
   }
   await expect(button).toBeVisible();
@@ -184,7 +183,7 @@ test("홈 이전의 대화 주소와 채팅 경로는 채팅을 연다", async (
   await expect(page.getByRole("region", { name: "채팅방" })).toBeVisible();
   if (page.viewportSize()!.width < 921) {
     await expect(page.getByRole("button", { name: "메뉴 열기", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "대화 더보기", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "전체 메뉴", exact: true })).toBeVisible();
   }
   await expectCurrentTab(page, "채팅");
   await expect(page.getByRole("region", { name: "홈" })).toHaveCount(0);
