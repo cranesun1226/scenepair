@@ -366,3 +366,42 @@ def test_old_seven_day_completed_marker_cannot_prove_ninety_day_coverage(tmp_pat
         assert api.playlistItems.return_value.list.call_count == 1
         assert "pageToken" not in api.playlistItems.return_value.list.call_args.kwargs
         assert run["uploads_intake"]["completed_channels"] == 1
+
+
+def test_metadata_circuit_never_uses_expired_playlist_or_loops(tmp_path):
+    api = client()
+    with Store(tmp_path) as store:
+        run, cache = seed(store, 1)
+        channel = "UC0000000000000000000000"
+        cache.set(
+            "channel:" + channel,
+            {
+                "id": channel,
+                "playlist_id": "expired-playlist",
+                "fetched_at": (utcnow() - timedelta(days=31)).isoformat(),
+                "next_at": utcnow().isoformat(),
+            },
+            days=30,
+        )
+        cache.set(
+            "youtube-circuit:channels",
+            {"retry_at": (utcnow() + timedelta(minutes=30)).isoformat()},
+            days=1,
+        )
+        store.save_job(
+            run["id"],
+            {
+                "key": "uploads:" + channel + ":backfill:initial:90",
+                "channel_id": channel,
+                "scope": "backfill",
+                "since": run["since"],
+                "done": False,
+            },
+        )
+        budget = AutomaticBudget(lambda *args: None)
+        budget.bind_cache(cache)
+        assert collect(store, run, cache, LimitedClient(api, budget), budget) == "circuit_open"
+        api.playlistItems.assert_not_called()
+        api.channels.assert_not_called()
+        assert run["uploads_intake"]["completed_channels"] == 0
+        assert run["uploads_intake"]["pending_channels"] == 1

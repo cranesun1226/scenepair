@@ -9,6 +9,12 @@ from automation.collector.research import APIError, details, execute
 from automation.collector.research_store import utcnow
 
 
+def fresh_playlist(meta):
+    if not meta or not meta.get("playlist_id") or not meta.get("fetched_at"):
+        return False
+    return datetime.fromisoformat(meta["fetched_at"]) > utcnow() - timedelta(days=30)
+
+
 def seed_channels(store, cache, run=None):
     channels = set()
     for (payload,) in store.connection.execute("SELECT payload FROM videos"):
@@ -40,7 +46,7 @@ def schedule_uploads(store, run, cache, days, channels=None):
     channels = seed_channels(store, cache, run) if channels is None else channels
     for channel in channels:
         meta = cache.get("channel:" + channel)
-        if not meta or not meta.get("playlist_id"):
+        if not fresh_playlist(meta):
             continue
         for scope in ("backfill", "recent"):
             if scope == "recent":
@@ -162,7 +168,7 @@ def uploads_step(store, run, client, budget, cache, days, channels=None, schedul
         for p in store.jobs(run["id"], "uploads:")
         if p["key"].startswith("uploads:")
         and ready(p)
-        and (cache.get("channel:" + p["channel_id"]) or {}).get("playlist_id")
+        and fresh_playlist(cache.get("channel:" + p["channel_id"]))
     ]
     if not pages:
         return "circuit_open" if channels_blocked else ""
