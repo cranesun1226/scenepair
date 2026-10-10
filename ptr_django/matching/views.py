@@ -1491,11 +1491,7 @@ def offer_action_view(side):
         action = data.get("action")
         if action == "revoke_share":
             return error("FEATURE_REMOVED", 410)
-        if offer.closed_at or (
-            offer.status in ["APPLIED", "SENT", "COUNTER", "INTERESTED"]
-            and offer.expires_at
-            and offer.expires_at <= timezone.now()
-        ):
+        if is_closed_offer(offer):
             raise ValidationError("종료되었거나 검토 기한이 지난 제안입니다.")
         member = offer.business
         peer = offer.channel.user if side == "business" else member.user if member else None
@@ -1815,7 +1811,7 @@ def room_messages_view(side):
             existing = offer.messages.filter(author=request.user, client_key=client_key).first()
             if existing:
                 return JsonResponse({"message": rooms.message_data(existing, request.user)})
-        if not rooms.room_open(offer):
+        if not rooms.conversation_open(offer):
             raise ValidationError("대화를 남길 수 있는 협업이 아닙니다.")
         files = rooms.attach_files(offer, request.user, data.get("file_ids") or [])
         if not text and not files:
@@ -1824,7 +1820,9 @@ def room_messages_view(side):
             raise ValidationError("메시지는 3000자 이하로 입력해 주세요.")
         if len(client_key) > 64:
             raise ValidationError("잘못된 요청입니다.")
-        message, created = rooms.post_message(offer, request.user, side, text, client_key, files)
+        message, created = rooms.post_message(
+            offer, request.user, side, text, client_key, files, data.get("reply_to")
+        )
         if created:
             capture_event(
                 request,
@@ -1906,6 +1904,9 @@ def room_file_upload_view(side):
         prepared = rooms.prepare_file(request.FILES.get("file"))
         with transaction.atomic():
             offer = get_offer(request, offer_id, side, lock=True)
+            blocked = rooms.send_block_reason(offer, side)
+            if blocked:
+                raise ValidationError(blocked)
             item = rooms.store_prepared_file(offer, request.user, prepared)
         return JsonResponse({"file": rooms.file_data(item)}, status=201)
 

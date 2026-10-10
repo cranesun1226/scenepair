@@ -299,7 +299,7 @@ test("양쪽 콘솔 카드는 클릭·터치·키보드에서 테두리가 겹�
       await expect(pin).toBeFocused();
       await expect(pin).not.toHaveCSS("box-shadow", "none");
       await expect(card).toHaveCSS("box-shadow", "none");
-      const search = page.getByRole("searchbox", { name: "협업 현황 검색" });
+      const search = page.getByRole("searchbox", { name: "상대·협업 찾기" });
       const searchGroup = page.locator(".chat-overview-search");
       const searchGeometry = await controlGeometry(searchGroup);
       await search.focus();
@@ -374,7 +374,7 @@ test("양쪽 콘솔은 다른 메뉴에서도 채팅 검색·목록을 유지한
       await page.setViewportSize({ width, height: 900 });
       for (const tab of paths) {
         await page.goto(`${origin}/?tab=${tab}`);
-        const search = page.getByLabel("채팅 검색", { exact: true });
+        const search = page.getByLabel("상대·협업 찾기", { exact: true });
         await expect(search).toHaveCount(1);
         if (!(await search.isVisible()))
           await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
@@ -391,9 +391,7 @@ test("양쪽 콘솔은 다른 메뉴에서도 채팅 검색·목록을 유지한
   }
 });
 
-test("대화가 없어도 세 단계와 하나의 탐색 동작을 유지하고 검색 결과 없음은 구별한다", async ({
-  page,
-}) => {
+test("업무가 없으면 기본 탭을 유지하고 전체 협업과 검색 빈 상태를 구별한다", async ({ page }) => {
   for (const role of ["business", "creator"] as const) {
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     await page.route(
@@ -409,28 +407,36 @@ test("대화가 없어도 세 단계와 하나의 탐색 동작을 유지하고 
         );
         await route.fulfill({
           response,
-          json: { ...payload, groups, counts: { active: 0, before: 0, history: 0 }, unread: 0 },
+          json: {
+            ...payload,
+            groups,
+            counts: { queue: 0, active: 0, before: 0, history: 0 },
+            attention_counts: { mine: 0, unread: 0, waiting: 0 },
+            unread: 0,
+          },
         });
       },
     );
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(`${role === "business" ? businessUrl : creatorUrl}/?tab=workspace`);
-      const chat = page.locator(".chat-overview:visible");
-      const explore = chat.getByRole("button", { name: /^(?:광고주|인플루언서) 탐색하기$/ });
-      await expect(explore).toHaveCount(1);
-      await expect(chat.locator(".chat-overview-column")).toHaveCount(3);
-      await expect(chat.locator(".chat-overview-no-results")).toHaveText(
-        Array(3).fill("이 단계의 대화가 없습니다."),
+      await page.goto(
+        `${role === "business" ? businessUrl : creatorUrl}/console${role === "creator" ? "/chat" : ""}`,
       );
-      await chat
-        .getByRole("searchbox", { name: "협업 현황 검색", exact: true })
-        .fill("합성 결과 없음");
-      await expect(chat.getByText("조건에 맞는 대화가 없어요.", { exact: true })).toBeVisible();
+      const chat = page.locator(".chat-overview:visible");
+      await expect(chat.getByRole("tab", { name: /^내 할 일/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(chat.getByText("지금 처리할 일이 없어요")).toBeVisible();
+      await chat.getByRole("button", { name: "전체 협업 보기" }).click();
+      const explore = chat.getByRole("button", { name: "새 협업 찾기", exact: true });
+      await expect(explore).toBeVisible();
+      const search = page.getByRole("searchbox", { name: "상대·협업 찾기", exact: true });
+      await search.fill("합성 결과 없음");
+      await expect(chat.getByText("검색 결과가 없습니다.", { exact: true })).toBeVisible();
       await expect(explore).toHaveCount(0);
-      await chat.getByRole("button", { name: "검색·필터 초기화", exact: true }).click();
-      await expect(explore).toHaveCount(1);
-      await expect(page).toHaveURL(/tab=workspace/);
+      await search.fill("");
+      await expect(explore).toBeVisible();
     }
     await page.unrouteAll({ behavior: "wait" });
   }
@@ -458,7 +464,7 @@ test("긴 회사명·없는 로고·깨진 로고의 작은 아바타 문구가 
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${creatorUrl}/?tab=workspace`);
     await expect(page.locator(".chat-overview-card:visible").first()).toBeVisible();
-    if (!(await page.getByRole("searchbox", { name: "채팅 검색" }).isVisible()))
+    if (!(await page.getByRole("searchbox", { name: "상대·협업 찾기" }).isVisible()))
       await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
     for (const zoom of [1, 1.25, 2]) {
       await page.evaluate((zoom) => {

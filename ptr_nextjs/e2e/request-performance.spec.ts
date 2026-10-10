@@ -107,7 +107,7 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
       },
     });
   });
-  await page.getByRole("searchbox", { name: "협업 현황 검색" }).fill("QA 조건 협의 · 양측 승인");
+  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).fill("QA 조건 협의 · 양측 승인");
   await page
     .locator(".chat-overview-card-main:visible")
     .filter({ hasText: "QA 조건 협의 · 양측 승인" })
@@ -116,7 +116,7 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
   await expect(page.getByText("오래된 가이드 내용", { exact: true })).toBeVisible();
   expect(paged).toBe(true);
   // 일반 기록 패널로 돌아가 이전 제출물도 페이지로 불러온다.
-  await page.getByRole("button", { name: "← 전체 현황", exact: true }).click();
+  await page.getByRole("button", { name: "← 협업 정보", exact: true }).click();
   await page.getByText("작업 도구·상세 기록", { exact: true }).click();
   await page.getByRole("button", { name: "이전 작업 기록 더 보기", exact: true }).click();
   await page.getByText("이전 제출물 1건", { exact: true }).click();

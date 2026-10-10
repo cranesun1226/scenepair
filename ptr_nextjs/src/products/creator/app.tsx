@@ -644,7 +644,9 @@ export function CreatorApp({
   );
 
   function selectNavigation(key: string) {
-    guardNavigation(() => selectNavigationUnchecked(key));
+    guardNavigation(() => selectNavigationUnchecked(key), {
+      preserveChatDrafts: key === "workspace",
+    });
   }
   function selectNavigationUnchecked(key: string) {
     if (key === "workspace" && tab === "workspace") {
@@ -663,7 +665,7 @@ export function CreatorApp({
   }
 
   function openThread(id: string) {
-    guardNavigation(() => openThreadUnchecked(id));
+    guardNavigation(() => openThreadUnchecked(id), { preserveChatDrafts: true });
   }
   function openThreadUnchecked(id: string) {
     setError("");

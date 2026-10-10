@@ -108,7 +108,13 @@ export function CompanyList({
   const eligible = channels
     .filter((c) => c.status === "CONNECTED" && c.eligible_for_pitch)
     .map((c) => c.id);
-  const [sender, setSender] = useState(selectedChannel || "");
+  const [sender, setSender] = useState(() => {
+    const requested =
+      typeof window === "undefined"
+        ? ""
+        : new URLSearchParams(window.location.search).get("proposal_channel");
+    return requested && eligible.includes(requested) ? requested : selectedChannel || "";
+  });
   const [legacyNotice, setLegacyNotice] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const countRef = useRef<HTMLParagraphElement>(null);
@@ -116,8 +122,14 @@ export function CompanyList({
   const pageTurn = useRef(false);
   const activeChannel = eligible.includes(sender) ? sender : "";
   useEffect(() => {
-    setSender(selectedChannel || "");
-  }, [selectedChannel]);
+    const requested = new URLSearchParams(window.location.search).get("proposal_channel");
+    setSender(
+      requested &&
+        channels.some((channel) => channel.id === requested && channel.eligible_for_pitch)
+        ? requested
+        : selectedChannel || "",
+    );
+  }, [selectedChannel, channels]);
   useEffect(() => {
     const sync = () => {
       const next = readAdvertiserParams(new URLSearchParams(window.location.search));

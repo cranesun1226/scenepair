@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from .collaboration_state import is_closed_offer
 from .constants import APPLICATION_REVIEW_DAYS
 from .models import CompanyDirectoryEntry, MatchOffer, OperationLog, OutreachRecord
 
@@ -24,7 +25,7 @@ def deliver_to_member(offer):
     from .services import notify
 
     business = approved_business(offer.advertiser)
-    if not business or offer.closed_at or offer.delivered_at:
+    if not business or is_closed_offer(offer) or offer.delivered_at:
         return False
     offer.delivered_at = timezone.now()
     offer.expires_at = offer.delivered_at + timedelta(days=APPLICATION_REVIEW_DAYS)
@@ -71,7 +72,7 @@ def record_outreach(actor, offer_id=None, advertiser_id=None, **data):
             ):
                 raise ValidationError("다른 연락 기록에서 사용한 요청 키입니다.")
             return existing
-    if offer and offer.closed_at:
+    if offer and is_closed_offer(offer):
         raise ValidationError("종료된 제안에는 연락 기록을 추가할 수 없습니다.")
     if offer and not offer.delivery_consented_at:
         raise ValidationError("기업 전달 동의가 없는 제안입니다.")
@@ -119,7 +120,7 @@ def record_outreach(actor, offer_id=None, advertiser_id=None, **data):
 
 def validate_outreach(record, offer=None):
     """폼과 잠금 후 저장이 같은 실제 연락 시각·동의 조건을 확인한다."""
-    if offer and (offer.closed_at or not offer.delivery_consented_at):
+    if offer and (is_closed_offer(offer) or not offer.delivery_consented_at):
         raise ValidationError("진행 중이고 기업 전달에 동의한 제안을 선택해 주세요.")
     now = timezone.now()
     if any(value and value > now for value in [record.delivered_at, record.responded_at]):

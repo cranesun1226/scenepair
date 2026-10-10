@@ -67,7 +67,16 @@ def schedule_state(offer, side):
 
 
 def action(label, actor, due_at=None, key=""):
-    return {"label": label, "actor": actor, "due_at": due_at, "key": key}
+    result = {"label": label, "actor": actor, "due_at": due_at, "key": key}
+    if due_at:
+        result["due_label"] = (
+            "진행 안내 예정"
+            if actor == "operator"
+            else "응답 기한"
+            if key in {"shortlist", "select", "respond"}
+            else f"{label} 기한"
+        )
+    return result
 
 
 def _latest_brief(offer):
@@ -130,7 +139,9 @@ def offer_next_action(offer, side, effective=None, pending=None):
     ):
         submission = _latest_submission(offer, kind)
         if not submission or submission.status == Submission.Status.CHANGES_REQUESTED:
-            return action(f"{label} 제출", "creator", due.get(submit_field), "submit_work")
+            result = action(f"{label} 제출", "creator", due.get(submit_field), "submit_work")
+            result["submission_kind"] = kind
+            return result
         if submission.status == Submission.Status.SUBMITTED:
             return action(f"{label} 검수", "business", due.get(review_field), "review")
     publication = getattr(offer, "publication", None)

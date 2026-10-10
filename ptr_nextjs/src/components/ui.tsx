@@ -165,18 +165,21 @@ export function Modal({
   allowNavigation = false,
   onSaveDraft,
   returnFocus,
+  standalone = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
-  variant?: "center" | "sheet";
+  variant?: "center" | "sheet" | "task";
+  standalone?: boolean;
   busy?: boolean;
   dirty?: boolean;
   allowNavigation?: boolean;
   onSaveDraft?: () => Promise<boolean>;
   returnFocus?: () => HTMLElement | null;
 }) {
-  const panel = useContext(PanelContext);
+  const contextPanel = useContext(PanelContext);
+  const panel = standalone || variant === "task" ? null : contextPanel;
   const focusTarget = useRef(returnFocus);
   focusTarget.current = returnFocus;
   const dialog = useDialog(!panel);
@@ -263,11 +266,12 @@ export function Modal({
     <>
       <dialog
         ref={dialog}
-        className={`dialog-overlay${variant === "sheet" ? " dialog-overlay--sheet" : ""}`}
+        className={`dialog-overlay${variant === "sheet" ? " dialog-overlay--sheet" : ""}${variant === "task" ? " dialog-overlay--task" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onCancel={(event) => {
+          event.stopPropagation();
           event.preventDefault();
           close();
         }}
@@ -711,6 +715,7 @@ export function ConfirmDialog({
       aria-modal="true"
       aria-label={title}
       onCancel={(event) => {
+        event.stopPropagation();
         event.preventDefault();
         if (!busy) onCancel();
       }}

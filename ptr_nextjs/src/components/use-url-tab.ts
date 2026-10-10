@@ -65,7 +65,7 @@ export function useUrlTab(
     return () => window.removeEventListener("popstate", sync);
   }, [parameter, choices, fallback, product]);
   function select(next: string) {
-    guardNavigation(() => selectUnchecked(next));
+    guardNavigation(() => selectUnchecked(next), { preserveChatDrafts: next === "workspace" });
   }
   function selectUnchecked(next: string) {
     if (!allowed.includes(next)) return;

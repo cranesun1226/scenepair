@@ -194,6 +194,7 @@ def inquiry_data(inquiry, user):
             else "creator",
         ),
         "status": inquiry.status,
+        "record_tools": True,
         "open": rooms.room_open(inquiry),
         "replied": inquiry.replied_at is not None,
         "expires_at": inquiry.expires_at,
@@ -360,7 +361,7 @@ def start_view(side):
 def room_data(inquiry, user, side, after=0, before=0):
     if inquiry.offer_id:
         return None
-    query = inquiry.messages.all()
+    query = inquiry.messages.select_related("reply_to")
     if before:
         rows = list(query.filter(id__lt=before).order_by("-id")[: rooms.ROOM_PAGE_SIZE])[::-1]
     elif after:
@@ -376,7 +377,12 @@ def room_data(inquiry, user, side, after=0, before=0):
         else None
     )
     reason = rooms.send_block_reason(inquiry, side)
+    from .chat_archive import archived
+
     return {
+        "personal_archive": True,
+        "archived": archived(inquiry, user, side),
+        "record_tools": True,
         "open": rooms.room_open(inquiry),
         "can_send": not reason,
         "send_block_reason": reason,
@@ -462,7 +468,9 @@ def mutation_view(side, action):
                 }
             )
         files = rooms.attach_files(parent, request.user, data.get("file_ids", []))
-        message, created = rooms.post_message(parent, request.user, side, text, key, files)
+        message, created = rooms.post_message(
+            parent, request.user, side, text, key, files, data.get("reply_to")
+        )
         return JsonResponse(
             {"message": rooms.message_data(message, request.user), "thread": thread_ref(inquiry)},
             status=201 if created else 200,

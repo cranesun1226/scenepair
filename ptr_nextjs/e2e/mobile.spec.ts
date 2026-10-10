@@ -29,13 +29,14 @@ async function expectNoHorizontalOverflow(page: Page) {
 test("mobile chat list, detail, composer, and drawer navigation", async ({ page }) => {
   await businessLogin(page);
   const overview = page.locator(".chat-overview");
-  await expect(overview.getByRole("searchbox", { name: "협업 현황 검색" })).toBeVisible();
-  await overview.getByRole("tab", { name: /진행 전/ }).click();
-  await expect(overview.locator(".chat-overview-column.mobile-selected")).toContainText("진행 전");
+  await expect(overview.getByRole("searchbox", { name: "상대·협업 찾기" })).toBeVisible();
+  await overview.getByRole("button", { name: "전체 협업 보기" }).click();
+  await overview.getByRole("button", { name: "진행 전", exact: true }).click();
+  await expect(overview.locator(".chat-home-stages")).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await expect(page.getByRole("button", { name: "메뉴 열기" })).toBeVisible();
   await openMenu(page);
-  const search = page.getByRole("searchbox", { name: "채팅 검색" });
+  const search = page.locator(".chat-panel").getByRole("searchbox", { name: "상대·협업 찾기" });
   await search.fill("QA 조건 협의 · 양측 승인");
   await page
     .locator(".workspace-room-item")
@@ -47,21 +48,24 @@ test("mobile chat list, detail, composer, and drawer navigation", async ({ page 
   await expect(page.getByRole("textbox", { name: "메시지 입력" })).toHaveValue("모바일 입력 확인");
   await expectNoHorizontalOverflow(page);
 
-  await page.getByRole("button", { name: "협업 현황으로" }).click();
-  await expect(overview.getByRole("searchbox", { name: "협업 현황 검색" })).toBeVisible();
+  await page.getByRole("button", { name: "채팅 홈으로" }).click();
+  await expect(overview.getByRole("searchbox", { name: "상대·협업 찾기" })).toBeVisible();
   await openMenu(page);
   await page
     .getByRole("navigation", { name: "광고주 메뉴" })
     .getByRole("button", { name: "탐색" })
     .click();
   await expect(page.locator(".console-sidebar")).toBeHidden();
+  const guard = page.getByRole("dialog", { name: "저장하지 않은 변경사항" });
+  await expect(guard).toContainText("작성 중인 메시지가 있어요");
+  await guard.getByRole("button", { name: "내용 버리고 이동" }).click();
   await expect(page.getByRole("search", { name: "검색 조건" })).toBeVisible();
 });
 
 test("mobile chat composer sends a maximum-length multiline message", async ({ page }) => {
   await businessLogin(page);
   await openMenu(page);
-  const search = page.getByRole("searchbox", { name: "채팅 검색" });
+  const search = page.locator(".chat-panel").getByRole("searchbox", { name: "상대·협업 찾기" });
   await search.fill("QA 조건 협의 · 양측 승인");
   await page
     .locator(".workspace-room-item")
@@ -121,6 +125,6 @@ test("console switches from drawer to fixed sidebar at 921px", async ({ page }, 
   await page.setViewportSize({ width: 921, height: 900 });
   await expect(page.getByRole("button", { name: "메뉴 열기" })).toBeHidden();
   await expect(page.locator(".console-sidebar")).toBeVisible();
-  await expect(page.getByRole("searchbox", { name: "채팅 검색" })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "상대·협업 찾기" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });

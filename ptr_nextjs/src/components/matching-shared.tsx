@@ -3,11 +3,13 @@
 import { useRef, useState } from "react";
 import { number, timestamp } from "@/lib/creator-api";
 import { ageGroupLabel, countryLabel, genderLabel } from "@/lib/creator-labels";
-import { matchingApi, type Offer } from "@/lib/matching-api";
-import { PPL_TYPES, feeRangeLabel, feeWonLabel } from "@/lib/matching-options";
+import { matchingApi, type Offer, type Room } from "@/lib/matching-api";
+import { PPL_TYPES, feeWonLabel } from "@/lib/matching-options";
 import { creatorReputationLabel, validateTermsInput } from "@/lib/safety";
-import { EXPIRING_OFFER_STATUSES } from "@/lib/thread-format";
+import { EXPIRING_OFFER_STATUSES, chatSectionKey } from "@/lib/thread-format";
 import { CollabRoom } from "./collab-room";
+import { EndingConfirmation } from "./ending-confirmation";
+import { OfferFeeSummary } from "./offer-fee-summary";
 import { ExactFeeInput } from "./fee-exact";
 import { DisclosureSummary, Badge, Modal, Select } from "./ui";
 
@@ -103,6 +105,11 @@ export function OfferCard({
   showRoom?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const acting = useRef(false);
+  const [endingSaved, setEndingSaved] = useState(false);
+  const [endingLocked, setEndingLocked] = useState(false);
+  const [ending, setEnding] = useState<"withdraw" | "decline" | null>(null);
+  const [endingError, setEndingError] = useState("");
   const [editing, setEditing] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [proposing, setProposing] = useState(false);
@@ -125,7 +132,11 @@ export function OfferCard({
   const expiresMs = offer.expires_at ? new Date(offer.expires_at).getTime() : Infinity;
   const expired = expiresMs <= Date.now();
   const daysLeft = Math.ceil((expiresMs - Date.now()) / 86_400_000);
-  const active = !offer.closed_at && offer.status !== "CONFIRMED";
+  const active =
+    !endingSaved &&
+    !endingLocked &&
+    chatSectionKey(offer) !== "history" &&
+    offer.status !== "CONFIRMED";
   const applied = offer.status === "APPLIED";
   const pitched = offer.source === "CREATOR_PITCHED";
   const freshResponse =
@@ -144,22 +155,67 @@ export function OfferCard({
     data: Record<string, unknown> = {},
     onError?: (message: string) => void,
   ) {
-    if (busy) return;
+    if (acting.current) return;
+    acting.current = true;
     const fail = onError || setError;
+    const ended = action === "withdraw" || action === "decline";
+    if (ended)
+      window.dispatchEvent(
+        new CustomEvent("porturun:room-reconciling", { detail: { id: offer.id, locked: true } }),
+      );
     setBusy(true);
     setError("");
     try {
       await matchingApi(`${prefix}/offers/${offer.id}/action/`, csrf, { action, ...data });
+      if (ended) {
+        setEndingSaved(true);
+        setEnding(null);
+        window.dispatchEvent(new CustomEvent("porturun:room-ended", { detail: offer.id }));
+      }
       setEditing(false);
       setProposing(false);
       setResponding(false);
-      await reload().catch(() =>
-        setError("변경사항은 저장했습니다. 최신 상태를 보려면 새로고침해 주세요."),
-      );
+      await reload().catch(() => {
+        if (ended) setEndingLocked(true);
+        setError(
+          ended
+            ? "협의는 종료했습니다. 최신 기록을 불러오지 못했습니다. 새로고침해 주세요."
+            : "변경사항은 저장했습니다. 최신 상태를 보려면 새로고침해 주세요.",
+        );
+      });
     } catch (error) {
       fail((error as Error).message);
+      if (ended) {
+        setEndingLocked(true);
+        await reconcileEnding();
+      }
     } finally {
+      acting.current = false;
       setBusy(false);
+    }
+  }
+
+  async function reconcileEnding() {
+    try {
+      const [{ offer: latest }, { room: latestRoom }] = await Promise.all([
+        matchingApi<{ offer: Offer }>(`${prefix}/offers/${offer.id}/`),
+        matchingApi<{ room: Room }>(`${prefix}/offers/${offer.id}/room/?history=paged`),
+      ]);
+      if (chatSectionKey(latest) === "history") {
+        setEndingSaved(true);
+        setEnding(null);
+        window.dispatchEvent(new CustomEvent("porturun:room-ended", { detail: offer.id }));
+      }
+      await reload();
+      setEndingLocked(false);
+      window.dispatchEvent(
+        new CustomEvent("porturun:room-reconciling", {
+          detail: { id: offer.id, locked: false, room: latestRoom },
+        }),
+      );
+    } catch {
+      setEndingLocked(true);
+      setEndingError("처리 결과를 확인하지 못했습니다. 최신 상태를 다시 확인해 주세요.");
     }
   }
 
@@ -179,6 +235,19 @@ export function OfferCard({
 
   return (
     <article className="matching-card offer-card ph-no-capture">
+      {endingLocked && !ending ? (
+        <p role="alert">
+          최신 상태를 확인해야 합니다.{" "}
+          <button
+            type="button"
+            className="inline-action"
+            disabled={busy}
+            onClick={() => void reconcileEnding()}
+          >
+            최신 상태 다시 확인
+          </button>
+        </p>
+      ) : null}
       <div className="card-heading">
         <div>
           <p className="eyebrow">{offer.ppl_type_label}</p>
@@ -236,19 +305,7 @@ export function OfferCard({
         </p>
       ) : null}
       <div className="offer-summary">
-        <p>
-          {feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max) ? (
-            <>
-              제안 보수{" "}
-              <strong>{feeRangeLabel(offer.proposed_fee_min, offer.proposed_fee_max)}</strong>
-            </>
-          ) : (
-            <>
-              제안 접수 <strong>{offer.source_label}</strong>
-            </>
-          )}
-          {creatorFeeSummary(offer) ? ` · 인플루언서 희망 ${creatorFeeSummary(offer)}` : ""}
-        </p>
+        <OfferFeeSummary offer={offer} />
         {EXPIRING_STATUSES.includes(offer.status) && offer.expires_at ? (
           <p>
             응답 기한{" "}
@@ -318,7 +375,14 @@ export function OfferCard({
               >
                 숏리스트에 추가
               </button>
-              <button className="button quiet" disabled={busy} onClick={() => void act("decline")}>
+              <button
+                className="button quiet"
+                disabled={busy}
+                onClick={() => {
+                  setEndingError("");
+                  setEnding("decline");
+                }}
+              >
                 거절
               </button>
             </div>
@@ -336,7 +400,10 @@ export function OfferCard({
                 <button
                   className="button quiet"
                   disabled={busy}
-                  onClick={() => void act("withdraw")}
+                  onClick={() => {
+                    setEndingError("");
+                    setEnding("withdraw");
+                  }}
                 >
                   제안 철회
                 </button>
@@ -348,7 +415,10 @@ export function OfferCard({
               <button
                 className="button quiet"
                 disabled={busy || expired}
-                onClick={() => void act("withdraw")}
+                onClick={() => {
+                  setEndingError("");
+                  setEnding("withdraw");
+                }}
               >
                 제안 철회
               </button>
@@ -390,7 +460,10 @@ export function OfferCard({
                 <button
                   className="button quiet"
                   disabled={busy}
-                  onClick={() => void act("withdraw")}
+                  onClick={() => {
+                    setEndingError("");
+                    setEnding("withdraw");
+                  }}
                 >
                   {pitched ? "역제안 철회" : "제안 철회"}
                 </button>
@@ -413,13 +486,39 @@ export function OfferCard({
           >
             참여 조건 입력
           </button>
-          <button className="button quiet" disabled={busy} onClick={() => void act("decline")}>
+          <button
+            className="button quiet"
+            disabled={busy}
+            onClick={() => {
+              setEndingError("");
+              setEnding("decline");
+            }}
+          >
             거절
           </button>
         </div>
       ) : null}
+      {ending ? (
+        <EndingConfirmation
+          action={ending === "decline" ? "거절" : pitched ? "역제안 철회" : "제안 철회"}
+          target={[
+            side === "creator" ? offer.company_name : offer.channel_title,
+            offer.collaboration.product_name,
+            side === "creator" ? offer.channel_title : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          busy={busy}
+          error={endingError}
+          onCancel={() => setEnding(null)}
+          onConfirm={() => void act(ending, {}, setEndingError)}
+          confirmDisabled={endingLocked}
+          onRetry={endingLocked ? () => void reconcileEnding() : undefined}
+        />
+      ) : null}
       {responding || editing ? (
         <Modal
+          variant="task"
           busy={busy}
           title={
             applied
@@ -601,6 +700,7 @@ export function OfferCard({
           </div>
           {proposing ? (
             <Modal
+              variant="task"
               busy={busy}
               title={offer.final_terms ? "최종 조건 다시 제안" : "최종 조건 제안"}
               onClose={() => {
@@ -733,7 +833,7 @@ export function OfferCard({
                         type="checkbox"
                         className="check"
                         checked={offer.contact_consent}
-                        disabled={busy}
+                        disabled={busy || chatSectionKey(offer) === "history"}
                         onChange={(e) => void act("contact", { consent: e.target.checked })}
                       />
                       <span>

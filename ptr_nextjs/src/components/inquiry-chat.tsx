@@ -19,10 +19,14 @@ import {
 import { feeWonLabel } from "@/lib/matching-options";
 import { isNearBottom, prepareMessage, type PendingMessage } from "@/lib/room-workflow";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
+import { mergeMessageWindow } from "@/lib/chat-history";
+import { ChatRecords, type RecordActions } from "./chat-records";
+import type { ReplyQuote } from "@/lib/matching-api";
 import { ChatComposer } from "./chat-composer";
 import { ChatBubble, messageDate, UnreadDivider } from "./chat-message";
-import { afterFormSaved, guardNavigation } from "./use-unsaved-changes";
+import { afterFormSaved, guardChatNavigation as guardNavigation } from "./use-unsaved-changes";
 import { ChatDetailPanel } from "./chat-detail-panel";
+import { EndingConfirmation } from "./ending-confirmation";
 import { ChatIcon } from "./chat-icon";
 import { DiscoveryAvatar } from "./discovery-shared";
 import { ReportButton } from "./safety-report";
@@ -62,6 +66,9 @@ export function InquiryChat({
   const [text, setText] = useState(draft?.text || "");
   const [files, setFiles] = useState<RoomFile[]>(draft?.files || []);
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
+  const [reply, setReply] = useState<ReplyQuote | null>(draft?.reply || null);
+  const records = useRef<RecordActions | null>(null);
+  const [historyGap, setHistoryGap] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [attachmentError, setAttachmentError] = useState("");
@@ -71,6 +78,9 @@ export function InquiryChat({
   );
   const [retry, setRetry] = useState(0);
   const [panel, setPanel] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const closing = useRef(false);
+  const [closeLocked, setCloseLocked] = useState(false);
   const [termsOpen, setTermsOpen] = useState(true);
   const [askFirst, setAskFirst] = useState(false);
   const [hasNew, setHasNew] = useState(false);
@@ -104,8 +114,8 @@ export function InquiryChat({
     };
   }, []);
   useEffect(() => {
-    callbacks.current.onDraft({ text, files, pending });
-  }, [text, files, pending]);
+    callbacks.current.onDraft({ text, files, pending, reply });
+  }, [text, files, pending, reply]);
   useEffect(() => {
     const clear = () => {
       accessEpoch.current++;
@@ -115,6 +125,7 @@ export function InquiryChat({
       setContext(null);
       setInquiry(null);
       setText("");
+      setReply(null);
       setFiles([]);
       setPending(null);
       setAttachmentError("");
@@ -326,12 +337,13 @@ export function InquiryChat({
       text,
       files.map((item) => item.id),
       () => crypto.randomUUID(),
+      reply?.id,
     );
     sendingRef.current = true;
     setSending(true);
     setPending(message);
     setSendError("");
-    callbacks.current.onDraft({ text, files, pending: message });
+    callbacks.current.onDraft({ text, files, pending: message, reply });
     const epoch = accessEpoch.current;
     try {
       const result = await matchingApi<{ thread: ContactThread; message: RoomMessage }>(
@@ -342,6 +354,7 @@ export function InquiryChat({
       if (!active.current || epoch !== accessEpoch.current) return;
       callbacks.current.onDraft({ text: "", files: [], pending: null });
       setText("");
+      setReply(null);
       setFiles([]);
       setPending(null);
       setAttachmentError("");
@@ -407,20 +420,82 @@ export function InquiryChat({
     }
   }
   async function closeInquiry() {
-    if (sending) return;
+    if (closing.current || sendingRef.current || closeLocked) return;
+    closing.current = true;
+    sendingRef.current = true;
+    accessEpoch.current++;
     setSending(true);
+    setError("");
     const epoch = accessEpoch.current;
     try {
       await matchingApi(endpoint + "close/", csrf, {});
       if (!active.current || epoch !== accessEpoch.current) return;
-      await onChanged(`inquiry:${inquiryId}`);
-      if (!active.current || epoch !== accessEpoch.current) return;
+      setConfirmClose(false);
+      setInquiry((previous) => (previous ? { ...previous, open: false } : previous));
+      if (roomRef.current) {
+        roomRef.current = { ...roomRef.current, open: false, can_send: false };
+        setRoom(roomRef.current);
+      }
       setPanel(false);
-      await refreshRef.current?.();
+      try {
+        await onChanged(`inquiry:${inquiryId}`);
+        await refreshRef.current?.();
+      } catch {
+        setCloseLocked(true);
+        setError("문의는 종료했습니다. 최신 기록을 불러오지 못했습니다. 새로고침해 주세요.");
+      }
     } catch (e) {
-      setError((e as Error).message);
+      if (active.current && epoch === accessEpoch.current) {
+        const failure = (e as Error).message;
+        setCloseLocked(true);
+        if (await reconcileClose()) setError(failure);
+      }
     } finally {
-      setSending(false);
+      closing.current = false;
+      sendingRef.current = false;
+      if (active.current) setSending(false);
+    }
+  }
+  async function reconcileClose(): Promise<boolean> {
+    accessEpoch.current++;
+    const epoch = accessEpoch.current;
+    try {
+      const result = await matchingApi<{
+        inquiry: Inquiry;
+        room: InquiryRoom;
+        thread: ContactThread;
+      }>(endpoint);
+      if (!active.current || epoch !== accessEpoch.current) return false;
+      if (result.thread.kind !== "inquiry") {
+        callbacks.current.onOpenThread(`offer:${result.thread.id}`);
+        return false;
+      }
+      setInquiry(result.inquiry);
+      setContext(result.inquiry);
+      const next = {
+        ...result.room,
+        messages: Array.from(
+          new Map(
+            [...(roomRef.current?.messages || []), ...result.room.messages].map((item) => [
+              item.id,
+              item,
+            ]),
+          ).values(),
+        ).sort((a, b) => a.id - b.id),
+      };
+      roomRef.current = next;
+      setRoom(next);
+      if (!result.inquiry.open) setConfirmClose(false);
+      await onChanged(`inquiry:${inquiryId}`);
+      if (!active.current || epoch !== accessEpoch.current) return false;
+      setCloseLocked(false);
+      return true;
+    } catch {
+      if (active.current && epoch === accessEpoch.current) {
+        setCloseLocked(true);
+        setError("처리 결과를 확인하지 못했습니다. 최신 상태를 다시 확인해 주세요.");
+      }
+      return false;
     }
   }
   if (!context)
@@ -554,7 +629,15 @@ export function InquiryChat({
             <strong>
               {name} {external ? "↗" : ""}
             </strong>
-            <small>{"새로운 협업 문의"}</small>
+            <small>
+              {[
+                context.ppl_type_label || "협업 문의",
+                side === "creator" ? context.channel_title : "",
+                inquiryId ? (inquiry?.open ? "문의 중" : "문의 종료") : "새 문의",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
           </span>
         </a>
         {
@@ -571,10 +654,60 @@ export function InquiryChat({
       </div>
       <section className="collab-room chat-room inquiry-room" aria-label="채팅방">
         <div className="chat-conversation">
+          {inquiryId && room?.record_tools ? (
+            <ChatRecords
+              thread={"inquiry:" + inquiryId}
+              prefix={prefix}
+              csrf={csrf}
+              fileHref={(id) => `/api/${endpoint}files/${id}/`}
+              actionRef={records}
+              archive={
+                room.personal_archive
+                  ? {
+                      archived: !!room.archived,
+                      canArchive: !room.open,
+                      onChanged: (archived) => {
+                        accessEpoch.current++;
+                        const current = roomRef.current;
+                        if (current) {
+                          const next = { ...current, archived };
+                          roomRef.current = next;
+                          setRoom(next);
+                        }
+                      },
+                    }
+                  : undefined
+              }
+              onJump={(messages, id, hasOlder) => {
+                const current = roomRef.current;
+                if (!current) return;
+                nearBottom.current = false;
+                const window = mergeMessageWindow(current.messages, messages, historyGap);
+                setHistoryGap(window.gapAfter);
+                const next = {
+                  ...current,
+                  messages: window.messages,
+                  has_more: hasOlder || current.has_more,
+                };
+                roomRef.current = next;
+                setRoom(next);
+                requestAnimationFrame(() => {
+                  const node = scroll.current?.querySelector<HTMLElement>(
+                    `[data-message-id="${id}"]`,
+                  );
+                  node?.scrollIntoView({ block: "center" });
+                  node?.focus({ preventScroll: true });
+                });
+              }}
+            />
+          ) : null}
           {error ? (
             <p className="notice chat-error" role="alert">
               {error}
-              <button className="inline-action" onClick={() => setRetry((v) => v + 1)}>
+              <button
+                className="inline-action"
+                onClick={() => (closeLocked ? void reconcileClose() : setRetry((v) => v + 1))}
+              >
                 다시 불러오기
               </button>
             </p>
@@ -624,11 +757,21 @@ export function InquiryChat({
               </section>
             )}
             {room?.messages.map((message, index) => (
-              <div className="chat-entry" key={message.id} data-message-id={message.id}>
+              <div
+                className="chat-entry"
+                tabIndex={-1}
+                key={message.id}
+                data-message-id={message.id}
+              >
                 {!index ||
                 messageDate(message.created_at) !==
                   messageDate(room.messages[index - 1].created_at) ? (
                   <p className="chat-date">{messageDate(message.created_at)}</p>
+                ) : null}
+                {historyGap === message.id ? (
+                  <button className="room-older" onClick={() => records.current?.jump(historyGap)}>
+                    이후 메시지 불러오기
+                  </button>
                 ) : null}
                 {firstUnread === message.id ? <UnreadDivider /> : null}
                 <ChatBubble
@@ -640,6 +783,21 @@ export function InquiryChat({
                       : []
                   }
                   fileHref={(id) => `/api/${endpoint}files/${id}/`}
+                  onReply={
+                    room.record_tools && room.open && !pending && !sending
+                      ? (message) => {
+                          setReply({
+                            id: message.id,
+                            side: message.side,
+                            text: message.text.slice(0, 160) || "첨부 자료",
+                          });
+                          scroll.current?.parentElement
+                            ?.querySelector<HTMLTextAreaElement>("textarea")
+                            ?.focus();
+                        }
+                      : undefined
+                  }
+                  onJump={(id) => records.current?.jump(id)}
                 />
               </div>
             ))}
@@ -671,6 +829,19 @@ export function InquiryChat({
               </button>
             </div>
           ) : null}
+          {reply ? (
+            <div className="chat-reply-preview">
+              <small>{reply.side === "business" ? "광고주" : "인플루언서"}에게 답장</small>
+              <p>{reply.text}</p>
+              <button
+                className="button quiet"
+                disabled={!!pending || sending}
+                onClick={() => setReply(null)}
+              >
+                인용 취소
+              </button>
+            </div>
+          ) : null}
           <ChatComposer
             text={text}
             onTextChange={setText}
@@ -678,7 +849,7 @@ export function InquiryChat({
             open={room?.open ?? true}
             blocked={room?.can_send === false}
             reason={room?.send_block_reason}
-            sending={sending}
+            sending={sending || closeLocked}
             pending={!!pending}
             uploading={uploading}
             attachmentError={attachmentError}
@@ -732,8 +903,11 @@ export function InquiryChat({
                 {inquiry?.open ? (
                   <button
                     className="button quiet"
-                    disabled={sending}
-                    onClick={() => void closeInquiry()}
+                    disabled={sending || closeLocked}
+                    onClick={() => {
+                      setError("");
+                      setConfirmClose(true);
+                    }}
                   >
                     문의 종료
                   </button>
@@ -743,6 +917,24 @@ export function InquiryChat({
           </ChatDetailPanel>
         )}
       </section>
+      {confirmClose ? (
+        <EndingConfirmation
+          action="문의 종료"
+          target={[
+            name,
+            context.ppl_type_label || "협업 문의",
+            side === "creator" ? context.channel_title : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          busy={sending}
+          error={error}
+          onCancel={() => setConfirmClose(false)}
+          onConfirm={() => void closeInquiry()}
+          confirmDisabled={closeLocked}
+          onRetry={closeLocked ? () => void reconcileClose() : undefined}
+        />
+      ) : null}
     </>
   );
 }

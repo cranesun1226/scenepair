@@ -430,7 +430,9 @@ function BusinessAccount({
   usePanelPerformance("advertiser", displayTab, !loading, "painted");
 
   function selectNavigation(key: string) {
-    guardNavigation(() => selectNavigationUnchecked(key));
+    guardNavigation(() => selectNavigationUnchecked(key), {
+      preserveChatDrafts: key === "workspace",
+    });
   }
   function selectNavigationUnchecked(key: string) {
     if (key === "workspace" && displayTab === "workspace") {
@@ -446,7 +448,7 @@ function BusinessAccount({
   }
 
   function openThread(id: string) {
-    guardNavigation(() => openThreadUnchecked(id));
+    guardNavigation(() => openThreadUnchecked(id), { preserveChatDrafts: true });
   }
   function openThreadUnchecked(id: string) {
     setError("");

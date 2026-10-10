@@ -851,9 +851,7 @@ class MatchOffer(models.Model):
             )
             if update_fields is not None:
                 kwargs["update_fields"] = {*update_fields, "proposed_fee"}
-        if self.closed_at is None and (
-            self.status in {"DECLINED", "WITHDRAWN", "EXPIRED"} or self.progress == "SETTLED"
-        ):
+        if self.closed_at is None and self.status in {"DECLINED", "WITHDRAWN", "EXPIRED"}:
             self.closed_at = timezone.now()
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = {*kwargs["update_fields"], "closed_at"}
@@ -1030,6 +1028,9 @@ class Message(models.Model):
     )
     kind = models.CharField("항목 종류", max_length=12, choices=Kind, default=Kind.TEXT)
     text = models.TextField("내용")
+    reply_to = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="replies"
+    )
     payload = models.JSONField("카드·기록 데이터", default=dict)
     client_key = models.CharField("보낸 쪽 중복 방지 키", max_length=64, blank=True)
     created_at = models.DateTimeField("작성 시각", auto_now_add=True)
@@ -1735,5 +1736,36 @@ class ChatPin(models.Model):
                 fields=["user", "offer"],
                 condition=Q(offer__isnull=False),
                 name="one_chat_pin_per_offer",
+            ),
+        ]
+
+
+class ChatArchive(models.Model):
+    """내 역할의 종료 목록만 보관한다. 공유 대화·감사 이력은 유지한다."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    surface = models.CharField(
+        max_length=16, choices=[("business", "광고주"), ("creator", "인플루언서")]
+    )
+    offer = models.ForeignKey(MatchOffer, null=True, blank=True, on_delete=models.CASCADE)
+    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(offer__isnull=False, inquiry__isnull=True)
+                | Q(offer__isnull=True, inquiry__isnull=False),
+                name="chat_archive_one_parent",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "surface", "offer"],
+                condition=Q(offer__isnull=False),
+                name="one_personal_offer_archive",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "surface", "inquiry"],
+                condition=Q(inquiry__isnull=False),
+                name="one_personal_inquiry_archive",
             ),
         ]

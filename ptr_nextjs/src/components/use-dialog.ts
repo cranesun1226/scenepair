@@ -23,6 +23,9 @@ export function useDialog(open: boolean, belowExistingModals = false, restoreFoc
         )
       : [];
     dialog.showModal();
+    dialog
+      .querySelector<HTMLElement>("[data-dialog-initial-focus]")
+      ?.focus({ preventScroll: true });
     // A responsive parent must stay below an already open confirmation.
     // Re-enter existing dialogs in their original order without changing their state.
     for (const node of above) {

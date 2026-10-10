@@ -38,6 +38,7 @@ from .collaboration_state import (
 from .constants import PPL_TYPES
 from .models import (
     Brief,
+    ChatArchive,
     ChatPin,
     CollaborationProfile,
     InquiryThread,
@@ -100,6 +101,7 @@ def message_annotations(user, parent):
             Subquery(latest.annotate(preview=preview).values("preview")[:1]), Value("")
         ),
         "_last_at": Subquery(latest.values("created_at")[:1]),
+        "_last_text_side": Subquery(latest.filter(kind="TEXT").values("side")[:1]),
         "_unread": Coalesce(Subquery(unread), 0),
         "_has_text": Exists(Message.objects.filter(**{parent: OuterRef("pk")}, kind="TEXT")),
         "_pinned": Exists(ChatPin.objects.filter(**{parent: OuterRef("pk")}, user=user)),
@@ -216,6 +218,29 @@ def action_rules():
     ]
 
 
+def attention_conditions(side, parent):
+    opened = ~Q(_group="history")
+    return {
+        "mine": opened & (Q(_actor=side) if parent == "offer" else Q(_unread__gt=0)),
+        "unread": Q(_unread__gt=0),
+        "waiting": opened
+        & (
+            Q(_actor__in=["operator", "creator" if side == "business" else "business"])
+            if parent == "offer"
+            else Q(_last_text_side=side)
+        ),
+    }
+
+
+def filter_attention(offers, inquiries, side, attention):
+    if attention not in {"mine", "unread", "waiting"}:
+        raise ValidationError("업무 목록 구분을 확인해 주세요.")
+    return (
+        offers.filter(attention_conditions(side, "offer")[attention]),
+        inquiries.filter(attention_conditions(side, "inquiry")[attention]),
+    )
+
+
 def queries(user, side, params):
     offers = MatchOffer.objects.filter(
         Q(advertiser__linked_business__user=user) & business_offer_access_q()
@@ -258,6 +283,18 @@ def queries(user, side, params):
         ),
         _activity=Coalesce("_last_at", "updated_at"),
     )
+    if not params.get("thread"):
+        for_archive = params.get("archived") == "1"
+        offers = offers.alias(
+            _archived=Exists(
+                ChatArchive.objects.filter(offer=OuterRef("pk"), user=user, surface=side)
+            )
+        ).filter(_archived=for_archive)
+        inquiries = inquiries.alias(
+            _archived=Exists(
+                ChatArchive.objects.filter(inquiry=OuterRef("pk"), user=user, surface=side)
+            )
+        ).filter(_archived=for_archive)
     if params.get("mine") == "1":
         offers = offers.filter(_actor=side).exclude(_group="history")
         inquiries = inquiries.filter(_unread__gt=0)
@@ -327,6 +364,8 @@ def queries(user, side, params):
             | Q(_stage__icontains=term)
             | Q(_subtitle__icontains=term)
         )
+    if params.get("attention"):
+        offers, inquiries = filter_attention(offers, inquiries, side, params["attention"])
     return offers, inquiries
 
 
@@ -496,7 +535,15 @@ def summaries(candidates, user, side):
                 "title": payload["channel_title"]
                 if side == "business"
                 else payload["company_name"],
-                "subtitle": payload["ppl_type_label"] or "협업 문의",
+                "subtitle": " · ".join(
+                    filter(
+                        None,
+                        [
+                            payload["ppl_type_label"] or "협업 문의",
+                            payload["channel_title"] if side == "creator" else "",
+                        ],
+                    )
+                ),
                 "image": payload["channel_thumbnail"]
                 if side == "business"
                 else payload["company_logo_url"],
@@ -512,7 +559,22 @@ def summaries(candidates, user, side):
                 "last_text": inquiry._preview,
                 "last_at": inquiry._last_at or inquiry.updated_at,
                 "unread": inquiry._unread,
-                "next_action": {"label": "", "actor": "none", "due_at": None, "key": ""},
+                "next_action": {
+                    "label": "새 문의 확인"
+                    if opened and inquiry._unread
+                    else "응답 대기"
+                    if opened and inquiry._last_text_side == side
+                    else "문의 이어가기"
+                    if opened
+                    else "문의 기록 확인",
+                    "actor": side
+                    if opened and inquiry._unread
+                    else ("creator" if side == "business" else "business")
+                    if opened and inquiry._last_text_side == side
+                    else "none",
+                    "due_at": None,
+                    "key": "",
+                },
                 "pinned": candidate["_pinned"],
             }
     return [data[f"{item['_kind']}:{item['pk']}"] for item in candidates]
@@ -542,6 +604,19 @@ def workspace_view(side):
             if not candidates:
                 raise MatchOffer.DoesNotExist
             return JsonResponse({"items": summaries(candidates, request.user, side)})
+        attention_counts = {}
+        if params.get("attention") or params.get("attention_counts") == "1":
+            base = params.copy()
+            base.pop("attention", None)
+            for query, parent in zip(queries(request.user, side, base), ("offer", "inquiry")):
+                totals = query.aggregate(
+                    **{
+                        key: Count("pk", filter=rule)
+                        for key, rule in attention_conditions(side, parent).items()
+                    }
+                )
+                for key, value in totals.items():
+                    attention_counts[key] = attention_counts.get(key, 0) + value
         counts = {group: 0 for group in GROUPS}
         if mode == "sidebar":
             counts["pinned"] = 0
@@ -552,6 +627,8 @@ def workspace_view(side):
             for row in query.order_by().values("_group", "_pinned").annotate(total=Count("pk")):
                 key = "pinned" if mode == "sidebar" and row["_pinned"] else row["_group"]
                 counts[key] += row["total"]
+        if mode == "overview" and params.get("queue") == "1":
+            counts["queue"] = sum(counts.values())
         if params.get("counts_only") == "1":
             return JsonResponse({"counts": counts, "unread": unread})
         group = params.get("group")
@@ -563,7 +640,9 @@ def workspace_view(side):
             [group]
             if group
             else (
-                ["pinned", "active", "before", "history"]
+                ["queue"]
+                if mode == "overview" and params.get("queue") == "1"
+                else ["pinned", "active", "before", "history"]
                 if mode == "sidebar" and params.get("q", "").strip()
                 else ["pinned", "active", "before"]
                 if mode == "sidebar"
@@ -584,6 +663,8 @@ def workspace_view(side):
                             params.get("q", ""),
                             params.get("mine", ""),
                             params.get("unread", ""),
+                            params.get("attention", ""),
+                            params.get("archived", ""),
                         )
                     ).encode()
                 ).hexdigest()
@@ -599,7 +680,11 @@ def workspace_view(side):
                     raise ValidationError("목록이 변경됐습니다. 다시 불러와 주세요.") from None
             for query in (offers, inquiries):
                 current = (
-                    query.filter(_pinned=True) if key == "pinned" else query.filter(_group=key)
+                    query
+                    if key == "queue"
+                    else query.filter(_pinned=True)
+                    if key == "pinned"
+                    else query.filter(_group=key)
                 )
                 if mode == "sidebar" and key != "pinned":
                     current = current.filter(_pinned=False)
@@ -642,7 +727,15 @@ def workspace_view(side):
         items = {row["id"]: row for row in summaries(all_candidates, request.user, side)}
         for page in pages.values():
             page["items"] = [items[ref] for ref in page.pop("refs")]
-        return JsonResponse({"groups": pages, "counts": counts, "unread": unread})
+        return JsonResponse(
+            {
+                "groups": pages,
+                "counts": counts,
+                "unread": unread,
+                "attention_counts": attention_counts,
+                "archive_supported": True,
+            }
+        )
 
     return view
 

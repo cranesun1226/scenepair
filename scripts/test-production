@@ -251,11 +251,14 @@ done
     echo "이전 버전 실제 이미지·원본 지문 확인: $old_sha"
     RELEASE_TAG="$old_sha" scripts/production backup
     if scripts/production official-baseline; then
+        docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_CHAT_ROLLBACK_STAGE=seed "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_chat_rollback.py
         scripts/production rollback
         [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
         scripts/production verify
+        docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_CHAT_ROLLBACK_STAGE=withdraw "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_chat_rollback.py
         scripts/production rollback
         [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
+        docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_CHAT_ROLLBACK_STAGE=check "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_chat_rollback.py
         echo "현재·이전 SHA 왕복 rollback 통과: $old_sha"
     else
         [[ "$mode" = --full ]] || { echo '이전 버전이 새 보호 관문과 호환되지 않습니다. 운영 호환성 경계 변경으로 분류된 확장 검사와 전환 절차가 필요합니다.' >&2; exit 1; }

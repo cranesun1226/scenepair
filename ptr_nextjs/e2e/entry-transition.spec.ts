@@ -179,7 +179,7 @@ test("필수 동의 복구 후 같은 문서에서 서버 확인을 거쳐 콘�
   await page.getByRole("button", { name: "확인하고 계속하기", exact: true }).click();
   await expect(page.locator(".legal-required-form")).toHaveCount(0);
   await expect(
-    page.getByRole("searchbox", { name: "채팅 검색", exact: true }).first(),
+    page.getByRole("searchbox", { name: "상대·협업 찾기", exact: true }).first(),
   ).toBeVisible();
   expect(await page.evaluate(() => (window as Window & { entryMarker?: string }).entryMarker)).toBe(
     "same-document",

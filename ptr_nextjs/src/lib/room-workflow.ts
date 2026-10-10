@@ -47,16 +47,27 @@ export function parseTimecode(value: string): number | null {
   return Number.isSafeInteger(seconds) && seconds <= 86400 ? seconds : null;
 }
 
-export type PendingMessage = { client_key: string; text: string; file_ids: string[] };
+export type PendingMessage = {
+  client_key: string;
+  text: string;
+  file_ids: string[];
+  reply_to?: number;
+};
 /** 전송이 실패하면 동일한 페이로드와 키를 유지해 응답 유실 후 재시도를 안전하게 한다. */
 export function prepareMessage(
   previous: PendingMessage | null,
   text: string,
   fileIds: string[],
   createKey: () => string,
+  replyTo?: number,
 ): PendingMessage {
   if (previous) return previous;
-  return { client_key: createKey(), text: text.trim(), file_ids: [...fileIds] };
+  return {
+    client_key: createKey(),
+    text: text.trim(),
+    file_ids: [...fileIds],
+    ...(replyTo ? { reply_to: replyTo } : {}),
+  };
 }
 
 /** 뒤에 받은 동일 ID 메시지를 우선하며 대화 순서와 기존 입력 배열을 보존한다. */

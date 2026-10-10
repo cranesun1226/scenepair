@@ -11,6 +11,7 @@ from django.utils import timezone
 from compliance.test_factories import member
 from creators.models import CreatorProfile
 
+from .collaboration_state import closed_offer_q
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, Message
 from .services import business_reputation, creator_reputation
 from .test_factories import advertiser_for
@@ -123,4 +124,4 @@ class ListQueryBudgetTests(TestCase):
         self.assertEqual(
             creator_reputation(settled.channel), {"completed_collabs": 1, "active_collabs": 0}
         )
-        self.assertEqual(MatchOffer.objects.filter(closed_at=None).count(), 4)
+        self.assertEqual(MatchOffer.objects.exclude(closed_offer_q()).count(), 4)

@@ -27,6 +27,86 @@ from .workspace_api import queries as workspace_queries
 
 
 class WorkspaceTests(tests_perf.ListQueryBudgetTests):
+    def test_attention_waiting_scopes_actor_inquiry_and_cursor(self):
+        offer = self.offers[0]
+        MatchOffer.objects.filter(pk=offer.pk).update(status="APPLIED")
+        inquiry = InquiryThread.objects.create(advertiser=self.entry, channel=offer.channel)
+        Message.objects.create(inquiry=inquiry, author=self.cuser, side="creator", text="질문")
+        Message.objects.create(inquiry=inquiry, side="operator", kind="SYSTEM", text="안내")
+        creator = self.creator_client.get("/api/matching/workspace/?attention=waiting").json()
+        self.assertEqual(creator["counts"]["before"], 2)
+        self.assertEqual(creator["attention_counts"]["waiting"], 2)
+        business = self.business_client.get("/api/business/workspace/?attention=waiting").json()
+        self.assertEqual(sum(business["counts"].values()), 0)
+        Message.objects.create(inquiry=inquiry, author=self.buser, side="business", text="답변")
+        self.assertEqual(
+            self.creator_client.get("/api/matching/workspace/?attention=waiting").json()["counts"][
+                "before"
+            ],
+            1,
+        )
+        inquiry.status = "CLOSED"
+        inquiry.save()
+        mine = self.creator_client.get("/api/matching/workspace/?attention=mine").json()
+        self.assertEqual(sum(mine["counts"].values()), 0)
+        self.assertEqual(
+            self.creator_client.get("/api/matching/workspace/?attention=unknown").status_code, 400
+        )
+
+    def test_attention_pagination_and_counts_are_filter_bound(self):
+        for index in range(1, 6):
+            self.add_offer(index)
+        MatchOffer.objects.filter(pk__in=[o.pk for o in self.offers]).update(status="APPLIED")
+        path = "/api/matching/workspace/?attention=waiting&group=before&limit=2"
+        first = self.creator_client.get(path).json()
+        self.assertEqual(first["counts"]["before"], 6)
+        cursor = first["groups"]["before"]["next_cursor"]
+        second = self.creator_client.get(path + "&cursor=" + cursor).json()
+        a = {row["id"] for row in first["groups"]["before"]["items"]}
+        b = {row["id"] for row in second["groups"]["before"]["items"]}
+        self.assertFalse(a & b)
+        self.assertEqual(
+            self.creator_client.get(
+                path.replace("waiting", "unread") + "&cursor=" + cursor
+            ).status_code,
+            400,
+        )
+
+    def test_queue_merges_groups_with_pins_and_scoped_pagination(self):
+        for index in range(1, 6):
+            self.add_offer(index)
+        MatchOffer.objects.filter(pk=self.offers[0].pk).update(status="APPLIED")
+        MatchOffer.objects.filter(pk=self.offers[1].pk).update(status="WITHDRAWN")
+        ChatPin.objects.create(user=self.cuser, offer=self.offers[0])
+        path = "/api/matching/workspace/?queue=1&limit=2"
+        first = self.creator_client.get(path).json()
+        self.assertEqual(first["counts"]["queue"], 6)
+        self.assertEqual(first["groups"]["queue"]["items"][0]["id"], f"offer:{self.offers[0].pk}")
+        found = [row["id"] for row in first["groups"]["queue"]["items"]]
+        cursor = first["groups"]["queue"]["next_cursor"]
+        while cursor:
+            page = self.creator_client.get(path + "&group=queue&cursor=" + cursor).json()
+            found.extend(row["id"] for row in page["groups"]["queue"]["items"])
+            cursor = page["groups"]["queue"]["next_cursor"]
+        self.assertEqual(len(found), 6)
+        self.assertEqual(len(set(found)), 6)
+        history = self.creator_client.get(path + "&group=history").json()
+        self.assertEqual(len(history["groups"]["history"]["items"]), 1)
+        self.assertEqual(history["groups"]["history"]["items"][0]["section"], "history")
+
+    def test_submission_action_metadata_identifies_kind_and_due(self):
+        offer = self.offers[0]
+        Brief.objects.create(offer=offer, version=1, acknowledged_at=timezone.now())
+        due = timezone.now() + timedelta(days=2)
+        result = offer_next_action(offer, "creator", {"plan_due_at": due})
+        self.assertEqual(result["key"], "submit_work")
+        self.assertEqual(result["submission_kind"], "PLAN")
+        self.assertEqual(result["due_label"], "기획안 제출 기한")
+        Submission.objects.create(offer=offer, kind="PLAN", version=1, status="APPROVED")
+        result = offer_next_action(offer, "creator", {"draft_due_at": due})
+        self.assertEqual(result["submission_kind"], "DRAFT")
+        self.assertEqual(result["due_label"], "초안 제출 기한")
+
     def test_broad_groups_require_confirmed_terms_even_after_text(self):
         offer = self.offers[0]
         Message.objects.create(

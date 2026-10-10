@@ -23,6 +23,7 @@ from config.admin_mixins import (
 )
 from config.analytics import capture_event, current_analytics_id
 
+from .collaboration_state import is_closed_offer
 from .identity_handoff import handoff_fields
 from .models import (
     Brief,
@@ -30,6 +31,7 @@ from .models import (
     BusinessAuthAttempt,
     BusinessLogo,
     ChannelAudienceSlice,
+    ChatArchive,
     ChatPin,
     CollaborationPrice,
     CollaborationProfile,
@@ -922,6 +924,19 @@ class ChatPinAdmin(ReadOnlyAdmin):
         return admin_change_link(obj.offer or obj.inquiry)
 
 
+@admin.register(ChatArchive)
+class ChatArchiveAdmin(ReadOnlyAdmin):
+    list_display = ["user", "surface", "target_link", "created_at"]
+    list_filter = ["surface"]
+    search_fields = ["user__username", "offer__advertiser__name"]
+    list_select_related = ["user", "offer", "inquiry"]
+    date_hierarchy = "created_at"
+
+    @admin.display(description="보관 대화")
+    def target_link(self, obj):
+        return admin_change_link(obj.offer or obj.inquiry)
+
+
 @admin.register(Report)
 class ReportAdmin(ProtectedAdmin):
     list_display = [
@@ -1053,7 +1068,7 @@ class BriefAdminForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         offer = data.get("offer")
-        if offer and (offer.status != MatchOffer.Status.CONFIRMED or offer.closed_at is not None):
+        if offer and (offer.status != MatchOffer.Status.CONFIRMED or is_closed_offer(offer)):
             raise forms.ValidationError(
                 "조건이 확정되어 진행 중인 협업에만 가이드를 전달할 수 있습니다."
             )

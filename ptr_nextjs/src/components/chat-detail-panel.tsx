@@ -6,7 +6,7 @@ import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "r
 import { createPortal } from "react-dom";
 import { ConsoleContextHost } from "./console-context-host";
 import { PanelContext } from "./panel-context";
-import { guardNavigation, useFormProtection } from "./use-unsaved-changes";
+import { guardChatNavigation as guardNavigation, useFormProtection } from "./use-unsaved-changes";
 import { ChatIcon } from "./chat-icon";
 import { useDialog } from "./use-dialog";
 
@@ -20,6 +20,7 @@ export function ContextPanel({
   autosave = false,
   open = true,
   returnFocus,
+  presentation = "summary",
 }: {
   title: string;
   onClose: () => void;
@@ -29,8 +30,10 @@ export function ContextPanel({
   autosave?: boolean;
   open?: boolean;
   returnFocus?: HTMLElement | null;
+  presentation?: "summary" | "task";
 }) {
   const rail = useContext(ConsoleContextHost);
+  const task = presentation === "task";
   // 저장·화면 전환으로 폼이 바뀔 때만 초기화한다. 크기 변경은 작성 상태를 유지한다.
   const protection = useFormProtection(formKey, busy, autosave ? false : undefined);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
@@ -41,19 +44,19 @@ export function ContextPanel({
   const [carryMobile, setCarryMobile] = useState(false);
   const trigger = useRef<HTMLElement | null>(null);
   const wasVisible = useRef(false);
-  const visible = wide === true || (wide === false && (open || carryMobile));
+  const visible = task ? open : wide === true || (wide === false && (open || carryMobile));
   useLayoutEffect(() => {
-    if (visible && !wasVisible.current && wide === false)
+    if (visible && !wasVisible.current && (task || wide === false))
       trigger.current = document.activeElement as HTMLElement | null;
     wasVisible.current = visible;
-  }, [visible, wide]);
-  const panel = useDialog(wide === false && (open || carryMobile), true, false);
+  }, [visible, wide, task]);
+  const panel = useDialog(task ? open : wide === false && (open || carryMobile), true, task);
   const close = () =>
     guardNavigation(() => {
       const origin = returnFocus || trigger.current;
       setCarryMobile(false);
       onClose();
-      if (wide === false)
+      if (task || wide === false)
         requestAnimationFrame(() => {
           const target = origin?.isConnected ? origin : trigger.current;
           if (
@@ -92,7 +95,7 @@ export function ContextPanel({
     return () => observer.disconnect();
   }, [rail, panel]);
   useLayoutEffect(() => {
-    if (!wide) return;
+    if (!wide || task) return;
     const dialog = panel.current;
     const origin = document.activeElement as HTMLElement | null;
     // show()는 body에서 기본 체크박스로 포커스를 옮긴다. 고정 레일은 표시만 한다.
@@ -107,7 +110,7 @@ export function ContextPanel({
     return () => {
       dialog?.close();
     };
-  }, [wide, panel, rail]);
+  }, [wide, panel, rail, task]);
   useLayoutEffect(() => {
     const focused = resizeFocus.current;
     if (!focused) return;
@@ -129,13 +132,14 @@ export function ContextPanel({
   const contents = (
     <>
       <dialog
-        className={`chat-detail-panel ph-no-capture${rail ? " chat-detail-panel--rail" : ""}${wide ? "" : " chat-detail-panel--modal"}`}
+        className={`chat-detail-panel ph-no-capture${rail && !task ? " chat-detail-panel--rail" : ""}${task ? " chat-detail-panel--task chat-detail-panel--modal" : wide ? "" : " chat-detail-panel--modal"}`}
         aria-label={title}
-        aria-modal={wide === false}
+        aria-modal={task || wide === false}
         ref={panel}
         tabIndex={-1}
         onClick={(event) => {
-          if (event.target !== event.currentTarget || wide !== false || editing || busy) return;
+          if (event.target !== event.currentTarget || (!task && wide !== false) || editing || busy)
+            return;
           const bounds = event.currentTarget.getBoundingClientRect();
           if (
             event.clientX < bounds.left ||
@@ -146,6 +150,7 @@ export function ContextPanel({
             close();
         }}
         onCancel={(event) => {
+          event.stopPropagation();
           event.preventDefault();
           close();
         }}
@@ -158,7 +163,7 @@ export function ContextPanel({
       >
         <div className="chat-detail-heading" inert={editing}>
           <h2>{title}</h2>
-          {!(rail && wide) ? (
+          {task || !(rail && wide) ? (
             <button
               type="button"
               className="chat-icon-button"
@@ -185,7 +190,13 @@ export function ContextPanel({
       {protection.dialog}
     </>
   );
-  return rail === null ? null : rail ? createPortal(contents, rail) : contents;
+  return task
+    ? createPortal(contents, document.body)
+    : rail === null
+      ? null
+      : rail
+        ? createPortal(contents, rail)
+        : contents;
 }
 
 export const ChatDetailPanel = ContextPanel;

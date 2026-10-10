@@ -40,6 +40,7 @@ from matching.admin import (
 from matching.models import (
     Brief,
     BusinessAccount,
+    ChatArchive,
     CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
@@ -132,18 +133,21 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
             Notification.objects.filter(user=self.business_user, target="profile").exists()
         )
 
-    def test_type_prices_are_viewable_but_immutable_for_operator_roles(self):
+    def test_prices_and_personal_archives_are_viewable_but_immutable_for_operator_roles(self):
         sync_operator_roles(using="default")
-        handler = admin.site._registry[CollaborationPrice]
-        for group in [OPERATIONS_MANAGER, OPERATIONS_VIEWER]:
-            user = get_user_model().objects.create_user(username=f"price-{group}", is_staff=True)
-            user.groups.add(Group.objects.get(name=group))
-            request = self.request()
-            request.user = user
-            self.assertTrue(handler.has_view_permission(request))
-            self.assertFalse(handler.has_add_permission(request))
-            self.assertFalse(handler.has_change_permission(request))
-            self.assertFalse(handler.has_delete_permission(request))
+        for model in (CollaborationPrice, ChatArchive):
+            handler = admin.site._registry[model]
+            for group in [OPERATIONS_MANAGER, OPERATIONS_VIEWER]:
+                user = get_user_model().objects.create_user(
+                    username=f"readonly-{model._meta.model_name}-{group}", is_staff=True
+                )
+                user.groups.add(Group.objects.get(name=group))
+                request = self.request()
+                request.user = user
+                self.assertTrue(handler.has_view_permission(request))
+                self.assertFalse(handler.has_add_permission(request))
+                self.assertFalse(handler.has_change_permission(request))
+                self.assertFalse(handler.has_delete_permission(request))
 
     def test_every_service_model_is_registered(self):
         service_models = [
@@ -543,7 +547,11 @@ class CollaborationOperationsTests(AdminFixtureMixin, TestCase):
         self.advertiser.refresh_from_db()
         self.assertEqual(settlement.status, Settlement.Status.CONFIRMED)
         self.assertEqual(self.offer.progress, MatchOffer.Progress.SETTLED)
-        self.assertIsNotNone(self.offer.closed_at)
+        self.assertIsNone(self.offer.closed_at)
+        from matching.rooms import conversation_open, room_open
+
+        self.assertFalse(room_open(self.offer))
+        self.assertTrue(conversation_open(self.offer))
 
     def test_failed_notification_can_be_requeued(self):
         item = Notification.objects.create(

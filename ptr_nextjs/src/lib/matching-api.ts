@@ -59,6 +59,8 @@ export type NextAction = {
   actor: "business" | "creator" | "operator" | "none";
   due_at: string | null;
   key: string;
+  due_label?: string;
+  submission_kind?: "PLAN" | "DRAFT";
 };
 export type ThreadSummary = {
   id: string;
@@ -81,7 +83,9 @@ export type ThreadSummary = {
   pinned: boolean;
 };
 export type RoomFile = { id: string; filename: string; size: number };
+export type ReplyQuote = { id: number; side: string; text: string };
 export type RoomMessage = {
+  reply_to?: ReplyQuote | null;
   id: number;
   kind: "TEXT" | "SYSTEM" | "CARD";
   side: string;
@@ -147,7 +151,13 @@ export type RoomContext = {
 };
 
 export type Room = {
+  record_tools?: boolean;
+  personal_archive?: boolean;
+  archived?: boolean;
   open: boolean;
+  conversation_open?: boolean;
+  followup_at?: string | null;
+  new_proposal_target?: { advertiser_id: string; channel_id: string } | null;
   can_send?: boolean;
   send_block_reason?: string;
   progress: string;
@@ -434,6 +444,9 @@ export type Inquiry = InquiryContext & {
 export type InquiryRoom = Pick<
   Room,
   | "open"
+  | "record_tools"
+  | "personal_archive"
+  | "archived"
   | "can_send"
   | "send_block_reason"
   | "messages"

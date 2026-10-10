@@ -208,15 +208,11 @@ test("작은 폰에서 협업 가격을 수정해도 입력과 저장 버튼이 
   await expect(input).toHaveValue(original);
 });
 
-test("터치로 대화 메뉴를 열 때 키보드 포커스를 강제로 옮기지 않는다", async ({ page }) => {
+test("터치로 전체 메뉴를 열 때 키보드 포커스를 강제로 옮기지 않는다", async ({ page }) => {
   await businessLogin(page);
   await openChat(page, "QA 조건 협의 · 양측 승인");
-  const menu = page.getByRole("button", { name: "대화 더보기", exact: true });
-  const item = page.getByRole("menuitem", { name: "전체 메뉴", exact: true });
+  const menu = page.getByRole("button", { name: "전체 메뉴", exact: true });
   await menu.tap();
-  await expect(item).toBeVisible();
-  await expect(item).not.toBeFocused();
-  await item.tap();
   await expect(page.locator(".console-sidebar")).toBeVisible();
   const first = page.locator(".console-nav-item").first();
   await expect(first).not.toBeFocused();
@@ -226,8 +222,6 @@ test("터치로 대화 메뉴를 열 때 키보드 포커스를 강제로 옮기
     .tap({ position: { x: page.viewportSize()!.width - 8, y: 8 } });
   await menu.focus();
   await menu.press("Enter");
-  await expect(item).toBeFocused();
-  await item.press("Enter");
   await expect(first).toBeFocused();
   await first.press("Escape");
   await expect(menu).toBeFocused();

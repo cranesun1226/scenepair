@@ -49,7 +49,7 @@ test("footer groups retain tap areas without repeated mobile rows", async ({ pag
 });
 
 for (const role of ["creator", "business"] as const) {
-  test(`${role} chat stages use shapes while waiting and counts after response`, async ({
+  test(`${role} chat tasks show counts only after response and preserve them during refresh`, async ({
     page,
   }) => {
     mkdirSync(output, { recursive: true });
@@ -94,28 +94,28 @@ for (const role of ["creator", "business"] as const) {
           ]),
         );
         if (current === "initial" || current === "refresh") await gate;
-        await route.fulfill({ response, json: { ...payload, counts, groups } });
+        await route.fulfill({
+          response,
+          json: {
+            ...payload,
+            counts,
+            groups,
+            attention_counts: {
+              mine: counts.before,
+              unread: counts.active,
+              waiting: counts.history,
+            },
+          },
+        });
       });
       await page.goto(url);
       const chat = page.locator(".chat-overview:visible");
-      const headings = chat.locator(
-        (await chat.locator(".chat-overview-mobile-stages").isVisible())
-          ? ".chat-overview-mobile-stages button"
-          : ".chat-overview-column h2",
-      );
+      const headings = chat.getByRole("tab");
       const badges = headings.locator(":scope > span");
       await expect.poll(() => intercepted).toBeGreaterThan(0);
-      await expect(headings.first().locator(".loading-count")).toBeVisible();
+      await expect(badges).toHaveCount(0);
+      await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "true");
       await page.screenshot({ path: `${output}/${phase}-${role}-chat-count-loading-${width}.png` });
-      if (phase === "after") {
-        await expect(headings).not.toContainText(["—", "—", "—"]);
-        expect(
-          await headings
-            .first()
-            .locator(".skeleton-block")
-            .evaluate((el) => getComputedStyle(el).animationName),
-        ).toBe("none");
-      }
       release();
       await expect(badges).toHaveText(["0", "7", "2"]);
       await expect(chat.locator(".loading-count")).toHaveCount(0);
@@ -146,17 +146,8 @@ for (const role of ["creator", "business"] as const) {
         await expect(chat.getByRole("alert")).toHaveCount(0);
         outcome = "zero";
         await page.reload();
-        await expect(
-          chat.getByRole("button", {
-            name: role === "creator" ? "광고주 탐색하기" : "인플루언서 탐색하기",
-            exact: true,
-          }),
-        ).toBeVisible();
-        await expect(chat.locator(".chat-overview-column")).toHaveCount(3);
-        await expect(chat.locator(".chat-overview-no-results")).toHaveText(
-          Array(3).fill("이 단계의 대화가 없습니다."),
-        );
-        await expect(chat.locator(".loading-count")).toHaveCount(0);
+        await expect(badges).toHaveText(["0", "0", "0"]);
+        await expect(chat.getByText("지금 처리할 일이 없어요")).toBeVisible();
         await expect(chat.locator(".chat-overview-board")).toBeVisible();
         outcome = "error";
         await page.reload();
@@ -165,7 +156,7 @@ for (const role of ["creator", "business"] as const) {
           chat.getByRole("heading", { name: "아직 시작된 대화가 없어요", exact: true }),
         ).toHaveCount(0);
         await expect(chat.locator(".loading-count")).toHaveCount(0);
-        await expect(chat.locator(".chat-overview-board")).toHaveCount(0);
+        await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
         outcome = "loaded";
         await chat.getByRole("button", { name: "다시 불러오기", exact: true }).click();
         await expect(badges).toHaveText(["0", "7", "2"]);

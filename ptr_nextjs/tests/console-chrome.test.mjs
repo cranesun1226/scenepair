@@ -89,7 +89,7 @@ test("협업 현황 복귀와 간결한 도구 막대를 제공한다", () => {
     workspace,
     /url\.searchParams\.delete\("thread"\);\s+url\.searchParams\.delete\("chatView"\)/,
   );
-  assert.match(workspace, /className="chat-overview-toolbar"/);
+  assert.match(workspace, /className="chat-home-tabs"/);
   assert.doesNotMatch(workspace, /chat-overview-views/);
   assert.doesNotMatch(workspace, /chat-overview-heading/);
   assert.match(chatCss, /\.chat-overview-toolbar\s+\{/);
