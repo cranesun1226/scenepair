@@ -20,7 +20,13 @@ from automation.collector.research_store import Store, stamp, utcnow
 
 @pytest.fixture(autouse=True)
 def analysis_only_worker(monkeypatch):
-    for name in ("extend_window", "schedule_refresh", "uploads_step", "refresh_step"):
+    for name in (
+        "extend_window",
+        "schedule_refresh",
+        "uploads_step",
+        "refresh_step",
+        "collect_known_uploads",
+    ):
         monkeypatch.setattr("automation.collector.automatic_worker." + name, lambda *args: "")
 
 

@@ -422,6 +422,15 @@ def test_uploads_use_official_playlist_and_recent_cursor_during_backfill(tmp_pat
             new_run(store),
             AutomaticBudget(lambda *args: None),
         )
+        # 이미 backfill 중인 채널의 최신 조회가 24시간 후에도 교대한다.
+        cache.set(
+            "channel:creator-channel",
+            {
+                "id": "creator-channel",
+                "next_at": utcnow().isoformat(),
+                "last_success": (utcnow() - timedelta(days=2)).isoformat(),
+            },
+        )
         for _ in range(3):
             uploads_step(store, run, client, budget, cache, 90)
         calls = client.playlistItems.return_value.list.call_args_list

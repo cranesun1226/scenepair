@@ -23,7 +23,7 @@ def seed_channels(store, cache, run=None):
     if run:
         channels.update(
             p["channel_id"]
-            for p in store.jobs(run["id"])
+            for p in store.jobs(run["id"], "uploads:")
             if p["key"].startswith("uploads:") and not p["done"] and p.get("channel_id")
         )
     # 목록도 수집 메타데이터이므로 30일 후 다시 원문에서 재구성한다.
@@ -35,19 +35,46 @@ def seed_channels(store, cache, run=None):
     return channels
 
 
-def schedule_uploads(store, run, cache, days):
+def schedule_uploads(store, run, cache, days, channels=None):
     now = utcnow()
-    channels = seed_channels(store, cache, run)
+    channels = seed_channels(store, cache, run) if channels is None else channels
     for channel in channels:
         meta = cache.get("channel:" + channel)
         if not meta or not meta.get("playlist_id"):
             continue
         for scope in ("backfill", "recent"):
-            epoch = "initial" if scope == "backfill" else str(int(now.timestamp()) // 86400)
+            if scope == "recent":
+                initial = store.job(run["id"], f"uploads:{channel}:backfill:initial:{days}")
+                if not meta.get("last_success") and initial and not initial["done"]:
+                    continue
+                if meta.get("last_success") and datetime.fromisoformat(
+                    meta["last_success"]
+                ) > now - timedelta(days=1):
+                    continue
+            # 기간 확대 시 기존 짧은 backfill 완료 표식을 재사용하지 않는다.
+            epoch = f"initial:{days}" if scope == "backfill" else str(int(now.timestamp()) // 86400)
             key = f"uploads:{channel}:{scope}:{epoch}"
             if store.job(run["id"], key):
                 continue
             saved = cache.get("discovery:" + key)
+            if saved is None and scope == "backfill":
+                legacy_key = f"uploads:{channel}:backfill:initial"
+                legacy = store.job(run["id"], legacy_key) or cache.get("discovery:" + legacy_key)
+                if (
+                    legacy
+                    and legacy.get("since")
+                    and datetime.fromisoformat(legacy["since"]) <= now - timedelta(days=days)
+                ):
+                    # 같은 기간을 이미 읽고 있다면 영속 IDs/pageToken을 그대로
+                    # 인계한다. 짧은 기간의 완료 표식은 확대 기간을 대신하지 않는다.
+                    saved = {
+                        **legacy,
+                        "key": key,
+                        "channel_id": channel,
+                        "playlist_id": meta["playlist_id"],
+                    }
+                    legacy.update(done=True, superseded=True)
+                    save_scan(store, run, legacy, cache)
             if saved is None:
                 since = now - timedelta(days=days)
                 if scope == "recent" and meta.get("last_success"):
@@ -67,12 +94,18 @@ def schedule_uploads(store, run, cache, days):
             store.save_job(run["id"], saved)
 
 
-def uploads_step(store, run, client, budget, cache, days):
-    channels = seed_channels(store, cache, run)
+def uploads_step(store, run, client, budget, cache, days, channels=None, scheduled=False):
+    channels = seed_channels(store, cache, run) if channels is None else channels
+    channel_circuit = cache.get("youtube-circuit:channels") or {}
+    channels_blocked = bool(
+        channel_circuit.get("retry_at")
+        and datetime.fromisoformat(channel_circuit["retry_at"]) > utcnow()
+    )
     due = [
         c
         for c in channels
-        if (
+        if not channels_blocked
+        and (
             not (cache.get("channel:" + c) or {}).get("playlist_id")
             or not (cache.get("channel:" + c) or {}).get("fetched_at")
             or datetime.fromisoformat((cache.get("channel:" + c))["fetched_at"])
@@ -102,7 +135,7 @@ def uploads_step(store, run, client, budget, cache, days):
                     },
                     days=30,
                 )
-            schedule_uploads(store, run, cache, days)
+            schedule_uploads(store, run, cache, days, channels)
             budget.stats["discovery_steps"] = budget.stats.get("discovery_steps", 0) + 1
             return ""
         except APIError as exc:
@@ -118,16 +151,17 @@ def uploads_step(store, run, client, budget, cache, days):
                 previous["next_at"] = (utcnow() + timedelta(minutes=5)).isoformat()
                 cache.set("channel:" + channel, previous, days=30)
             return reason
-    schedule_uploads(store, run, cache, days)
+    if not scheduled:
+        schedule_uploads(store, run, cache, days, channels)
     pages = [
         p
-        for p in store.jobs(run["id"])
+        for p in store.jobs(run["id"], "uploads:")
         if p["key"].startswith("uploads:")
         and ready(p)
         and (cache.get("channel:" + p["channel_id"]) or {}).get("playlist_id")
     ]
     if not pages:
-        return ""
+        return "circuit_open" if channels_blocked else ""
     turn = run.get("uploads_turn", 0)
     scope = "recent" if turn % 2 == 0 else "backfill"
     chosen = [p for p in pages if p["scope"] == scope] or pages
@@ -178,7 +212,28 @@ def uploads_step(store, run, client, budget, cache, days):
                 None if ordered and dates and dates[-1] < since else response.get("nextPageToken")
             )
             save_scan(store, run, page, cache)
-        records = details(client, page["ids"], [page["key"]]) if page["ids"] else []
+        # 최신/과거 커서의 겹친 ID는 하루 내 확보한 공식 상세를 재사용한다.
+        # 재사용으로 원문의 fetched_at/30일 만료를 연장하지 않는다.
+        records, missing = [], []
+        for video_id in page["ids"]:
+            previous = store.video(video_id)
+            if previous and datetime.fromisoformat(previous["fetched_at"]) > utcnow() - timedelta(
+                days=1
+            ):
+                records.append(previous)
+            else:
+                missing.append(video_id)
+        if missing:
+            fetched = details(client, missing, [page["key"]])
+            for record in fetched:
+                store.save_video(record)
+            records.extend(fetched)
+        budget.stats["uploads_candidates"] = budget.stats.get("uploads_candidates", 0) + len(
+            page["ids"]
+        )
+        budget.stats["uploads_detail_cache_hits"] = (
+            budget.stats.get("uploads_detail_cache_hits", 0) + len(page["ids"]) - len(missing)
+        )
         records = [
             r
             for r in records
@@ -204,9 +259,9 @@ def uploads_step(store, run, client, budget, cache, days):
             page["token"] = token
         else:
             page["done"] = True
-            if page["scope"] == "recent":
+            if page["scope"] == "recent" or not meta.get("last_success"):
                 meta = cache.get("channel:" + page["channel_id"]) or {}
-                meta["last_success"] = page["scheduled_at"]
+                meta["last_success"] = page.get("scheduled_at", page["source_fetched_at"])
                 remaining = (
                     max(
                         0,
@@ -230,6 +285,7 @@ def uploads_step(store, run, client, budget, cache, days):
                 )
         page.pop("retry_at", None)
         save_scan(store, run, page, cache)
+        budget.stats["uploads_pages"] = budget.stats.get("uploads_pages", 0) + 1
         budget.stats["discovery_steps"] = budget.stats.get("discovery_steps", 0) + 1
         return ""
     except APIError as exc:

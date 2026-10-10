@@ -252,11 +252,11 @@ def estimated_cost(measurement, prices):
 PRICE_BOOK = {
     ("gpt-6-luna", tier, context): {
         "as_of": "2026-10-10",
-        "input": 0.10 * input_factor,
-        "cached_input": 0.01 * input_factor,
-        "cache_write": 0.125 * input_factor,
-        "output": 0.50 * output_factor,
+        "input": Decimal("0.10") * input_factor * tier_factor,
+        "cached_input": Decimal("0.01") * input_factor * tier_factor,
+        "cache_write": Decimal("0.125") * input_factor * tier_factor,
+        "output": Decimal("0.50") * output_factor * tier_factor,
     }
-    for tier in ("default", "standard")
-    for context, input_factor, output_factor in (("short", 1, 1), ("long", 2, 1.5))
+    for tier, tier_factor in (("default", 1), ("standard", 1), ("fast", 2))
+    for context, input_factor, output_factor in (("short", 1, 1), ("long", 2, Decimal("1.5")))
 }

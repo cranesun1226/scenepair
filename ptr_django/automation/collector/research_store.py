@@ -99,13 +99,14 @@ class Store:
         self.save_run(run)
         return run
 
-    def jobs(self, run_id):
-        return [
-            json.loads(row[0])
-            for row in self.connection.execute(
-                "SELECT payload FROM jobs WHERE run_id=? ORDER BY rowid", (run_id,)
-            )
-        ]
+    def jobs(self, run_id, prefix=None):
+        query = "SELECT payload FROM jobs WHERE run_id=?"
+        params = [run_id]
+        if prefix is not None:
+            query += " AND key>=? AND key<?"
+            params.extend((prefix, prefix + "\uffff"))
+        query += " ORDER BY rowid"
+        return [json.loads(row[0]) for row in self.connection.execute(query, params)]
 
     def job(self, run_id, key):
         row = self.connection.execute(
