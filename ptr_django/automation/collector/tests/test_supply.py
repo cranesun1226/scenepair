@@ -57,7 +57,7 @@ def test_one_hundred_resumes_do_not_repeat_normal_or_minor_or_repaired_input(tmp
         llm.client.close()
 
 
-def test_failed_repair_preserves_valid_first_relation_and_stops_after_three_posts(tmp_path):
+def test_unknown_repair_preserves_valid_first_relation_without_recharging(tmp_path):
     llm, requests = model([raw(), raw("없는브랜드")])
     with Store(tmp_path) as store:
         ledger = bind(llm, store)
@@ -80,8 +80,8 @@ def test_failed_repair_preserves_valid_first_relation_and_stops_after_three_post
         for _ in range(100):
             value, pending = evaluate(video, page, llm, cache, store, {}, CACHE_VERSION)
             assert value["advertisers"] == initial["advertisers"] and pending is None
-        assert len(count) == 2 and ledger.totals()["llm_calls"] == 3
-        assert ledger.totals()["llm_usage_unknown"] == 2
+        assert len(count) == 1 and ledger.totals()["llm_calls"] == 2
+        assert ledger.totals()["llm_usage_unknown"] == 1
         assert "synthetic secret" not in str(
             list(store.connection.execute("SELECT payload FROM llm_calls"))
         )
@@ -421,6 +421,15 @@ def test_uploads_use_official_playlist_and_recent_cursor_during_backfill(tmp_pat
             AutomaticCache(store),
             new_run(store),
             AutomaticBudget(lambda *args: None),
+        )
+        # 이미 backfill 중인 채널의 최신 조회가 24시간 후에도 교대한다.
+        cache.set(
+            "channel:creator-channel",
+            {
+                "id": "creator-channel",
+                "next_at": utcnow().isoformat(),
+                "last_success": (utcnow() - timedelta(days=2)).isoformat(),
+            },
         )
         for _ in range(3):
             uploads_step(store, run, client, budget, cache, 90)

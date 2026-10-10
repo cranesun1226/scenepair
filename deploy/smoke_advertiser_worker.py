@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 import httpx
 from automation.collector import automatic_worker, config
-from automation.collector.research_store import utcnow
+from automation.collector.research import video_record
+from automation.collector.research_store import Store, utcnow
 from automation.collector.server_worker import Remote, capabilities, process
 
 assert os.environ.get("SMOKE_PROJECT", "").startswith("porturun-smoke-")
@@ -28,6 +29,8 @@ class API:
     def __getattr__(self, resource):
         def listing(**params):
             if resource == "search":
+                if self.search_calls == 0:
+                    assert self.playlist_calls == 1 and not model_calls
                 assert params["videoPaidProductPlacement"] == "true"
                 self.search_calls += 1
                 self.orders.add(params["order"])
@@ -213,6 +216,11 @@ assert remote.post("claim", capabilities()) is None
 job = remote.post("claim", capabilities())
 assert job and job["kind"] == "automatic" and job["options"]["version"] == 2
 api = API()
+# 이미 알려진 채널의 원문을 외부 SQLite에만 준비한다. 첫 검색/모델
+# 호출 전에 해당 채널의 uploads 확보가 끝났는지 실제 HTTP 흐름에서 확인한다.
+with Store(os.path.join(os.environ["RESEARCH_DATA_DIR"], "automatic")) as store:
+    item = api.videos().list(id="ABCDEFGHIJK").execute()["items"][0]
+    store.save_video(video_record(item, {"source": "smoke-known-channel"}))
 with patch.object(automatic_worker, "ResearchLLM", mock_judge):
     process(
         remote,
@@ -223,6 +231,6 @@ with patch.object(automatic_worker, "ResearchLLM", mock_judge):
     )
 assert model_calls == ["ABCDEFGHIJK"] and api.search_calls >= job["options"]["days"] * 3
 assert api.orders == {"date", "relevance", "viewCount"}
-assert api.channel_calls == 1 and api.playlist_calls == 2
+assert api.channel_calls == 1 and api.playlist_calls == 1
 assert remote.post("claim", capabilities()) is None
 print("모의 GPT1회·YouTube 원문·실제 내부 HTTP·동일 영수증 재전송·자동 작업 완료 통과")

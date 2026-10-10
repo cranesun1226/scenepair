@@ -41,6 +41,7 @@ def clean_measurement(value):
             "incomplete_reason",
             "service_tier",
             "job_id",
+            "processing_mode",
         )
     }
     for name in ("attempt", "http_status"):
@@ -48,6 +49,25 @@ def clean_measurement(value):
         cleaned[name] = number if type(number) is int and number >= 0 else None
     seconds = value.get("seconds")
     cleaned["seconds"] = seconds if type(seconds) in (float, int) and 0 <= seconds < 86400 else None
+    cleaned["rate_limits"] = (
+        {
+            name: number
+            for name, number in (value.get("rate_limits") or {}).items()
+            if name
+            in {
+                "limit-requests",
+                "remaining-requests",
+                "limit-tokens",
+                "remaining-tokens",
+                "reset-requests",
+                "reset-tokens",
+            }
+            and type(number) in (int, float)
+            and 0 <= number <= 10**12
+        }
+        if isinstance(value.get("rate_limits"), dict)
+        else {}
+    )
     usage = value.get("usage")
     usage = usage if isinstance(usage, dict) else {}
     details = usage.get("input_tokens_details")
@@ -97,6 +117,7 @@ class CallLedger:
             "failure_attempts",
             "initial_completed",
             "repair_completed",
+            "batch_pending",
         }
         clean = {k: v for k, v in state.items() if k in allowed}
         count = self.dispatches(fingerprint)
@@ -105,6 +126,43 @@ class CallLedger:
             (fingerprint, count, json.dumps(clean)),
         )
         self.db.commit()
+
+    def recover_started(self):
+        """단일 저장소 잠금을 얻은 뒤만 호출한다. 응답 유실은 새 과금으로 재시도하지 않는다."""
+        count = 0
+        rows = self.db.execute(
+            "SELECT payload FROM llm_calls WHERE json_extract(payload,'$.status')='STARTED'"
+        ).fetchall()
+        for (payload,) in rows:
+            value = json.loads(payload)
+            if (
+                self.db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='llm_batch_items'"
+                ).fetchone()
+                and self.db.execute(
+                    "SELECT 1 FROM llm_batch_items WHERE id=?", (value["call_id"],)
+                ).fetchone()
+            ):
+                continue
+            staged = (
+                self.db.execute(
+                    "SELECT payload FROM automatic_cache WHERE key=? AND expires>?",
+                    ("llm-outcome:" + value["fingerprint"], stamp()),
+                ).fetchone()
+                if self.db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='automatic_cache'"
+                ).fetchone()
+                else None
+            )
+            if staged and json.loads(staged[0]).get("call_id") == value["call_id"]:
+                continue
+            value.update(status="UNKNOWN")
+            self.finish(value)
+            state = self.state(value["fingerprint"])
+            state.update(terminal_reason="llm_outcome_unknown", repair_pending=False)
+            self.save_state(value["fingerprint"], state)
+            count += 1
+        return count
 
     def start(self, measurement):
         value = clean_measurement(measurement)
@@ -244,7 +302,8 @@ def estimated_cost(measurement, prices):
             ("output", measurement["output_tokens"]),
         )
     ) / Decimal(1000000)
-    return {"usd": str(cost), "price_as_of": rates["as_of"]}
+    factor = Decimal("0.5") if measurement.get("processing_mode") == "batch" else Decimal(1)
+    return {"usd": str(cost * factor), "price_as_of": rates["as_of"], "multiplier": str(factor)}
 
 
 # Official model prices verified 2026-10-10. Unknown snapshots/tiers are not guessed.
@@ -252,11 +311,11 @@ def estimated_cost(measurement, prices):
 PRICE_BOOK = {
     ("gpt-6-luna", tier, context): {
         "as_of": "2026-10-10",
-        "input": 0.10 * input_factor,
-        "cached_input": 0.01 * input_factor,
-        "cache_write": 0.125 * input_factor,
-        "output": 0.50 * output_factor,
+        "input": Decimal("0.10") * input_factor * tier_factor,
+        "cached_input": Decimal("0.01") * input_factor * tier_factor,
+        "cache_write": Decimal("0.125") * input_factor * tier_factor,
+        "output": Decimal("0.50") * output_factor * tier_factor,
     }
-    for tier in ("default", "standard")
-    for context, input_factor, output_factor in (("short", 1, 1), ("long", 2, 1.5))
+    for tier, tier_factor in (("default", 1), ("standard", 1), ("fast", 2))
+    for context, input_factor, output_factor in (("short", 1, 1), ("long", 2, Decimal("1.5")))
 }

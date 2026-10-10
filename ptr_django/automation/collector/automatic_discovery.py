@@ -75,7 +75,10 @@ def extend_window(store, run, options, cache=None):
     cutoff = now - timedelta(days=days)
     generation = str(int(now.timestamp()) // (6 * 3600))
     language = options.get("target_language", "ko")
-    existing = {p["key"] for p in store.jobs(run["id"])}
+    existing = {
+        row[0]
+        for row in store.connection.execute("SELECT key FROM jobs WHERE run_id=?", (run["id"],))
+    }
     # UTC 날짜의 고정 구간: 매 run마다 달라지는 since로 backfill을 다시 만들지 않는다.
     for age in range(days + 1):
         since = midnight - timedelta(days=age)
@@ -110,9 +113,10 @@ def extend_window(store, run, options, cache=None):
             }
             store.save_job(run["id"], scan)
     # 지난 최신 탐색은 확보한 IDs를 처리하고 미확보 다음 페이지를 중지한다.
-    for page in store.jobs(run["id"]):
+    for page in store.jobs(run["id"], "scan:"):
         if (
-            page.get("scope") == "recent"
+            page["key"].startswith("scan:")
+            and page.get("scope") == "recent"
             and page.get("generation") != generation
             and not page.get("ids")
         ):
@@ -156,9 +160,10 @@ def enqueue(store, run, records, budget):
         else:
             queued.update(records=[record], index=0, done=False)
         store.save_job(run["id"], queued)
-    budget.stats["discovered"] = sum(
-        p["key"].startswith("analysis:") for p in store.jobs(run["id"])
-    )
+    budget.stats["discovered"] = store.connection.execute(
+        "SELECT count(*) FROM jobs WHERE run_id=? AND key>=? AND key<?",
+        (run["id"], "analysis:", "analysis:\uffff"),
+    ).fetchone()[0]
 
 
 def ready(page):
@@ -186,7 +191,7 @@ def failed_page(page, exc, store, run, cache):
 
 def discover(store, run, client, budget, heartbeat, options=None, cache=None):
     """한 검색 구간만 전진한다. 상세 실패 시 저장한 ID에서 재개한다."""
-    for page in store.jobs(run["id"]):
+    for page in store.jobs(run["id"], prefix="paid:"):
         if not page["key"].startswith("paid:"):
             continue
         key = "scan:" + page["key"]
@@ -209,7 +214,7 @@ def discover(store, run, client, budget, heartbeat, options=None, cache=None):
         if not buffered:
             page.update(records=[], index=0, done=True)
         store.save_job(run["id"], page)
-    scans = [p for p in store.jobs(run["id"]) if p["key"].startswith("scan:") and ready(p)]
+    scans = [p for p in store.jobs(run["id"], prefix="scan:") if ready(p)]
     cursor = run.get("search_turn", 0)
     selected = None
     for offset in range(3):

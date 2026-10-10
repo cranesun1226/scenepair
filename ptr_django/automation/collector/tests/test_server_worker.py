@@ -87,3 +87,22 @@ def test_automatic_runtime_keeps_finish_and_closes_store(tmp_path, monkeypatch, 
     assert len(opened) == 1
     with pytest.raises(sqlite3.ProgrammingError, match="closed"):
         opened[0].connection.execute("SELECT 1")
+
+
+def test_heartbeat_snapshots_and_throttles_without_suppressing_failure():
+    from automation.collector.server_worker import LeaseHeartbeat, Stopped
+
+    callback = Mock()
+    stats = {"videos": 1}
+    pulse = LeaseHeartbeat(callback, stats)
+    pulse(stats, {"run_id": "same"})
+    for _ in range(100):
+        stats["videos"] += 1
+        pulse(stats)
+    assert callback.call_count == 1
+    assert pulse.stats["videos"] == 101
+    stats["videos"] = 999
+    assert pulse.stats["videos"] == 101
+    pulse.failure = Stopped()
+    with pytest.raises(Stopped):
+        pulse(stats)
