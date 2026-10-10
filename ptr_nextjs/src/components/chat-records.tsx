@@ -232,6 +232,7 @@ export function ChatRecords({
         <Modal
           title={mode === "search" ? "대화 검색" : "자료"}
           onClose={close}
+          dirty={false}
           standalone
           variant="task"
           returnFocus={() => origin.current}
