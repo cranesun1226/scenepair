@@ -188,7 +188,7 @@ def failed_page(page, exc, store, run, cache):
 
 def discover(store, run, client, budget, heartbeat, options=None, cache=None):
     """한 검색 구간만 전진한다. 상세 실패 시 저장한 ID에서 재개한다."""
-    for page in store.jobs(run["id"]):
+    for page in store.jobs(run["id"], prefix="paid:"):
         if not page["key"].startswith("paid:"):
             continue
         key = "scan:" + page["key"]
@@ -211,7 +211,7 @@ def discover(store, run, client, budget, heartbeat, options=None, cache=None):
         if not buffered:
             page.update(records=[], index=0, done=True)
         store.save_job(run["id"], page)
-    scans = [p for p in store.jobs(run["id"]) if p["key"].startswith("scan:") and ready(p)]
+    scans = [p for p in store.jobs(run["id"], prefix="scan:") if ready(p)]
     cursor = run.get("search_turn", 0)
     selected = None
     for offset in range(3):
