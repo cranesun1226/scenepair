@@ -66,6 +66,12 @@ class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
                     self.assertIn(("matching", "0051_youtube_advertiser_identity"), applied)
                     self.assertIn(("matching", "0052_canonical_evidence_video"), applied)
                     self.assertIn(("matching", "0054_reviewed_youtube_signup_handoff"), applied)
+                    self.assertIn(("matching", "0056_message_reply_to"), applied)
+                    self.assertIn(("matching", "0057_chatarchive"), applied)
+                    from matching.models import ChatArchive, Message
+
+                    self.assertEqual(list(Message.objects.select_related("reply_to")), [])
+                    self.assertFalse(ChatArchive.objects.exists())
                     self.assertIn(
                         ("advertiser_research", "0010_youtube_advertiser_sources"), applied
                     )
@@ -73,9 +79,11 @@ class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
                         self.assertNotIn(("matching", "0040_advertiser_contract"), applied)
                         self.assertNotIn(("matching", "0053_youtube_identity_merge"), applied)
                         self.assertNotIn(("matching", "0055_source_handoff_merge"), applied)
+                        self.assertNotIn(("matching", "0058_chat_stage_merge"), applied)
                     else:
                         self.assertIn(("matching", "0053_youtube_identity_merge"), applied)
                         self.assertIn(("matching", "0055_source_handoff_merge"), applied)
+                        self.assertIn(("matching", "0058_chat_stage_merge"), applied)
                 contact = Permission.objects.get(
                     content_type__app_label="matching", codename="view_outreachrecord"
                 )

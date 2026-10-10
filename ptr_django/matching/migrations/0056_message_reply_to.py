@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("matching", "0055_source_handoff_merge"),
+        ("matching", "0054_reviewed_youtube_signup_handoff"),
     ]
 
     operations = [
