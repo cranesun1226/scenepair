@@ -446,10 +446,14 @@ docker() {
         else printf 'porturun-django:%040d\n' 1; fi
         return 0
     fi
+    if [[ "$1" = run ]]; then
+        synthetic_fail pending_batch && return 42
+        return 0
+    fi
     [[ "$1" = start ]]
 }
 '''
-        for point in ('none', 'worker_image', 'collector_image', 'inventory'):
+        for point in ('none', 'worker_image', 'collector_image', 'inventory', 'pending_batch'):
             result, files = self.run_case(restore + mocks + '\nrestore_old_workers', point)
             if point == 'none':
                 self.assertEqual(result.returncode, 0, result.stderr)

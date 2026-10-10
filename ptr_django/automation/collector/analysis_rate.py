@@ -44,13 +44,16 @@ class RateGate:
             "tokens": sum(event[1] for event in self.events) + tokens,
         }
         for kind, value in demand.items():
-            if value > self.limits[kind] * 0.8:
+            if value > max(1, self.limits[kind] * 0.8):
                 return False
             remaining = self.remaining.get(kind)
             requested = 1 if kind == "requests" else tokens
             if remaining and now < remaining[1] and requested > remaining[0]:
                 return False
         return True
+
+    def oversized(self, tokens):
+        return "tokens" in self.limits and tokens > self.limits["tokens"] * 0.8
 
     def dispatched(self, tokens):
         now = self.clock()

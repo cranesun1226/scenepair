@@ -191,3 +191,32 @@ def test_latest_source_preserves_other_refresh_records(tmp_path, monkeypatch):
         assert result == ("COMPLETE", "")
         assert calls == 3 and remote.post.call_count == 2
         assert len(store.job(run["id"], "refresh:two")["records"]) == 2
+
+
+def test_oversized_request_does_not_block_smaller_ready_pages_or_burn_dispatches(
+    tmp_path, monkeypatch
+):
+    calls = 0
+
+    def handler(request):
+        nonlocal calls
+        calls += 1
+        response = reply()
+        response.headers["x-ratelimit-limit-tokens"] = "40000"
+        return response
+
+    with Store(tmp_path) as store:
+        large = {
+            **record(),
+            "video_id": "LARGEV00001",
+            "description": record()["description"] + " 큰 원문" * 6000,
+        }
+        _, job = queue(store, [record(), large, {**record(), "video_id": "SMALLV00001"}])
+        result, remote, _ = invoke(store, job, handler, monkeypatch)
+        assert result == ("PARTIAL", "analysis_pending")
+        page = store.connection.execute(
+            "SELECT payload FROM jobs WHERE key='analysis:LARGEV00001'"
+        ).fetchone()
+        assert json.loads(page[0])["retry_reason"] == "llm_input_exceeds_rate_limit"
+        assert calls == 2 and remote.post.call_count == 2
+        assert store.connection.execute("SELECT count(*) FROM llm_calls").fetchone()[0] == 2

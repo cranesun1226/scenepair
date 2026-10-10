@@ -266,7 +266,7 @@ def test_worker_transient_failure_is_durable_and_other_video_continues(tmp_path,
     with Store(tmp_path) as store:
         run, job = queue(store, videos)
         result, remote = invoke(store, job, llm, monkeypatch)
-        assert result == ("PARTIAL", "llm_request_failed")
+        assert result == ("PARTIAL", "analysis_pending")
         pending = store.job(run["id"], "analysis:ABCDEFGHIJK")
         assert pending["retry_at"] and pending["index"] == 0 and not pending["done"]
         assert store.job(run["id"], "analysis:BCDEFGHIJKL")["done"]

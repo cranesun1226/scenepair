@@ -408,7 +408,6 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     ).isoformat(),
                 )
                 store.save_job(run["id"], page)
-                discovery_reason = discovery_reason or str(exc)
                 return None
             except APIError as exc:
                 discovery_reason = discovery_reason or resumable_reason(exc)
@@ -524,6 +523,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             return True, advance(steps, error=LLMError("expired_source"))
         try:
             tokens = gate.estimate(llm.plan(*specification))
+            if gate.oversized(tokens):
+                return True, advance(steps, error=LLMError("llm_input_exceeds_rate_limit"))
             if not gate.allowed(len(pending), tokens):
                 return False, None
             llm.context = context
