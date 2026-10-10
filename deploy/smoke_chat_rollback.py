@@ -53,7 +53,7 @@ elif stage == "check":
     assert not User.objects.get(username="smoke-chat-rollback-author").is_active
     # Remove only this disposable fixture using the current ORM so the original
     # preservation fingerprint remains unchanged. Withdrawal audit stays intact.
-    Channel.objects.filter(youtube_id="smoke-chat-rollback-channel").delete()
+    Channel.objects.filter(user__username="smoke-chat-rollback-author").delete()
     CompanyDirectoryEntry.objects.filter(name="Synthetic rollback chat").delete()
     User.objects.filter(
         username__in=["smoke-chat-rollback-author", "smoke-chat-rollback-peer"]
