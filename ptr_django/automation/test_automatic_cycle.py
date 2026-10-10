@@ -289,6 +289,7 @@ class AutomaticCycleTests(TestCase):
         self.assertEqual(new_job["id"], lease["job_id"])
         self.assertNotEqual(new_lease["lease_token"], lease["lease_token"])
         self.assertEqual(new_job["checkpoint"], checkpoint)
+        self.assertEqual(new_job["stats"]["videos"], 12)
         self.assertEqual(new_job["options"]["analysis_control_id"], "retained")
         self.assertEqual(CollectionJob.objects.count(), 1)
         self.assertEqual(self.post("heartbeat", {**lease, **self.caps}).status_code, 409)

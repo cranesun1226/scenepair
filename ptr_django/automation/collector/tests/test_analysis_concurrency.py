@@ -120,10 +120,13 @@ def test_transport_unknown_is_never_reissued_after_resume(tmp_path, monkeypatch)
         assert value["status"] == "UNKNOWN" and value["estimated_cost"] is None
 
 
-def test_stop_drains_response_without_publishing_then_replays(tmp_path, monkeypatch):
+@pytest.mark.parametrize("exception", ["Stopped", "Interrupted"])
+def test_stop_drains_response_without_publishing_then_replays(tmp_path, monkeypatch, exception):
     import threading
 
-    from automation.collector.server_worker import Stopped
+    from automation.collector import server_worker
+
+    interrupted = getattr(server_worker, exception)
 
     received = threading.Event()
     calls = 0
@@ -136,7 +139,7 @@ def test_stop_drains_response_without_publishing_then_replays(tmp_path, monkeypa
 
     def pulse(*args):
         if received.is_set():
-            raise Stopped()
+            raise interrupted()
 
     with Store(tmp_path) as store:
         _, job = queue(store, [record()])
@@ -146,7 +149,7 @@ def test_stop_drains_response_without_publishing_then_replays(tmp_path, monkeypa
         monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
         remote = Mock()
         remote.post.return_value = {"completed": 1}
-        with pytest.raises(Stopped):
+        with pytest.raises(interrupted):
             run_automatic(remote, job, store, Mock(), AutomaticBudget(pulse), lambda *args: None)
         remote.post.assert_not_called()
         _, replay_remote, _ = invoke(store, job, handler, monkeypatch)

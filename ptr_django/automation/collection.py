@@ -154,6 +154,7 @@ def public_job(job):
         "options": job.options,
         "lease_token": str(job.lease_token),
         "checkpoint": job.checkpoint,
+        "stats": job.stats,
     }
 
 

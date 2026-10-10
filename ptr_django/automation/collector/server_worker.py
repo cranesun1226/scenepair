@@ -180,13 +180,45 @@ def process(remote, job, directory, settings, client_factory=build_client):
 
         credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
         checkpoint = job.get("checkpoint", {})
+        baseline = dict(job.get("stats", {}))
+
+        def reported_stats(stats):
+            # 이번 점유의 카운터는 매 보고마다 같은 기준값에 더한다.
+            # 대기열 크기·동시성처럼 현재 상태인 값은 누적하지 않는다.
+            gauges = {
+                "analysis_pending",
+                "analysis_retrying",
+                "analysis_inflight",
+                "analysis_concurrency",
+                "batch_pending",
+                "discovered",
+                "uploads_channels",
+                "uploads_backfill_completed",
+                "uploads_backfill_pending",
+            }
+            values = {**baseline, "analysis_inflight": 0}
+            for key, value in stats.items():
+                previous = baseline.get(key, 0)
+                values[key] = (
+                    value
+                    if key in gauges
+                    else max(previous, value)
+                    if key == "analysis_peak_inflight"
+                    else previous + value
+                )
+            return values
 
         def heartbeat(stats, value=None):
             if value:
                 checkpoint.update(value)
             response = remote.post(
                 "heartbeat",
-                {**credentials, **capabilities(), "checkpoint": checkpoint, "stats": stats},
+                {
+                    **credentials,
+                    **capabilities(),
+                    "checkpoint": checkpoint,
+                    "stats": reported_stats(stats),
+                },
             )
             Path("/tmp/collector-progress").write_text(str(time.time()))
             if response.get("stop"):
@@ -225,7 +257,7 @@ def process(remote, job, directory, settings, client_factory=build_client):
                     **credentials,
                     "status": status,
                     "reason": reason,
-                    "stats": budget.stats,
+                    "stats": reported_stats(budget.stats),
                     **({"interrupted": True} if interrupted else {}),
                 },
             )
