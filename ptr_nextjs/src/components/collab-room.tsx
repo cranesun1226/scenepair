@@ -46,6 +46,7 @@ import {
 import { ReportButton } from "./safety-report";
 import { DisclosureSummary, Badge, EmptyState } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
+import { mergeMessageWindow } from "@/lib/chat-history";
 import { ChatRecords, type RecordActions } from "./chat-records";
 import type { ReplyQuote } from "@/lib/matching-api";
 import { ChatComposer } from "./chat-composer";
@@ -155,6 +156,7 @@ export function CollabRoom({
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
   const [reply, setReply] = useState<ReplyQuote | null>(draft?.reply || null);
   const records = useRef<RecordActions | null>(null);
+  const [historyGap, setHistoryGap] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [reconciling, setReconciling] = useState(false);
@@ -873,14 +875,32 @@ export function CollabRoom({
             csrf={csrf}
             fileHref={fileHref}
             actionRef={records}
+            archive={
+              room.personal_archive
+                ? {
+                    archived: !!room.archived,
+                    canArchive: !room.open,
+                    onChanged: (archived) => {
+                      const current = roomRef.current;
+                      if (current) {
+                        const next = { ...current, archived };
+                        roomRef.current = next;
+                        setRoom(next);
+                      }
+                    },
+                  }
+                : undefined
+            }
             onSubmission={(id) => openDetail("submission", id)}
             onJump={(messages, id, hasOlder) => {
               nearBottomRef.current = false;
               const current = roomRef.current;
               if (!current) return;
+              const window = mergeMessageWindow(current.messages, messages, historyGap);
+              setHistoryGap(window.gapAfter);
               const next = {
                 ...current,
-                messages: mergeRoomMessages(messages, current.messages),
+                messages: window.messages,
                 has_more: hasOlder || current.has_more,
               };
               roomRef.current = next;
@@ -963,6 +983,11 @@ export function CollabRoom({
                 <div className="room-unread-divider" role="separator">
                   <span>협업 완료 후 대화</span>
                 </div>
+              ) : null}
+              {historyGap === message.id ? (
+                <button className="room-older" onClick={() => records.current?.jump(historyGap)}>
+                  이후 메시지 불러오기
+                </button>
               ) : null}
               <RoomEntry
                 message={message}

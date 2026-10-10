@@ -1738,3 +1738,34 @@ class ChatPin(models.Model):
                 name="one_chat_pin_per_offer",
             ),
         ]
+
+
+class ChatArchive(models.Model):
+    """내 역할의 종료 목록만 보관한다. 공유 대화·감사 이력은 유지한다."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    surface = models.CharField(
+        max_length=16, choices=[("business", "광고주"), ("creator", "인플루언서")]
+    )
+    offer = models.ForeignKey(MatchOffer, null=True, blank=True, on_delete=models.CASCADE)
+    inquiry = models.ForeignKey(InquiryThread, null=True, blank=True, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(offer__isnull=False, inquiry__isnull=True)
+                | Q(offer__isnull=True, inquiry__isnull=False),
+                name="chat_archive_one_parent",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "surface", "offer"],
+                condition=Q(offer__isnull=False),
+                name="one_personal_offer_archive",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "surface", "inquiry"],
+                condition=Q(inquiry__isnull=False),
+                name="one_personal_inquiry_archive",
+            ),
+        ]

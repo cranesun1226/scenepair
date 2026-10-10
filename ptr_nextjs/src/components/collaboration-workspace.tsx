@@ -672,6 +672,7 @@ function ChatOverview({
   const legacy = workspace.views.overview.attentionSupported === false;
   const attention = legacy ? "all" : selectedAttention;
   const [section, setSection] = workspace.overviewControls.section;
+  const [archived, setArchived] = workspace.overviewControls.archived;
   const view = useWorkspaceView(
     workspace,
     "overview",
@@ -681,6 +682,7 @@ function ChatOverview({
     !hidden,
     attention === "all" ? undefined : attention,
     attention === "all" && section !== "all" ? section : undefined,
+    archived,
   );
   const queue = attention === "all" && section !== "all" ? view.groups[section] : view.groups.queue;
   const rows = queue?.items || BOARD_SECTIONS.flatMap((key) => view.groups[key]?.items || []);
@@ -718,7 +720,10 @@ function ChatOverview({
               aria-controls="chat-home-results"
               aria-selected={attention === key}
               tabIndex={attention === key || (attention === "all" && index === 0) ? 0 : -1}
-              onClick={() => setAttention(key)}
+              onClick={() => {
+                setArchived(false);
+                setAttention(key);
+              }}
               onKeyDown={(event) => {
                 if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
                 event.preventDefault();
@@ -728,6 +733,7 @@ function ChatOverview({
                     : event.key === "End"
                       ? 2
                       : (index + (event.key === "ArrowRight" ? 1 : 2)) % 3;
+                setArchived(false);
                 setAttention(keys[next]);
                 document.getElementById(`chat-home-${keys[next]}`)?.focus();
               }}
@@ -742,13 +748,37 @@ function ChatOverview({
         <button
           type="button"
           className="button quiet"
-          onClick={() => setAttention("all")}
+          onClick={() => {
+            setArchived(false);
+            setAttention("all");
+          }}
           aria-pressed={attention === "all"}
         >
           전체 협업 보기
         </button>
+        {view.archiveSupported ? (
+          <button
+            type="button"
+            className="button quiet"
+            aria-pressed={archived}
+            onClick={() => {
+              setArchived(true);
+              setAttention("all");
+              setSection("history");
+            }}
+          >
+            보관함
+          </button>
+        ) : null}
         {query && attention !== "all" ? (
-          <button type="button" className="inline-action" onClick={() => setAttention("all")}>
+          <button
+            type="button"
+            className="inline-action"
+            onClick={() => {
+              setArchived(false);
+              setAttention("all");
+            }}
+          >
             전체 협업에서 찾기
           </button>
         ) : null}
@@ -761,7 +791,10 @@ function ChatOverview({
               className="button quiet"
               key={key}
               aria-pressed={section === key}
-              onClick={() => setSection(key)}
+              onClick={() => {
+                setArchived(false);
+                setSection(key);
+              }}
             >
               {key === "all" ? "전체" : SECTION_TITLES[key]}
             </button>
@@ -786,11 +819,15 @@ function ChatOverview({
         id="chat-home-results"
         role={attention === "all" ? "region" : "tabpanel"}
         aria-labelledby={attention === "all" ? undefined : `chat-home-${attention}`}
-        aria-label={attention === "all" ? "전체 협업" : undefined}
+        aria-label={attention === "all" ? (archived ? "보관함" : "전체 협업") : undefined}
         className="chat-overview-board"
         aria-busy={view.loading}
       >
-        {attention === "all" ? <h2>전체 협업 {view.ready ? <span>{total}</span> : null}</h2> : null}
+        {attention === "all" ? (
+          <h2>
+            {archived ? "보관함" : "전체 협업"} {view.ready ? <span>{total}</span> : null}
+          </h2>
+        ) : null}
         {view.ready && !view.error && rows.length === 0 ? (
           <div className="chat-overview-no-results">
             <p>
@@ -802,7 +839,9 @@ function ChatOverview({
                     ? "새 소식이 없습니다."
                     : attention === "waiting"
                       ? "기다리는 응답이 없습니다."
-                      : "아직 협업이 없습니다."}
+                      : archived
+                        ? "보관한 대화가 없습니다."
+                        : "아직 협업이 없습니다."}
             </p>
             {!query && attention === "mine" ? (
               <button
@@ -813,7 +852,7 @@ function ChatOverview({
                 응답 대기 보기
               </button>
             ) : null}
-            {!query && attention === "all" && discover ? (
+            {!query && attention === "all" && !archived && discover ? (
               <button type="button" className="button primary" onClick={discover}>
                 새 협업 찾기
               </button>

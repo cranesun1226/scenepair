@@ -254,6 +254,57 @@ class RoomTests(TestCase):
             )
             self.assertEqual(self.message(self.brand, "협의합시다.").status_code, 201)
 
+    def test_personal_archive_restore_and_incoming_followup(self):
+        self.offer.progress = "SETTLED"
+        self.offer.save(update_fields=["progress"])
+        Settlement.objects.create(offer=self.offer, status="CONFIRMED", confirmed_at=timezone.now())
+        thread = f"offer:{self.offer.pk}"
+        path = "/api/business/chat-archive/"
+        archive = {"thread": thread, "archived": True}
+        self.assertEqual(self.post(self.brand, path, archive).status_code, 200)
+        self.assertEqual(self.post(self.brand, path, archive).status_code, 200)
+        from .models import ChatArchive
+
+        self.assertEqual(
+            ChatArchive.objects.filter(offer=self.offer, user=self.brand_user).count(), 1
+        )
+
+        def listed(client, prefix, archived=False):
+            result = client.get(
+                f"/api/{prefix}/workspace/?view=overview&queue=1&archived={int(archived)}"
+            ).json()
+            return [item["id"] for item in result["groups"]["queue"]["items"]]
+
+        self.assertNotIn(thread, listed(self.brand, "business"))
+        self.assertIn(thread, listed(self.brand, "business", True))
+        self.assertIn(thread, listed(self.creator, "matching"))
+        self.assertEqual(self.room(self.brand).status_code, 200)
+        self.assertEqual(self.message(self.brand, "내 발신은 보관 유지").status_code, 201)
+        self.assertNotIn(thread, listed(self.brand, "business"))
+        self.assertEqual(
+            self.message(self.creator, "후속 수신으로 복원", business=False).status_code, 201
+        )
+        self.assertIn(thread, listed(self.brand, "business"))
+        self.assertNotIn(thread, listed(self.brand, "business", True))
+        self.assertEqual(self.post(self.brand, path, archive).status_code, 200)
+        self.assertEqual(
+            self.post(self.brand, path, {"thread": thread, "archived": False}).status_code, 200
+        )
+        self.assertIn(thread, listed(self.brand, "business"))
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "SETTLED")
+        self.assertEqual(self.offer.messages.filter(kind="TEXT").count(), 2)
+        self.assertEqual(self.offer.settlement.status, "CONFIRMED")
+        self.assertEqual(self.offer.settlement.amount, None)
+        outsider = Client(HTTP_HOST="localhost:3100")
+        outsider.force_login(self.other)
+        self.assertEqual(
+            self.post(outsider, "/api/matching/chat-archive/", archive).status_code, 404
+        )
+        self.offer.progress = "NONE"
+        self.offer.save(update_fields=["progress"])
+        self.assertEqual(self.post(self.brand, path, archive).status_code, 400)
+
     def test_history_queries_and_reply_are_room_scoped(self):
         old = Message.objects.create(
             offer=self.offer,

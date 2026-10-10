@@ -152,6 +152,8 @@ export type RoomContext = {
 
 export type Room = {
   record_tools?: boolean;
+  personal_archive?: boolean;
+  archived?: boolean;
   open: boolean;
   conversation_open?: boolean;
   followup_at?: string | null;
@@ -443,6 +445,8 @@ export type InquiryRoom = Pick<
   Room,
   | "open"
   | "record_tools"
+  | "personal_archive"
+  | "archived"
   | "can_send"
   | "send_block_reason"
   | "messages"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, useImperativeHandle, type Ref } from "react";
 import { matchingApi, type RoomFile, type RoomMessage } from "@/lib/matching-api";
 import { ApiError, timestamp, resetProtectedState } from "@/lib/creator-api";
 import { Modal, EmptyState } from "./ui";
@@ -31,6 +31,7 @@ export function ChatRecords({
   onJump,
   onSubmission,
   actionRef,
+  archive,
 }: {
   thread: string;
   prefix: string;
@@ -39,6 +40,7 @@ export function ChatRecords({
   onJump: (messages: RoomMessage[], target: number, hasOlder: boolean) => void;
   onSubmission?: (id: number) => void;
   actionRef?: Ref<RecordActions>;
+  archive?: { archived: boolean; canArchive: boolean; onChanged: (value: boolean) => void };
 }) {
   const [mode, setMode] = useState<"" | "search" | "files" | "links">("");
   const [query, setQuery] = useState("");
@@ -51,6 +53,35 @@ export function ChatRecords({
   const origin = useRef<HTMLElement | null>(null);
   const mounted = useRef(true);
   const [denied, setDenied] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveNotice, setArchiveNotice] = useState("");
+  const archiveSending = useRef(false);
+  async function changeArchive(value: boolean) {
+    if (archiveSending.current) return;
+    archiveSending.current = true;
+    setArchiveBusy(true);
+    setError("");
+    const controller = new AbortController();
+    request.current?.abort();
+    request.current = controller;
+    try {
+      await matchingApi(
+        prefix + "/chat-archive/",
+        csrf,
+        { thread, archived: value },
+        controller.signal,
+      );
+      if (controller.signal.aborted || !mounted.current) return;
+      archive?.onChanged(value);
+      setArchiveNotice(value ? "보관함으로 이동했습니다." : "목록에 복원했습니다.");
+      window.dispatchEvent(new CustomEvent("porturun:archive-changed"));
+    } catch (error) {
+      if (!controller.signal.aborted && mounted.current) fail(error);
+    } finally {
+      archiveSending.current = false;
+      if (mounted.current) setArchiveBusy(false);
+    }
+  }
   const fail = (error: unknown) => {
     if (
       error instanceof ApiError &&
@@ -61,6 +92,7 @@ export function ChatRecords({
       setCursor(null);
       setMode("");
       setDenied(true);
+      setArchiveNotice("");
       resetProtectedState(error.code);
     } else setError((error as Error).message);
   };
@@ -73,6 +105,7 @@ export function ChatRecords({
       setMode("");
       setCursor(null);
       setDenied(true);
+      setArchiveNotice("");
     };
     window.addEventListener("porturun:access-reset", clear);
     return () => {
@@ -104,22 +137,7 @@ export function ChatRecords({
       if (!controller.signal.aborted && mounted.current) setBusy(false);
     }
   }
-  // Expose only the scoped context query, never cached quote text as a source of access.
-  useEffect(() => {
-    const actions = { jump: (id: number) => void jump(id) };
-    if (typeof actionRef === "function") {
-      actionRef(actions);
-      return () => {
-        actionRef(null);
-      };
-    }
-    if (actionRef) {
-      actionRef.current = actions;
-      return () => {
-        actionRef.current = null;
-      };
-    }
-  });
+  useImperativeHandle(actionRef, () => ({ jump: (id: number) => void jump(id) }));
   async function load(nextMode: "search" | "files" | "links", nextCursor: string | null = null) {
     request.current?.abort();
     const controller = new AbortController();
@@ -172,12 +190,43 @@ export function ChatRecords({
   }
   return (
     <div className="chat-record-tools ph-no-capture">
-      <button className="button quiet" disabled={denied} onClick={() => open("search")}>
+      <button
+        className="button quiet"
+        disabled={denied || archiveBusy}
+        onClick={() => open("search")}
+      >
         대화 검색
       </button>
-      <button className="button quiet" disabled={denied} onClick={() => open("files")}>
+      <button
+        className="button quiet"
+        disabled={denied || archiveBusy}
+        onClick={() => open("files")}
+      >
         자료
       </button>
+      {archive && (archive.canArchive || archive.archived) ? (
+        <button
+          className="button quiet"
+          disabled={denied || archiveBusy}
+          onClick={() => void changeArchive(!archive.archived)}
+        >
+          {archive.archived ? "목록에 복원" : "목록에서 보관"}
+        </button>
+      ) : null}
+      {archiveNotice ? (
+        <p role="status">
+          {archiveNotice}{" "}
+          {archive?.archived ? (
+            <button
+              className="inline-action"
+              disabled={archiveBusy}
+              onClick={() => void changeArchive(false)}
+            >
+              되돌리기
+            </button>
+          ) : null}
+        </p>
+      ) : null}
       {!mode && error ? <p role="alert">{error}</p> : null}
       {mode ? (
         <Modal

@@ -99,7 +99,9 @@ def business_reputation_map(businesses):
         .values("advertiser__linked_business_id")
         .annotate(
             completed=Count("pk", filter=Q(progress="SETTLED")),
-            active=Count("pk", filter=Q(status="CONFIRMED", closed_at=None)),
+            active=Count(
+                "pk", filter=Q(status="CONFIRMED", closed_at=None) & ~Q(progress="SETTLED")
+            ),
         )
     )
     result = {pk: {"completed_collabs": 0, "active_collabs": 0} for pk in ids}

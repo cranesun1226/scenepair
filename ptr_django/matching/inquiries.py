@@ -377,7 +377,11 @@ def room_data(inquiry, user, side, after=0, before=0):
         else None
     )
     reason = rooms.send_block_reason(inquiry, side)
+    from .chat_archive import archived
+
     return {
+        "personal_archive": True,
+        "archived": archived(inquiry, user, side),
         "record_tools": True,
         "open": rooms.room_open(inquiry),
         "can_send": not reason,

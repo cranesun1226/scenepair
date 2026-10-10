@@ -16,6 +16,7 @@ from .collaboration_state import is_closed_offer
 from .constants import MAX_MESSAGES_PER_MINUTE
 from .models import (
     Brief,
+    ChatArchive,
     InquiryThread,
     MatchOffer,
     Message,
@@ -222,6 +223,7 @@ def post_message(offer, author, side, text, client_key="", files=None, reply_to=
     elif side == "business" and offer.responded_at is None:
         offer.responded_at = timezone.now()
         offer.save(update_fields=["responded_at", "updated_at"])
+    ChatArchive.objects.filter(**room_parent(offer)).exclude(user=author, surface=side).delete()
     notify_room(offer, exclude=author, text="협업 대화에 새 메시지가 도착했습니다.")
     return message, True
 
@@ -1080,6 +1082,8 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True, pa
         "peer_last_read": peer.last_read_id if peer else 0,
         "has_more": has_more,
         "record_tools": True,
+        "personal_archive": True,
+        "archived": ChatArchive.objects.filter(offer=offer, user=user, surface=side).exists(),
         "open": room_open(offer),
         "conversation_open": conversation_open(offer),
         "followup_at": (

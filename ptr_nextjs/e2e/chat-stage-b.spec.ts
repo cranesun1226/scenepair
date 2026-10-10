@@ -1,0 +1,132 @@
+import { expect, test, type Page } from "@playwright/test";
+import { businessLogin, creatorLogin, businessUrl, creatorUrl } from "./qa";
+import type { Offer } from "../src/lib/matching-api";
+
+async function roomFor(page: Page, side: "creator" | "business", label: string) {
+  const root = side === "creator" ? creatorUrl : businessUrl;
+  const prefix = side === "creator" ? "matching" : "business";
+  const { offers } = (await (await page.request.get(`${root}/api/${prefix}/offers/`)).json()) as {
+    offers: Offer[];
+  };
+  const offer = offers.find((item) => item.channel_title === label && item.status === "CONFIRMED");
+  if (!offer) throw new Error("Synthetic room fixture missing");
+  await page.goto(`${root}/?tab=workspace&thread=offer:${offer.id}`);
+  await expect(page.getByRole("button", { name: "대화 검색", exact: true })).toBeVisible();
+  return { root, prefix, offer };
+}
+async function csrf(page: Page, side: "creator" | "business") {
+  const root = side === "creator" ? creatorUrl : businessUrl;
+  const data = await (
+    await page.request.get(`${root}/api/${side === "creator" ? "auth" : "business/auth"}/me/`)
+  ).json();
+  return data.csrf_token as string;
+}
+for (const side of ["creator", "business"] as const) {
+  test(`B ${side} 정상 완료 후 대화·자료·인용·개인 보관과 복원`, async ({ page }) => {
+    if (side === "creator") await creatorLogin(page);
+    else await businessLogin(page);
+    const { root, prefix, offer } = await roomFor(page, side, "QA 정산 완료 · 이력");
+    await expect(page.getByText(/협업 완료 · 후속 대화 가능/)).toBeVisible();
+    const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
+    await expect(input).toBeEnabled();
+    const marker = `후속 확인 ${side} ${test.info().project.name}`;
+    await input.fill(marker);
+    await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
+    await expect(input).toHaveValue("");
+    await expect(page.locator(".room-bubble p", { hasText: marker })).toBeVisible();
+    await expect(page.getByText("협업 완료 후 대화", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "대화 검색", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "대화 검색", exact: true });
+    await dialog.getByLabel("일반 메시지 검색", { exact: true }).fill(marker);
+    await dialog.getByRole("button", { name: "검색", exact: true }).click();
+    await expect(dialog.getByText(marker, { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "대화에서 보기", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const bubble = page
+      .locator(".room-bubble")
+      .filter({ has: page.locator("p", { hasText: marker }) });
+    await bubble.getByRole("button", { name: "답장", exact: true }).click();
+    await expect(page.locator(".chat-reply-preview")).toContainText(marker);
+    const correction = `인용 정정 확인 ${side} ${test.info().project.name}`;
+    await input.fill(correction);
+    await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
+    await expect(page.locator(".chat-reply-preview")).toHaveCount(0);
+    const quote = page
+      .locator(".room-bubble")
+      .filter({ has: page.locator("p", { hasText: correction }) })
+      .getByRole("button", { name: /에게 답장/ });
+    await expect(quote).toBeVisible();
+    await quote.click();
+    await page.getByRole("button", { name: "자료", exact: true }).click();
+    const materials = page.getByRole("dialog", { name: "자료", exact: true });
+    await materials.getByRole("tab", { name: "링크", exact: true }).click();
+    await expect(materials.locator(".resource-link")).not.toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(materials).toHaveCount(0);
+    await page.getByRole("button", { name: "목록에서 보관", exact: true }).click();
+    await expect(page.getByRole("button", { name: "목록에 복원", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+    await expect(page.getByRole("button", { name: "목록에서 보관", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "목록에서 보관", exact: true }).click();
+    await page.getByRole("button", { name: "채팅 홈으로", exact: true }).click();
+    const home = page.locator(".chat-overview:visible");
+    await home.getByRole("button", { name: "전체 협업 보기", exact: true }).click();
+    await expect(
+      home.locator(".chat-overview-card").filter({ hasText: "QA 정산 완료 · 이력" }),
+    ).toHaveCount(0);
+    await home.getByRole("button", { name: "보관함", exact: true }).click();
+    await expect(home.getByRole("heading", { name: /보관함/ })).toBeVisible();
+    await expect(
+      home.locator(".chat-overview-card").filter({ hasText: "QA 정산 완료 · 이력" }),
+    ).toHaveCount(1);
+    const token = await csrf(page, side);
+    const restored = await page.request.post(`${root}/api/${prefix}/chat-archive/`, {
+      headers: { "X-CSRFToken": token },
+      data: { thread: `offer:${offer.id}`, archived: false },
+    });
+    expect(restored.ok()).toBe(true);
+    const state = await (
+      await page.request.get(`${root}/api/${prefix}/offers/${offer.id}/room/`)
+    ).json();
+    expect(state.room.open).toBe(false);
+    expect(state.room.actions).toEqual([]);
+    expect(state.room.progress).toBe("SETTLED");
+    expect(state.room.settlement.status).toBe("CONFIRMED");
+    await page.screenshot({
+      path: `${process.env.E2E_ARTIFACT_DIRECTORY}/chat-b-${side}-${test.info().project.name}.png`,
+    });
+  });
+  test(`B ${side} 진행 중 보관 금지·자료 다운로드·검색 오류와 접근 캐시 초기화`, async ({
+    page,
+  }) => {
+    if (side === "creator") await creatorLogin(page);
+    else await businessLogin(page);
+    await roomFor(page, side, "QA 가이드 전달 · 인플루언서 확인");
+    await expect(page.getByRole("button", { name: "목록에서 보관", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "자료", exact: true }).click();
+    const materials = page.getByRole("dialog", { name: "자료", exact: true });
+    await expect(materials.getByRole("link", { name: "qa-guide.txt", exact: true })).toBeVisible();
+    const href = await materials
+      .getByRole("link", { name: "qa-guide.txt", exact: true })
+      .getAttribute("href");
+    expect((await page.request.get(href!)).ok()).toBe(true);
+    await page.keyboard.press("Escape");
+    await page.route("**/chat-records/", (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: "UNAVAILABLE", detail: "검색을 다시 시도해 주세요." },
+      }),
+    );
+    await page.getByRole("button", { name: "대화 검색", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "대화 검색", exact: true });
+    await dialog.getByLabel("일반 메시지 검색").fill("QA");
+    await dialog.getByRole("button", { name: "검색", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toContainText("검색을 다시 시도");
+    await page.unroute("**/chat-records/");
+    await dialog.getByRole("button", { name: "다시 시도", exact: true }).click();
+    await expect(dialog.locator(".chat-record-results li")).not.toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("porturun:access-reset")));
+    await expect(page.locator(".chat-record-results")).toHaveCount(0);
+    await expect(page.locator(".chat-reply-preview")).toHaveCount(0);
+  });
+}

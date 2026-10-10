@@ -52,7 +52,7 @@ export default defineConfig({
     {
       name: "mobile-390",
       testMatch:
-        /(mobile|mobile-console|mobile-context-scroll|creator-home|advertiser-proposals|proposal-actions|chat-experience|chat-stage-a|chat-visual|ui-refactor|popover-layout|performance)\.spec\.ts/,
+        /(mobile|mobile-console|mobile-context-scroll|creator-home|advertiser-proposals|proposal-actions|chat-experience|chat-stage-a|chat-stage-b|chat-visual|ui-refactor|popover-layout|performance)\.spec\.ts/,
       use: {
         channel: "chrome",
         viewport: { width: 390, height: 844 },

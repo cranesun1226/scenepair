@@ -86,6 +86,66 @@ class InquiryTests(TestCase):
         self.assertIn(response.status_code, [200, 201], response.content)
         return response.json(), data
 
+    def test_inquiry_search_reply_archive_and_restore(self):
+        sent, _ = self.start(text="문의 기록 https://example.com/inquiry")
+        inquiry_id = sent["thread"]["id"]
+        thread = f"inquiry:{inquiry_id}"
+        target = sent["message"]["id"]
+        result = self.post(
+            self.creator,
+            "matching/chat-records/",
+            {"thread": thread, "operation": "search", "query": "문의 기록"},
+        )
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["items"][0]["id"], target)
+        reply = self.post(
+            self.creator,
+            f"matching/inquiries/{inquiry_id}/room/messages/",
+            {"text": "문의 답장", "client_key": "inquiry-reply", "reply_to": target},
+        )
+        self.assertEqual(reply.status_code, 201)
+        self.assertEqual(reply.json()["message"]["reply_to"]["id"], target)
+        self.assertEqual(
+            self.post(
+                self.business, "business/chat-archive/", {"thread": thread, "archived": True}
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.post(
+                self.business, f"business/inquiries/{inquiry_id}/room/close/", {}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.post(
+                self.business, "business/chat-archive/", {"thread": thread, "archived": True}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.post(
+                self.business, "business/chat-archive/", {"thread": thread, "archived": False}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.post(
+                self.creator,
+                f"matching/inquiries/{inquiry_id}/room/messages/",
+                {"text": "닫힌 문의", "client_key": "closed-inquiry"},
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.post(
+                self.other,
+                "business/chat-records/",
+                {"thread": thread, "operation": "search", "query": "문의"},
+            ).status_code,
+            404,
+        )
+
     def test_resolve_is_read_only_and_first_message_is_idempotent(self):
         counts = (
             InquiryThread.objects.count(),

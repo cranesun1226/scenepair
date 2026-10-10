@@ -19,6 +19,7 @@ import {
 import { feeWonLabel } from "@/lib/matching-options";
 import { isNearBottom, prepareMessage, type PendingMessage } from "@/lib/room-workflow";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
+import { mergeMessageWindow } from "@/lib/chat-history";
 import { ChatRecords, type RecordActions } from "./chat-records";
 import type { ReplyQuote } from "@/lib/matching-api";
 import { ChatComposer } from "./chat-composer";
@@ -67,6 +68,7 @@ export function InquiryChat({
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
   const [reply, setReply] = useState<ReplyQuote | null>(draft?.reply || null);
   const records = useRef<RecordActions | null>(null);
+  const [historyGap, setHistoryGap] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [attachmentError, setAttachmentError] = useState("");
@@ -659,17 +661,31 @@ export function InquiryChat({
               csrf={csrf}
               fileHref={(id) => `/api/${endpoint}files/${id}/`}
               actionRef={records}
+              archive={
+                room.personal_archive
+                  ? {
+                      archived: !!room.archived,
+                      canArchive: !room.open,
+                      onChanged: (archived) => {
+                        const current = roomRef.current;
+                        if (current) {
+                          const next = { ...current, archived };
+                          roomRef.current = next;
+                          setRoom(next);
+                        }
+                      },
+                    }
+                  : undefined
+              }
               onJump={(messages, id, hasOlder) => {
                 const current = roomRef.current;
                 if (!current) return;
                 nearBottom.current = false;
+                const window = mergeMessageWindow(current.messages, messages, historyGap);
+                setHistoryGap(window.gapAfter);
                 const next = {
                   ...current,
-                  messages: [
-                    ...new Map(
-                      [...messages, ...current.messages].map((item) => [item.id, item]),
-                    ).values(),
-                  ].sort((a, b) => a.id - b.id),
+                  messages: window.messages,
                   has_more: hasOlder || current.has_more,
                 };
                 roomRef.current = next;
@@ -750,6 +766,11 @@ export function InquiryChat({
                 messageDate(message.created_at) !==
                   messageDate(room.messages[index - 1].created_at) ? (
                   <p className="chat-date">{messageDate(message.created_at)}</p>
+                ) : null}
+                {historyGap === message.id ? (
+                  <button className="room-older" onClick={() => records.current?.jump(historyGap)}>
+                    이후 메시지 불러오기
+                  </button>
                 ) : null}
                 {firstUnread === message.id ? <UnreadDivider /> : null}
                 <ChatBubble

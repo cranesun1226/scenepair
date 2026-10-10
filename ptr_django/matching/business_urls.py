@@ -3,10 +3,12 @@ from django.urls import path
 from accounts import views as accounts
 
 from . import advertisers, business_auth, inquiries, logos, views
+from .chat_archive import archive_view
 from .chat_records import records_view
 from .workspace_api import offer_detail_view, workspace_view
 
 urlpatterns = [
+    path("chat-archive/", archive_view("business")),
     path("chat-records/", records_view("business")),
     path("workspace/", workspace_view("business")),
     path("offers/<uuid:offer_id>/", offer_detail_view("business")),

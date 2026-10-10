@@ -38,6 +38,7 @@ from .collaboration_state import (
 from .constants import PPL_TYPES
 from .models import (
     Brief,
+    ChatArchive,
     ChatPin,
     CollaborationProfile,
     InquiryThread,
@@ -282,6 +283,18 @@ def queries(user, side, params):
         ),
         _activity=Coalesce("_last_at", "updated_at"),
     )
+    if not params.get("thread"):
+        for_archive = params.get("archived") == "1"
+        offers = offers.alias(
+            _archived=Exists(
+                ChatArchive.objects.filter(offer=OuterRef("pk"), user=user, surface=side)
+            )
+        ).filter(_archived=for_archive)
+        inquiries = inquiries.alias(
+            _archived=Exists(
+                ChatArchive.objects.filter(inquiry=OuterRef("pk"), user=user, surface=side)
+            )
+        ).filter(_archived=for_archive)
     if params.get("mine") == "1":
         offers = offers.filter(_actor=side).exclude(_group="history")
         inquiries = inquiries.filter(_unread__gt=0)
@@ -651,6 +664,7 @@ def workspace_view(side):
                             params.get("mine", ""),
                             params.get("unread", ""),
                             params.get("attention", ""),
+                            params.get("archived", ""),
                         )
                     ).encode()
                 ).hexdigest()
@@ -719,6 +733,7 @@ def workspace_view(side):
                 "counts": counts,
                 "unread": unread,
                 "attention_counts": attention_counts,
+                "archive_supported": True,
             }
         )
 

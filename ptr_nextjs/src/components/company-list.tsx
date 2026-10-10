@@ -129,7 +129,7 @@ export function CompanyList({
         ? requested
         : selectedChannel || "",
     );
-  }, [selectedChannel]);
+  }, [selectedChannel, channels]);
   useEffect(() => {
     const sync = () => {
       const next = readAdvertiserParams(new URLSearchParams(window.location.search));
