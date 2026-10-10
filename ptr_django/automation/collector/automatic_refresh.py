@@ -3,6 +3,7 @@
 import re
 from datetime import datetime, timedelta
 
+from automation.automatic_contract import fingerprint
 from automation.collector.automatic_discovery import failed_page, ready
 from automation.collector.automatic_llm import LLMError
 from automation.collector.research import APIError, details
@@ -40,8 +41,13 @@ def schedule_refresh(store, run, remote, job, cache):
             or any(not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", v) for v in ids)
         ):
             raise LLMError("invalid_refresh_feed")
-        if next_cursor and (not ids or next_cursor != ids[-1] or next_cursor <= cursor):
+        # DB collation은 Python 문자열 순서와 다르다. 커서는 불투명하게
+        # 비교하고 이전 값의 비가역 지문으로 페이지 순환만 차단한다.
+        seen = set(feed.get("seen_cursor_fingerprints", []))
+        seen.add(fingerprint(cursor))
+        if next_cursor and (not ids or next_cursor != ids[-1] or fingerprint(next_cursor) in seen):
             raise LLMError("invalid_refresh_feed")
+        feed["seen_cursor_fingerprints"] = sorted(seen)
         for video_id in ids:
             previous = store.video(video_id)
             if previous is None or datetime.fromisoformat(
