@@ -61,6 +61,12 @@ just advertiser --mode purge
 
 ## 개발 검증
 
+### 알려진 채널 대량 확보
+
+worker는 분석 전에 실행 가능한 uploads 커서를 모두 진행한다. 검색·댓글·LLM 없이 공식 목록과 50개 이하 상세 배치만 사용하며, 한국어·유료 표시·기간 검증 후 적격 영상만 분석 대기열로 보낸다. 조회수 조건은 분석과 Django에서 재검증한다. 첫 backfill이 끝난 채널은 최신 목록을 24시간 후 다시 확인한다. 동일 기간의 이전 체크포인트를 인계하고 7일 완료가 90일 완료로 취급되지 않게 기간별 표식을 사용한다. 재시도/할당량 대기 중인 채널은 저장된 커서부터 재개한다. 별도 프로세스로 SQLite를 동시에 쓰지 않는다.
+
+`uploads_candidates`는 페이지에서 확보한 ID 슬롯 수로 중복을 포함한다. `uploads_detail_cache_hits`는 하루 내 공식 상세 재사용 수이며 수집 시각을 갱신하지 않는다. `uploads_pages`는 완료한 페이지 수, `uploads_channels`는 단계 시작 때 알려진 채널 수, `uploads_backfill_completed/pending`은 현재 기간의 채널 완료/미완료 수다. 새 공개 영상과 LLM 비용은 영수증·호출 원장에서 같은 시각 구간으로 별도 집계한다. 새 카운터를 허용하는 서버를 먼저 반영한 뒤 worker를 전환한다. DB 스키마·판정 캐시·공유 계약 버전은 바꾸지 않는다.
+
 ```bash
 just check-automation
 just check-docs
