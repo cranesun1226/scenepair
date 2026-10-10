@@ -11,8 +11,11 @@ async function room(page: Page, title: string) {
     .click();
   await page.getByRole("searchbox", { name: "상대·협업 찾기" }).fill(title);
   await page.locator(".chat-overview-card-main:visible").filter({ hasText: title }).click();
-  if (title.includes("정산 완료")) await expect(page.locator(".chat-closed")).toBeVisible();
-  else await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
+  if (title.includes("정산 완료")) {
+    await expect(page.getByText(/협업 완료 · 후속 대화 가능/)).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeEnabled();
+  } else
+    await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
 }
 
 async function geometry(page: Page) {

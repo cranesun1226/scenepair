@@ -11,7 +11,10 @@ export function mergeMessageWindow<T extends { id: number }>(
   const extending = previousGap !== null && first <= previousGap && last >= previousGap;
   const retained =
     previousGap !== null && !extending ? current.filter((item) => item.id > previousGap) : current;
-  const nextLoaded = retained.find((item) => item.id > (extending ? previousGap! : last));
+  // A newer detached window becomes the current history window; its earlier
+  // records remain available through normal backward pagination.
+  if (retained.length && first > retained.at(-1)!.id) return { messages: context, gapAfter: null };
+  const nextLoaded = retained.find((item) => item.id > (previousGap ?? 0));
   const gapAfter = nextLoaded && last < nextLoaded.id ? last : null;
   const messages = [
     ...new Map([...retained, ...context].map((item) => [item.id, item])).values(),
