@@ -389,3 +389,75 @@ class HomeTests(TestCase):
                 setattr(snapshot, field, original)
                 snapshot.save(update_fields=[field])
         self.assertEqual(self.client.get(f"/api/matching/advertisers/{entry.pk}/").status_code, 200)
+
+    def test_market_uses_all_public_videos_with_dates_and_unknown_channels(self):
+        old = self.today - timedelta(days=60)
+        _, old_items = self.company(
+            "누적 브랜드",
+            [("MARKET00001", "같은 이름", old), ("MARKET00002", "같은 이름", self.today)],
+        )
+        self.company("비공개", [("MARKET00003", "비공개", self.today)], False)
+        old_items[1].published_on = None
+        old_items[1].save()
+        data = self.client.get("/api/matching/home/").json()
+        market = data["market"]
+        self.assertEqual(market["videos"], 2)
+        self.assertEqual(market["undated_videos"], 1)
+        self.assertEqual(market["published_from"], (old - timedelta(days=1)).isoformat())
+        self.assertEqual(market["brands"][0]["channels"], 0)
+        self.assertEqual(market["brands"][0]["unknown_channel_videos"], 2)
+        self.assertEqual(sum(row["videos"] for row in market["activity"]), 1)
+        self.assertEqual(data["feed"]["items"][0]["video_id"], "MARKET00001")
+
+    def test_market_channel_ids_survive_renames_and_do_not_merge_same_names(self):
+        from automation.models import VideoSnapshot
+
+        _, items = self.company(
+            "채널 관계",
+            [
+                ("CHANNEL0001", "이름 A", self.today),
+                ("CHANNEL0002", "이름 B", self.today),
+                ("CHANNEL0003", "이름 A", self.today),
+            ],
+        )
+        for item, channel_id in zip(items, ["channel-a", "channel-a", "channel-b"], strict=True):
+            candidate = AdvertisingCandidate.objects.create(
+                video_id=item.url.rsplit("=", 1)[-1], url=item.url
+            )
+            VideoSnapshot.objects.create(
+                candidate=candidate,
+                channel_id=channel_id,
+                fetched_at=timezone.now(),
+                expires_at=timezone.now() + timedelta(days=30),
+            )
+            item.candidate = candidate
+            item.save()
+        # 채널명이 없어도 유효한 ID는 센다. 이름을 ID의 대리값으로 쓰지 않는다.
+        items[2].channel_name = ""
+        items[2].save()
+        market = self.client.get("/api/matching/home/").json()["market"]
+        self.assertEqual(market["brands"][0]["channels"], 2)
+        self.assertEqual(market["brands"][0]["videos"], 3)
+        self.assertEqual(market["brands"][0]["unknown_channel_videos"], 0)
+        self.assertEqual(
+            self.client.get("/api/matching/videos/", {"q": "이름 B"}).json()["total"], 1
+        )
+
+    def test_topic_results_match_normalized_counts_and_keep_other_brands(self):
+        _, automatic = self.observed_company()
+        automatic.keywords = ["선 크림", "선크림", "SPF"]
+        automatic.save()
+        self.company("함께 나온 브랜드", [("OBSERVE0001", "제작자", self.today)])
+        self.company("제목에만 선크림", [("TITLE000001", "선크림 채널", self.today)])
+        market = self.client.get("/api/matching/home/").json()["market"]
+        topic = next(row for row in market["topics"] if row["keyword"].replace(" ", "") == "선크림")
+        result = self.client.get("/api/matching/videos/", {"topic": topic["keyword"]}).json()
+        self.assertEqual(result["total"], topic["videos"])
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(len(result["videos"][0]["advertisers"]), 2)
+        automatic.active = False
+        automatic.save()
+        self.assertEqual(
+            self.client.get("/api/matching/videos/", {"topic": topic["keyword"]}).json()["total"], 0
+        )
+        self.assertEqual(self.client.get("/api/matching/home/").json()["market"]["topics"], [])

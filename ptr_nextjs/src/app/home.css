@@ -1,4 +1,4 @@
-/* 인플루언서 홈: 갱신 상태 → 내 할 일 → 새로 확인된 PPL → 브랜드 흐름. 브랜드 색은 우측 패널의 제안 버튼에만 쓴다. */
+/* 인플루언서 홈: 검색·주제 → PPL 영상 → 브랜드와 주제 분석. */
 .creator-home {
   container-type: inline-size;
   display: flex;
@@ -475,4 +475,199 @@
 .home-card-brand > span:not(.sr-only) {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* 홈은 첫 화면부터 영상이 보이고, 공개 표본의 관계 분석은 오른쪽에 이어진다. */
+.creator-home {
+  gap: var(--space-4);
+}
+.home-intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.home-topic-filters {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  padding-block: var(--space-1);
+}
+.home-topic-filters button {
+  flex: none;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--body);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.home-topic-filters button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
+}
+.creator-home .home-feed {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6) var(--space-4);
+}
+.home-card--compact {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+.home-card--compact > * {
+  grid-column: auto;
+}
+.home-card--compact .home-card-title {
+  min-height: 2.8em;
+  font-weight: 600;
+}
+.home-card--compact .home-card-meta {
+  overflow-wrap: anywhere;
+}
+.home-card-brand-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.home-card-brand-summary .home-card-brand {
+  max-width: 100%;
+  min-height: var(--control-height);
+  font-size: var(--text-xs);
+}
+.home-card-relations {
+  font-size: var(--text-xs);
+  min-width: 0;
+}
+.home-card-relations summary {
+  color: var(--muted);
+  min-height: var(--control-height);
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+.home-load-more {
+  align-self: center;
+}
+.home-mobile-analysis {
+  display: block;
+}
+.home-mobile-analysis > div {
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.home-analysis {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.home-analysis-scope,
+.home-analysis-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+.home-analysis .home-section-head h3 {
+  font-size: var(--text-md);
+}
+.home-analysis-sort {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.home-analysis-sort select {
+  max-width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--body);
+  font: inherit;
+}
+.home-analysis .home-rank button {
+  justify-content: space-between;
+  padding-inline: 0;
+}
+.home-analysis .home-rank strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.home-analysis .home-rank small {
+  line-height: 1.6;
+}
+.home-analysis .home-keywords button {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-inline: 0;
+}
+.home-readiness {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+.home-activity summary,
+.home-todo summary {
+  cursor: pointer;
+  min-height: var(--control-height);
+  font-size: var(--text-sm);
+}
+.home-activity ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+}
+.home-activity li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.home-activity meter {
+  width: 100%;
+}
+@media (min-width: 921px) {
+  .console--with-context:has(.creator-home) {
+    grid-template-columns: 248px minmax(0, 1fr) clamp(280px, 30vw, 420px);
+  }
+  .creator-home .home-mobile-analysis {
+    display: none;
+  }
+}
+@container (min-width: 760px) {
+  .creator-home .home-feed {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width: 299px) {
+  .creator-home .home-feed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.home-analysis-sort {
+  white-space: nowrap;
+}
+.home-analysis-sort select {
+  flex: 1;
+}
+
+.home-card--compact:has(.home-card-relations[open]) .home-card-brand-summary {
+  display: none;
 }
