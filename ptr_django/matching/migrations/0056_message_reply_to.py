@@ -3,6 +3,26 @@
 import django.db.models.deletion
 from django.db import migrations, models
 
+# The previous slot does not know reply_to. Its privacy deletion must still
+# remove the author's original while preserving the peer's reply.
+REPLY_DELETE_SQL = """
+DO $$
+DECLARE constraint_name text;
+BEGIN
+ SELECT c.conname INTO STRICT constraint_name
+ FROM pg_constraint c JOIN pg_attribute a
+   ON a.attrelid=c.conrelid AND c.conkey=ARRAY[a.attnum]::smallint[]
+ WHERE c.conrelid='matching_message'::regclass AND c.contype='f'
+   AND a.attname='reply_to_id';
+ EXECUTE format('ALTER TABLE matching_message DROP CONSTRAINT %I', constraint_name);
+ EXECUTE format(
+   'ALTER TABLE matching_message ADD CONSTRAINT %I FOREIGN KEY (reply_to_id) '
+   'REFERENCES matching_message(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED',
+   constraint_name
+ );
+END $$;
+"""
+
 
 class Migration(migrations.Migration):
     dependencies = [
@@ -21,4 +41,5 @@ class Migration(migrations.Migration):
                 to="matching.message",
             ),
         ),
+        migrations.RunSQL(REPLY_DELETE_SQL, migrations.RunSQL.noop),
     ]

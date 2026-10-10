@@ -122,6 +122,43 @@ class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
 
 @skipUnless(connection.vendor == "postgresql", "운영 PostgreSQL 호환성 검증")
 class RollingMigrationTests(IsolatedMigrationTests):
+    def test_previous_message_model_can_delete_original_without_deleting_peer_reply(self):
+        old = self.migrate("0054_reviewed_youtube_signup_handoff")
+        User = old.get_model("auth", "User")
+        author = User.objects.create(username="old-message-author")
+        peer = User.objects.create(username="new-reply-author")
+        channel = old.get_model("creators", "Channel").objects.create(
+            user_id=author.pk, youtube_id="rollback-reply-channel", next_sync_at=timezone.now()
+        )
+        company = old.get_model("matching", "CompanyDirectoryEntry").objects.create(
+            name="Rollback reply company"
+        )
+        inquiry = old.get_model("matching", "InquiryThread").objects.create(
+            channel_id=channel.pk, advertiser_id=company.pk, status="CLOSED"
+        )
+        OldMessage = old.get_model("matching", "Message")
+        original = OldMessage.objects.create(
+            inquiry_id=inquiry.pk, author_id=author.pk, side="creator", kind="TEXT", text="original"
+        )
+        new = self.migrate("0057_chatarchive")
+        NewMessage = new.get_model("matching", "Message")
+        reply = NewMessage.objects.create(
+            inquiry_id=inquiry.pk,
+            author_id=peer.pk,
+            side="business",
+            kind="TEXT",
+            text="peer reply",
+            reply_to_id=original.pk,
+        )
+        # The previous withdrawal ORM has no knowledge of the new self-FK.
+        OldMessage.objects.filter(author_id=author.pk, kind="TEXT").delete()
+        with connection.cursor() as cursor:
+            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        reply.refresh_from_db()
+        self.assertIsNone(reply.reply_to_id)
+        self.assertEqual(reply.text, "peer reply")
+        self.assertFalse(NewMessage.objects.filter(pk=original.pk).exists())
+
     def test_existing_collaboration_prices_mark_creator_as_previously_onboarded(self):
         executor = MigrationExecutor(connection)
         latest = executor.loader.graph.leaf_nodes()
