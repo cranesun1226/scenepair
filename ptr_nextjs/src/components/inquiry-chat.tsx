@@ -667,6 +667,7 @@ export function InquiryChat({
                       archived: !!room.archived,
                       canArchive: !room.open,
                       onChanged: (archived) => {
+                        accessEpoch.current++;
                         const current = roomRef.current;
                         if (current) {
                           const next = { ...current, archived };

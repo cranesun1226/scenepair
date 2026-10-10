@@ -466,6 +466,16 @@ class AdvertiserTests(TestCase):
         self.assertEqual(self.pitch().status_code, 400)
         self.assertFalse(MatchOffer.objects.exists())
 
+    def test_completed_offer_rejects_operator_outreach(self):
+        self.pitch()
+        offer = MatchOffer.objects.get()
+        offer.status = "CONFIRMED"
+        offer.progress = "SETTLED"
+        offer.save(update_fields=["status", "progress"])
+        with self.assertRaises(ValidationError):
+            record_outreach(self.operator, offer.pk, method="EMAIL", contact="synthetic")
+        self.assertFalse(OutreachRecord.objects.filter(offer=offer).exists())
+
     def test_actual_delivery_response_and_contact_privacy(self):
         self.pitch()
         offer = MatchOffer.objects.get()

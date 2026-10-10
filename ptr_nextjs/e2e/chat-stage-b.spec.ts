@@ -109,7 +109,7 @@ for (const side of ["creator", "business"] as const) {
     const href = await materials
       .getByRole("link", { name: "qa-guide.txt", exact: true })
       .getAttribute("href");
-    expect((await page.request.get(href!)).ok()).toBe(true);
+    expect((await page.request.get(new URL(href!, page.url()).href)).ok()).toBe(true);
     await page.keyboard.press("Escape");
     await page.route("**/chat-records/", (route) =>
       route.fulfill({
@@ -130,3 +130,110 @@ for (const side of ["creator", "business"] as const) {
     await expect(page.locator(".chat-reply-preview")).toHaveCount(0);
   });
 }
+
+test("B 지연 폴링 이후에도 검색 원문 구간 유지", async ({ page }) => {
+  await creatorLogin(page);
+  const { root, prefix, offer } = await roomFor(page, "creator", "QA 정산 완료 · 이력");
+  const endpoint = `${root}/api/${prefix}/offers/${offer.id}/room/`;
+  const token = await csrf(page, "creator");
+  expect(
+    (
+      await page.request.post(endpoint + "messages/", {
+        headers: { "X-CSRFToken": token },
+        data: { text: "폴링 회귀 마지막 메시지", client_key: `poll-${Date.now()}` },
+      })
+    ).ok(),
+  ).toBe(true);
+  const original = (await (await page.request.get(endpoint)).json()).room;
+  const target = original.messages.find(
+    (message: { kind: string; text: string }) =>
+      message.kind === "TEXT" && message.text.includes("QA"),
+  );
+  expect(target).toBeTruthy();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let delayed = false;
+  await page.route(`${endpoint}**`, async (route) => {
+    if (
+      route.request().method() !== "GET" ||
+      new URL(route.request().url()).pathname !== new URL(endpoint).pathname
+    )
+      return route.continue();
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has("after")) {
+      delayed = true;
+      await held;
+      return route.fulfill({ json: { room: { ...original, messages: [], has_newer: false } } });
+    }
+    return route.fulfill({
+      json: { room: { ...original, messages: original.messages.slice(-1), has_more: true } },
+    });
+  });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "대화 검색", exact: true })).toBeVisible();
+  await expect.poll(() => delayed).toBe(true);
+  await expect(page.locator(`[data-message-id="${target.id}"]`)).toHaveCount(0);
+  await page.getByRole("button", { name: "대화 검색", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "대화 검색", exact: true });
+  await dialog.getByLabel("일반 메시지 검색").fill(target.text);
+  await dialog.getByRole("button", { name: "검색", exact: true }).click();
+  await dialog.getByRole("button", { name: "대화에서 보기", exact: true }).click();
+  await expect(page.locator(`[data-message-id="${target.id}"]`)).toBeVisible();
+  const response = page.waitForResponse(
+    (res) => res.url().startsWith(endpoint) && new URL(res.url()).searchParams.has("after"),
+  );
+  release();
+  await response;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+  await expect(page.locator(`[data-message-id="${target.id}"]`)).toBeVisible();
+});
+
+test("B 지연 폴링은 확정한 보관 상태를 되돌리지 않는다", async ({ page }) => {
+  await creatorLogin(page);
+  const { root, prefix, offer } = await roomFor(page, "creator", "QA 정산 완료 · 이력");
+  const endpoint = `${root}/api/${prefix}/offers/${offer.id}/room/`;
+  const original = (await (await page.request.get(endpoint)).json()).room;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let delayed = false;
+  await page.route(`${endpoint}**`, async (route) => {
+    if (
+      route.request().method() !== "GET" ||
+      new URL(route.request().url()).pathname !== new URL(endpoint).pathname
+    )
+      return route.continue();
+    if (new URL(route.request().url()).searchParams.has("after")) {
+      delayed = true;
+      await held;
+      return route.fulfill({ json: { room: { ...original, messages: [], has_newer: false } } });
+    }
+    return route.fulfill({ json: { room: original } });
+  });
+  await page.reload();
+  await expect.poll(() => delayed).toBe(true);
+  await page.getByRole("button", { name: "목록에서 보관", exact: true }).click();
+  await expect(page.getByRole("button", { name: "목록에 복원", exact: true })).toBeVisible();
+  const response = page.waitForResponse(
+    (res) => res.url().startsWith(endpoint) && new URL(res.url()).searchParams.has("after"),
+  );
+  release();
+  await response;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await expect(page.getByRole("button", { name: "목록에 복원", exact: true })).toBeVisible();
+  await page.unroute(`${endpoint}**`);
+  await page.getByRole("button", { name: "목록에 복원", exact: true }).click();
+});

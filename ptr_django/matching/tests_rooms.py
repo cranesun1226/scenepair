@@ -486,6 +486,25 @@ class RoomTests(TestCase):
             self.message(self.creator, "중단 후 금지", business=False).status_code, 400
         )
 
+    def test_completed_offer_rejects_contact_mutation(self):
+        self.offer.progress = "SETTLED"
+        self.offer.save(update_fields=["progress"])
+        for client, prefix in ((self.brand, "business"), (self.creator, "matching")):
+            response = self.post(
+                client,
+                f"/api/{prefix}/offers/{self.offer.pk}/action/",
+                {"action": "contact", "consent": False},
+            )
+            self.assertEqual(response.status_code, 400)
+
+    def test_completed_offer_rejects_operator_brief_form(self):
+        from .admin import BriefAdminForm
+
+        self.offer.progress = "SETTLED"
+        self.offer.save(update_fields=["progress"])
+        form = BriefAdminForm(data={"offer": str(self.offer.pk), "key_points": "재개 불가"})
+        self.assertFalse(form.is_valid())
+
     def test_settled_legacy_offer_without_closed_at_remains_read_only(self):
         MatchOffer.objects.filter(pk=self.offer.pk).update(progress="SETTLED", closed_at=None)
         room = self.room(self.creator, business=False).json()["room"]

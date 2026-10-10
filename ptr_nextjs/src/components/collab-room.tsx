@@ -257,10 +257,10 @@ export function CollabRoom({
       let contextChanged = false;
       let summaryChanged = false;
       for (;;) {
-        const previous = roomRef.current;
+        const requestedRoom = roomRef.current;
         const params = new URLSearchParams({ history: "paged" });
         if (cursor) params.set("after", String(cursor));
-        if (previous && cursor === contextAfter) params.set("include_context", "0");
+        if (requestedRoom && cursor === contextAfter) params.set("include_context", "0");
         const data = await matchingApi<{ room: Room }>(
           `${endpoint}?${params}`,
           undefined,
@@ -268,6 +268,8 @@ export function CollabRoom({
           signal,
         );
         if (!activeRef.current || signal.aborted || version !== mutationVersion.current) return;
+        // Search/context navigation can update messages while this request is pending.
+        const previous = roomRef.current;
         if (!previous) {
           lastReadRef.current = data.room.last_read;
           markedRef.current = data.room.last_read;
@@ -881,6 +883,7 @@ export function CollabRoom({
                     archived: !!room.archived,
                     canArchive: !room.open,
                     onChanged: (archived) => {
+                      mutationVersion.current++;
                       const current = roomRef.current;
                       if (current) {
                         const next = { ...current, archived };

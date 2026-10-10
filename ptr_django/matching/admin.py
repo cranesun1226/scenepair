@@ -23,6 +23,7 @@ from config.admin_mixins import (
 )
 from config.analytics import capture_event, current_analytics_id
 
+from .collaboration_state import is_closed_offer
 from .identity_handoff import handoff_fields
 from .models import (
     Brief,
@@ -1053,7 +1054,7 @@ class BriefAdminForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         offer = data.get("offer")
-        if offer and (offer.status != MatchOffer.Status.CONFIRMED or offer.closed_at is not None):
+        if offer and (offer.status != MatchOffer.Status.CONFIRMED or is_closed_offer(offer)):
             raise forms.ValidationError(
                 "조건이 확정되어 진행 중인 협업에만 가이드를 전달할 수 있습니다."
             )

@@ -11,3 +11,10 @@ test("오래된 원문으로 이동할 때 최신 기록까지 생긴 빈 구간
   assert.equal(last.gapAfter, null);
   assert.equal(last.messages.length, 150);
 });
+test("다른 원문 구간으로 이동하면 이전 분리 구간을 교체하고 생략된 기록을 연속으로 표시하지 않는다", () => {
+  const first = mergeMessageWindow(rows(500, 550), rows(1, 41), null);
+  const next = mergeMessageWindow(first.messages, rows(200, 240), first.gapAfter);
+  assert.equal(next.messages[0].id, 200);
+  assert.equal(next.gapAfter, 240);
+  assert.equal(next.messages.length, 92);
+});

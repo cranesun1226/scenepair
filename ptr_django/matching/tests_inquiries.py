@@ -101,9 +101,9 @@ class InquiryTests(TestCase):
         reply = self.post(
             self.creator,
             f"matching/inquiries/{inquiry_id}/room/messages/",
-            {"text": "문의 답장", "client_key": "inquiry-reply", "reply_to": target},
+            {"text": "문의 답장", "client_key": str(uuid.uuid4()), "reply_to": target},
         )
-        self.assertEqual(reply.status_code, 201)
+        self.assertEqual(reply.status_code, 201, reply.content)
         self.assertEqual(reply.json()["message"]["reply_to"]["id"], target)
         self.assertEqual(
             self.post(
@@ -133,7 +133,7 @@ class InquiryTests(TestCase):
             self.post(
                 self.creator,
                 f"matching/inquiries/{inquiry_id}/room/messages/",
-                {"text": "닫힌 문의", "client_key": "closed-inquiry"},
+                {"text": "닫힌 문의", "client_key": str(uuid.uuid4())},
             ).status_code,
             400,
         )

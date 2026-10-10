@@ -833,7 +833,7 @@ export function OfferCard({
                         type="checkbox"
                         className="check"
                         checked={offer.contact_consent}
-                        disabled={busy}
+                        disabled={busy || chatSectionKey(offer) === "history"}
                         onChange={(e) => void act("contact", { consent: e.target.checked })}
                       />
                       <span>

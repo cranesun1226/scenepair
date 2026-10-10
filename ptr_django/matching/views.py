@@ -1491,11 +1491,7 @@ def offer_action_view(side):
         action = data.get("action")
         if action == "revoke_share":
             return error("FEATURE_REMOVED", 410)
-        if offer.closed_at or (
-            offer.status in ["APPLIED", "SENT", "COUNTER", "INTERESTED"]
-            and offer.expires_at
-            and offer.expires_at <= timezone.now()
-        ):
+        if is_closed_offer(offer):
             raise ValidationError("종료되었거나 검토 기한이 지난 제안입니다.")
         member = offer.business
         peer = offer.channel.user if side == "business" else member.user if member else None
