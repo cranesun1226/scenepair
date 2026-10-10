@@ -1,4 +1,5 @@
 "use client";
+import { refreshedPageItems } from "@/lib/chat-pages";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { message } from "@/lib/creator-api";
@@ -183,31 +184,14 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
           );
           setViews((current) => {
             const groups = { ...current[mode].groups };
-            const incomingIds = new Set(
-              Object.values(data.groups).flatMap(
-                (page) => page?.items.map((item) => item.id) || [],
-              ),
-            );
             for (const [key, page] of Object.entries(data.groups)) {
               if (!page) continue;
               const groupKey = key as WorkspaceGroup;
               const incoming = page.items.map(summaryItem);
               const old = current[mode].groups[groupKey];
-              const tail =
-                !more && page.next_cursor
-                  ? (old?.items.slice(limit) || []).filter((item) => !incomingIds.has(item.id))
-                  : [];
               groups[groupKey] = {
                 ...page,
-                next_cursor: tail.length ? old!.next_cursor : page.next_cursor,
-                items: [
-                  ...new Map(
-                    [...(more ? old?.items || [] : []), ...incoming, ...tail].map((item) => [
-                      item.id,
-                      item,
-                    ]),
-                  ).values(),
-                ].sort(recentFirst),
+                items: refreshedPageItems(old?.items || [], incoming, more).sort(recentFirst),
               };
             }
             loadedAt.current[mode] = Date.now();
