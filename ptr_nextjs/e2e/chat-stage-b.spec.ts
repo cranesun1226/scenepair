@@ -236,4 +236,6 @@ test("B 지연 폴링은 확정한 보관 상태를 되돌리지 않는다", asy
   await expect(page.getByRole("button", { name: "목록에 복원", exact: true })).toBeVisible();
   await page.unroute(`${endpoint}**`);
   await page.getByRole("button", { name: "목록에 복원", exact: true }).click();
+  await expect(page.getByRole("button", { name: "목록에서 보관", exact: true })).toBeVisible();
+  expect((await (await page.request.get(endpoint)).json()).room.archived).toBe(false);
 });
