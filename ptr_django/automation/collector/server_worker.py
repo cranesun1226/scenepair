@@ -29,6 +29,10 @@ class Stopped(Exception):
     pass
 
 
+class Interrupted(Exception):
+    """프로세스 교체 시 남은 작업을 다음 worker에 인계한다."""
+
+
 SHUTDOWN = threading.Event()
 
 
@@ -58,7 +62,7 @@ class LeaseHeartbeat:
             if self.failure is not None:
                 raise self.failure
             if SHUTDOWN.is_set():
-                raise Stopped()
+                raise Interrupted()
             self.stats = dict(stats)
             now = time.monotonic()
             if checkpoint is None:
@@ -176,13 +180,45 @@ def process(remote, job, directory, settings, client_factory=build_client):
 
         credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
         checkpoint = job.get("checkpoint", {})
+        baseline = dict(job.get("stats", {}))
+
+        def reported_stats(stats):
+            # 이번 점유의 카운터는 매 보고마다 같은 기준값에 더한다.
+            # 대기열 크기·동시성처럼 현재 상태인 값은 누적하지 않는다.
+            gauges = {
+                "analysis_pending",
+                "analysis_retrying",
+                "analysis_inflight",
+                "analysis_concurrency",
+                "batch_pending",
+                "discovered",
+                "uploads_channels",
+                "uploads_backfill_completed",
+                "uploads_backfill_pending",
+            }
+            values = {**baseline, "analysis_inflight": 0}
+            for key, value in stats.items():
+                previous = baseline.get(key, 0)
+                values[key] = (
+                    value
+                    if key in gauges
+                    else max(previous, value)
+                    if key == "analysis_peak_inflight"
+                    else previous + value
+                )
+            return values
 
         def heartbeat(stats, value=None):
             if value:
                 checkpoint.update(value)
             response = remote.post(
                 "heartbeat",
-                {**credentials, **capabilities(), "checkpoint": checkpoint, "stats": stats},
+                {
+                    **credentials,
+                    **capabilities(),
+                    "checkpoint": checkpoint,
+                    "stats": reported_stats(stats),
+                },
             )
             Path("/tmp/collector-progress").write_text(str(time.time()))
             if response.get("stop"):
@@ -193,6 +229,7 @@ def process(remote, job, directory, settings, client_factory=build_client):
         from automation.collector.automatic_limits import AutomaticBudget
 
         budget = AutomaticBudget(heartbeat)
+        interrupted = False
         with Store(Path(directory) / "automatic") as store, store.locked():
             with LeaseHeartbeat(heartbeat, budget.stats) as pulse:
                 budget.heartbeat = pulse
@@ -208,10 +245,21 @@ def process(remote, job, directory, settings, client_factory=build_client):
                     pulse(budget.stats)
                 except Stopped:
                     status, reason = "STOPPED", "operator_stopped"
+                except Interrupted:
+                    # 이전 서버도 이해하는 종료 상태를 사용한다. 새 서버는 같은
+                    # 작업을 즉시 인계하고, 이전 서버는 기존 부분 작업 예약을 따른다.
+                    status, reason, interrupted = "PARTIAL", "network_error", True
                 except APIError as exc:
                     status, reason = _api_failure_outcome(exc)
             remote.post(
-                "finish", {**credentials, "status": status, "reason": reason, "stats": budget.stats}
+                "finish",
+                {
+                    **credentials,
+                    "status": status,
+                    "reason": reason,
+                    "stats": reported_stats(budget.stats),
+                    **({"interrupted": True} if interrupted else {}),
+                },
             )
         return
     # 종료된 수집·기업 조사 작업은 외부 요청과 outbox 재전송 없이 닫는다.

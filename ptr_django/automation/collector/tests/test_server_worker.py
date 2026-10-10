@@ -106,3 +106,80 @@ def test_heartbeat_snapshots_and_throttles_without_suppressing_failure():
     pulse.failure = Stopped()
     with pytest.raises(Stopped):
         pulse(stats)
+
+
+@pytest.mark.parametrize("shutdown", [False, True])
+def test_process_shutdown_hands_off_but_operator_stop_stays_stopped(
+    tmp_path, monkeypatch, shutdown
+):
+    from automation.collector import automatic_worker, server_worker
+
+    event = server_worker.threading.Event()
+    if shutdown:
+        event.set()
+    monkeypatch.setattr(server_worker, "SHUTDOWN", event)
+    monkeypatch.setattr(automatic_worker, "run_automatic", Mock(return_value=("COMPLETE", "")))
+    remote = Mock()
+    remote.post.return_value = {"stop": not shutdown}
+    process(
+        remote,
+        {"kind": "automatic", "id": "auto-job", "lease_token": "lease"},
+        tmp_path,
+        SimpleNamespace(youtube_api_key="synthetic"),
+        lambda key: Mock(),
+    )
+    finish = [call.args[1] for call in remote.post.call_args_list if call.args[0] == "finish"]
+    assert len(finish) == 1
+    if shutdown:
+        assert (finish[0]["status"], finish[0]["reason"]) == ("PARTIAL", "network_error")
+        assert finish[0]["interrupted"] is True
+    else:
+        assert (finish[0]["status"], finish[0]["reason"]) == ("STOPPED", "operator_stopped")
+        assert "interrupted" not in finish[0]
+
+
+def test_handoff_stats_add_counters_but_replace_live_gauges(tmp_path, monkeypatch):
+    from automation.collector import automatic_worker
+
+    def runner(remote, job, store, client, budget, pulse):
+        pulse(budget.stats, {"run_id": "same-run"})
+        budget.stats.update(
+            api_calls=2,
+            llm_input_tokens=5,
+            analysis_pending=3,
+            analysis_inflight=0,
+            analysis_peak_inflight=2,
+        )
+        pulse(budget.stats, {"run_id": "next-checkpoint"})
+        return "PARTIAL", "analysis_pending"
+
+    monkeypatch.setattr(automatic_worker, "run_automatic", runner)
+    remote = Mock()
+    remote.post.return_value = {"stop": False}
+    process(
+        remote,
+        {
+            "kind": "automatic",
+            "id": "auto-job",
+            "lease_token": "lease",
+            "stats": {
+                "api_calls": 9,
+                "videos": 12,
+                "llm_input_tokens": 100,
+                "analysis_pending": 10,
+                "analysis_inflight": 8,
+                "analysis_peak_inflight": 8,
+            },
+        },
+        tmp_path,
+        SimpleNamespace(youtube_api_key="synthetic"),
+        lambda key: Mock(),
+    )
+    reported = [call.args[1]["stats"] for call in remote.post.call_args_list]
+    assert all(s["api_calls"] >= 9 and s["llm_input_tokens"] >= 100 for s in reported)
+    assert reported[-1]["api_calls"] == 11
+    assert reported[-1]["videos"] == 12
+    assert reported[-1]["llm_input_tokens"] == 105
+    assert reported[-1]["analysis_pending"] == 3
+    assert reported[-1]["analysis_inflight"] == 0
+    assert reported[-1]["analysis_peak_inflight"] == 8

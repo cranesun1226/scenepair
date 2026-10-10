@@ -148,6 +148,10 @@ def schedule_if_due():
     require_manager(actor)
     # 부분 수집은 같은 체크포인트로 재개하며 새 영상 구간은 worker가 우선 추가한다.
     prior = CollectionJob.objects.filter(kind="automatic").order_by("-created_at").first()
+    # 수동 중지는 운영자가 명시적으로 재개할 때까지 유지한다.
+    # 프로세스 교체는 finish에서 같은 작업을 QUEUED로 인계한다.
+    if prior and prior.status == "STOPPED":
+        return
     if (
         prior
         and prior.status == "FAILED"
