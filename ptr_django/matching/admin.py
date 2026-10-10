@@ -31,6 +31,7 @@ from .models import (
     BusinessAuthAttempt,
     BusinessLogo,
     ChannelAudienceSlice,
+    ChatArchive,
     ChatPin,
     CollaborationPrice,
     CollaborationProfile,
@@ -919,6 +920,19 @@ class ChatPinAdmin(ReadOnlyAdmin):
     date_hierarchy = "created_at"
 
     @admin.display(description="고정 대화")
+    def target_link(self, obj):
+        return admin_change_link(obj.offer or obj.inquiry)
+
+
+@admin.register(ChatArchive)
+class ChatArchiveAdmin(ReadOnlyAdmin):
+    list_display = ["user", "surface", "target_link", "created_at"]
+    list_filter = ["surface"]
+    search_fields = ["user__username", "offer__advertiser__name"]
+    list_select_related = ["user", "offer", "inquiry"]
+    date_hierarchy = "created_at"
+
+    @admin.display(description="보관 대화")
     def target_link(self, obj):
         return admin_change_link(obj.offer or obj.inquiry)
 
