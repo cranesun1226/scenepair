@@ -46,6 +46,8 @@ import {
 import { ReportButton } from "./safety-report";
 import { DisclosureSummary, Badge, EmptyState } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
+import { ChatRecords, type RecordActions } from "./chat-records";
+import type { ReplyQuote } from "@/lib/matching-api";
 import { ChatComposer } from "./chat-composer";
 import { ChatBubble, MessageTime, UnreadDivider, messageDate } from "./chat-message";
 import { ExternalResourceLink } from "./external-resource-link";
@@ -105,7 +107,12 @@ function secondsLabel(seconds: number | null) {
 function messageFiles(message: RoomMessage): RoomFile[] {
   return Array.isArray(message.payload.files) ? (message.payload.files as RoomFile[]) : [];
 }
-export type RoomDraft = { text: string; files: RoomFile[]; pending: PendingMessage | null };
+export type RoomDraft = {
+  text: string;
+  files: RoomFile[];
+  pending: PendingMessage | null;
+  reply?: ReplyQuote | null;
+};
 export type CollabRoomActions = { openAction: (key: string) => boolean; closeDetails: () => void };
 type ContextPanel = { title: string; content: ReactNode | ((room: Room) => ReactNode) };
 
@@ -146,6 +153,8 @@ export function CollabRoom({
   const [text, setText] = useState(draft?.text || "");
   const [files, setFiles] = useState<RoomFile[]>(draft?.files || []);
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
+  const [reply, setReply] = useState<ReplyQuote | null>(draft?.reply || null);
+  const records = useRef<RecordActions | null>(null);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [reconciling, setReconciling] = useState(false);
@@ -178,7 +187,7 @@ export function CollabRoom({
   const refreshRef = useRef<(() => Promise<void>) | undefined>(undefined);
   const olderRequest = useRef<AbortController | undefined>(undefined);
   const mutationVersion = useRef(0);
-  const currentDraft = useRef<RoomDraft>({ text, files, pending });
+  const currentDraft = useRef<RoomDraft>({ text, files, pending, reply });
   const prefix = side === "business" ? "business" : "matching";
   const endpoint = prefix + "/offers/" + offer.id + "/room/";
   useEffect(() => {
@@ -228,9 +237,9 @@ export function CollabRoom({
     return () => clearTimeout(timer);
   }, [metricsAccess?.state, metricsAccess?.expires_at, room?.publication?.metrics_at]);
   useEffect(() => {
-    currentDraft.current = { text, files, pending };
+    currentDraft.current = { text, files, pending, reply };
     draftRef.current?.(currentDraft.current);
-  }, [text, files, pending]);
+  }, [text, files, pending, reply]);
   useEffect(() => {
     onReady?.(room && !reconciling ? offer.id : "");
     return () => onReady?.("");
@@ -676,13 +685,14 @@ export function CollabRoom({
       text,
       files.map((item) => item.id),
       () => crypto.randomUUID(),
+      reply?.id,
     );
     mutationVersion.current += 1;
     sendingRef.current = true;
     setSending(true);
     setPending(message);
     setSendError("");
-    draftRef.current?.({ text, files, pending: message });
+    draftRef.current?.({ text, files, pending: message, reply });
     try {
       const result = await matchingApi<{ message: RoomMessage }>(
         endpoint + "messages/",
@@ -702,6 +712,7 @@ export function CollabRoom({
         setRoom(next);
       }
       setText("");
+      setReply(null);
       setFiles([]);
       setPending(null);
       setAttachmentError("");
@@ -855,6 +866,35 @@ export function CollabRoom({
       <div className="chat-conversation">
         {header}
         {notice}
+        {room.record_tools ? (
+          <ChatRecords
+            thread={"offer:" + offer.id}
+            prefix={prefix}
+            csrf={csrf}
+            fileHref={fileHref}
+            actionRef={records}
+            onSubmission={(id) => openDetail("submission", id)}
+            onJump={(messages, id, hasOlder) => {
+              nearBottomRef.current = false;
+              const current = roomRef.current;
+              if (!current) return;
+              const next = {
+                ...current,
+                messages: mergeRoomMessages(messages, current.messages),
+                has_more: hasOlder || current.has_more,
+              };
+              roomRef.current = next;
+              setRoom(next);
+              requestAnimationFrame(() => {
+                const node = scrollRef.current?.querySelector<HTMLElement>(
+                  `[data-message-id="${id}"]`,
+                );
+                node?.scrollIntoView({ block: "center" });
+                node?.focus({ preventScroll: true });
+              });
+            }}
+          />
+        ) : null}
         {room.followup_at ? (
           <div className="notice">
             <p role="status">협업 완료 · 후속 대화 가능. 확정한 협업 기록은 유지됩니다.</p>
@@ -911,7 +951,7 @@ export function CollabRoom({
             intro
           )}
           {room.messages.map((message, index) => (
-            <div className="chat-entry" data-message-id={message.id} key={message.id}>
+            <div className="chat-entry" tabIndex={-1} data-message-id={message.id} key={message.id}>
               {!index ||
               messageDate(message.created_at) !==
                 messageDate(room.messages[index - 1].created_at) ? (
@@ -931,6 +971,21 @@ export function CollabRoom({
                 unreadMarker={firstUnread === message.id}
                 peerUnread={message.mine && message.id > room.peer_last_read}
                 fileHref={fileHref}
+                onReply={
+                  room.record_tools && conversationOpen && !pending && !sending && !reconciling
+                    ? (message) => {
+                        setReply({
+                          id: message.id,
+                          side: message.side,
+                          text: message.text.slice(0, 160) || "첨부 자료",
+                        });
+                        scrollRef.current?.parentElement
+                          ?.querySelector<HTMLTextAreaElement>("textarea")
+                          ?.focus();
+                      }
+                    : undefined
+                }
+                onJump={(id) => records.current?.jump(id)}
               />
             </div>
           ))}
@@ -953,6 +1008,19 @@ export function CollabRoom({
           >
             <ChatIcon name="down" />새 메시지
           </button>
+        ) : null}
+        {reply ? (
+          <div className="chat-reply-preview">
+            <small>{SIDE_LABELS[reply.side]}에게 답장</small>
+            <p>{reply.text}</p>
+            <button
+              className="button quiet"
+              disabled={!!pending || sending}
+              onClick={() => setReply(null)}
+            >
+              인용 취소
+            </button>
+          </div>
         ) : null}
         <ChatComposer
           text={text}
@@ -1257,6 +1325,8 @@ function RoomEntry({
   unreadMarker,
   peerUnread,
   fileHref,
+  onReply,
+  onJump,
 }: {
   message: RoomMessage;
   room: Room;
@@ -1264,6 +1334,8 @@ function RoomEntry({
   unreadMarker: boolean;
   peerUnread: boolean;
   fileHref: (id: string) => string;
+  onReply?: (message: RoomMessage) => void;
+  onJump?: (id: number) => void;
 }) {
   const files = messageFiles(message);
   const content = (
@@ -1283,7 +1355,14 @@ function RoomEntry({
           </div>
         </div>
       ) : (
-        <ChatBubble message={message} files={files} fileHref={fileHref} unread={peerUnread} />
+        <ChatBubble
+          message={message}
+          files={files}
+          fileHref={fileHref}
+          unread={peerUnread}
+          onReply={onReply}
+          onJump={onJump}
+        />
       )}
     </>
   );

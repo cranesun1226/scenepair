@@ -40,11 +40,15 @@ export function ChatBubble({
   unread,
   files = [],
   fileHref,
+  onReply,
+  onJump,
 }: {
   message: RoomMessage;
   unread?: boolean;
   files?: RoomFile[];
   fileHref?: (id: string) => string;
+  onReply?: (message: RoomMessage) => void;
+  onJump?: (id: number) => void;
 }) {
   const sides: Record<string, string> = {
     operator: "포투런",
@@ -54,6 +58,12 @@ export function ChatBubble({
   return (
     <div className={`room-bubble${message.mine ? " mine" : ""}`}>
       {!message.mine ? <small className="room-side">{sides[message.side]}</small> : null}
+      {message.reply_to ? (
+        <button className="chat-quote" onClick={() => onJump?.(message.reply_to!.id)}>
+          <small>{sides[message.reply_to.side]}에게 답장</small>
+          <span>{message.reply_to.text}</span>
+        </button>
+      ) : null}
       {message.text ? <p>{message.text}</p> : null}
       {files.length && fileHref ? (
         <div className="room-files">
@@ -69,6 +79,11 @@ export function ChatBubble({
         </div>
       ) : null}
       <MessageTime value={message.created_at} unread={unread} />
+      {onReply ? (
+        <button className="chat-reply-button" onClick={() => onReply(message)}>
+          답장
+        </button>
+      ) : null}
     </div>
   );
 }

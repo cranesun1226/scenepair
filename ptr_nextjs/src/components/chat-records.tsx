@@ -1,0 +1,320 @@
+"use client";
+
+import { useEffect, useRef, useState, type Ref } from "react";
+import { matchingApi, type RoomFile, type RoomMessage } from "@/lib/matching-api";
+import { ApiError, timestamp, resetProtectedState } from "@/lib/creator-api";
+import { Modal, EmptyState } from "./ui";
+import { ExternalResourceLink } from "./external-resource-link";
+
+export type RecordActions = { jump: (id: number) => void };
+type Material = {
+  file?: RoomFile;
+  url?: string;
+  label?: string;
+  source: string;
+  side: string;
+  created_at: string;
+  message_id: number | null;
+  submission_id?: number | null;
+};
+const SIDES: Record<string, string> = {
+  business: "광고주",
+  creator: "인플루언서",
+  operator: "포투런",
+};
+
+export function ChatRecords({
+  thread,
+  prefix,
+  csrf,
+  fileHref,
+  onJump,
+  onSubmission,
+  actionRef,
+}: {
+  thread: string;
+  prefix: string;
+  csrf: string;
+  fileHref: (id: string) => string;
+  onJump: (messages: RoomMessage[], target: number, hasOlder: boolean) => void;
+  onSubmission?: (id: number) => void;
+  actionRef?: Ref<RecordActions>;
+}) {
+  const [mode, setMode] = useState<"" | "search" | "files" | "links">("");
+  const [query, setQuery] = useState("");
+  const [searched, setSearched] = useState(false);
+  const [items, setItems] = useState<(RoomMessage | Material)[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const request = useRef<AbortController | null>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  const mounted = useRef(true);
+  const [denied, setDenied] = useState(false);
+  const fail = (error: unknown) => {
+    if (
+      error instanceof ApiError &&
+      ["NOT_FOUND", "LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED"].includes(error.code)
+    ) {
+      setItems([]);
+      setQuery("");
+      setCursor(null);
+      setMode("");
+      setDenied(true);
+      resetProtectedState(error.code);
+    } else setError((error as Error).message);
+  };
+  useEffect(() => {
+    mounted.current = true;
+    const clear = () => {
+      request.current?.abort();
+      setItems([]);
+      setQuery("");
+      setMode("");
+      setCursor(null);
+      setDenied(true);
+    };
+    window.addEventListener("porturun:access-reset", clear);
+    return () => {
+      mounted.current = false;
+      request.current?.abort();
+      window.removeEventListener("porturun:access-reset", clear);
+    };
+  }, [thread, csrf]);
+  async function jump(id: number) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await matchingApi<{ items: RoomMessage[]; has_older: boolean }>(
+        prefix + "/chat-records/",
+        csrf,
+        { thread, operation: "context", message_id: id },
+        controller.signal,
+      );
+      if (controller.signal.aborted || !mounted.current) return;
+      setMode("");
+      setItems([]);
+      onJump(result.items, id, result.has_older);
+    } catch (error) {
+      if (!controller.signal.aborted && mounted.current) fail(error);
+    } finally {
+      if (!controller.signal.aborted && mounted.current) setBusy(false);
+    }
+  }
+  // Expose only the scoped context query, never cached quote text as a source of access.
+  useEffect(() => {
+    const actions = { jump: (id: number) => void jump(id) };
+    if (typeof actionRef === "function") {
+      actionRef(actions);
+      return () => {
+        actionRef(null);
+      };
+    }
+    if (actionRef) {
+      actionRef.current = actions;
+      return () => {
+        actionRef.current = null;
+      };
+    }
+  });
+  async function load(nextMode: "search" | "files" | "links", nextCursor: string | null = null) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await matchingApi<{
+        items: (RoomMessage | Material)[];
+        next_cursor: string | null;
+      }>(
+        prefix + "/chat-records/",
+        csrf,
+        {
+          thread,
+          operation: nextMode === "search" ? "search" : "materials",
+          query: nextMode === "search" ? query : "",
+          kind: nextMode,
+          cursor: nextCursor,
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted || !mounted.current) return;
+      setItems((previous) => (nextCursor ? [...previous, ...result.items] : result.items));
+      setCursor(result.next_cursor);
+      setSearched(true);
+    } catch (error) {
+      if (!controller.signal.aborted && mounted.current) fail(error);
+    } finally {
+      if (!controller.signal.aborted && mounted.current) setBusy(false);
+    }
+  }
+  function open(next: "search" | "files") {
+    origin.current = document.activeElement as HTMLElement;
+    request.current?.abort();
+    setMode(next);
+    setItems([]);
+    setCursor(null);
+    setError("");
+    setSearched(false);
+    setBusy(false);
+    if (next === "files") void load(next);
+  }
+  function close() {
+    request.current?.abort();
+    setMode("");
+    setItems([]);
+    setCursor(null);
+    setBusy(false);
+  }
+  return (
+    <div className="chat-record-tools ph-no-capture">
+      <button className="button quiet" disabled={denied} onClick={() => open("search")}>
+        대화 검색
+      </button>
+      <button className="button quiet" disabled={denied} onClick={() => open("files")}>
+        자료
+      </button>
+      {!mode && error ? <p role="alert">{error}</p> : null}
+      {mode ? (
+        <Modal
+          title={mode === "search" ? "대화 검색" : "자료"}
+          onClose={close}
+          standalone
+          variant="task"
+          returnFocus={() => origin.current}
+        >
+          {mode === "search" ? (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void load("search");
+              }}
+            >
+              <label className="field">
+                일반 메시지 검색
+                <input
+                  type="search"
+                  maxLength={120}
+                  value={query}
+                  onChange={(event) => {
+                    request.current?.abort();
+                    setBusy(false);
+                    setQuery(event.target.value);
+                    setItems([]);
+                    setCursor(null);
+                    setSearched(false);
+                  }}
+                />
+              </label>
+              <button className="button primary" disabled={busy || !query.trim()}>
+                검색
+              </button>
+              <p className="small-muted">계약·검수 기록은 협업 정보에서 확인하세요.</p>
+            </form>
+          ) : (
+            <div role="tablist" aria-label="자료 종류">
+              {(["files", "links"] as const).map((kind) => (
+                <button
+                  key={kind}
+                  className="button quiet"
+                  role="tab"
+                  aria-selected={mode === kind}
+                  onClick={() => {
+                    setMode(kind);
+                    setItems([]);
+                    setCursor(null);
+                    void load(kind);
+                  }}
+                >
+                  {kind === "files" ? "첨부" : "링크"}
+                </button>
+              ))}
+            </div>
+          )}
+          {error ? (
+            <p role="alert">
+              {error}
+              <button className="inline-action" onClick={() => void load(mode)}>
+                다시 시도
+              </button>
+            </p>
+          ) : null}
+          {busy ? <p role="status">불러오는 중…</p> : null}
+          {!busy && !error && searched && !items.length ? (
+            <EmptyState
+              title={mode === "search" ? "검색 결과가 없습니다" : "자료가 없습니다"}
+              description="다른 검색어나 자료 종류를 확인해 주세요."
+            />
+          ) : null}
+          <ul className="chat-record-results">
+            {items.map((item, index) => (
+              <li key={index}>
+                {"kind" in item ? (
+                  <>
+                    <small>
+                      {SIDES[item.side]} · {timestamp(item.created_at)}
+                    </small>
+                    <p>{item.text}</p>
+                    <button
+                      className="button quiet"
+                      disabled={busy}
+                      onClick={() => void jump(item.id)}
+                    >
+                      대화에서 보기
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <small>
+                      {SIDES[item.side]} · {timestamp(item.created_at)} ·{" "}
+                      {item.source === "submission" ? "제출물" : "대화"}
+                    </small>
+                    {item.file ? (
+                      <a className="room-file" href={fileHref(item.file.id)}>
+                        {item.file.filename}
+                      </a>
+                    ) : item.url ? (
+                      <ExternalResourceLink url={item.url} label={item.label || "링크"} />
+                    ) : null}
+                    {item.message_id ? (
+                      <button
+                        className="button quiet"
+                        disabled={busy}
+                        onClick={() => void jump(item.message_id!)}
+                      >
+                        대화에서 보기
+                      </button>
+                    ) : item.submission_id && onSubmission ? (
+                      <button
+                        className="button quiet"
+                        onClick={() => {
+                          close();
+                          onSubmission(item.submission_id!);
+                        }}
+                      >
+                        제출 기록 보기
+                      </button>
+                    ) : null}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+          {cursor ? (
+            <button
+              className="button quiet"
+              disabled={busy}
+              onClick={() => void load(mode, cursor)}
+            >
+              더 보기
+            </button>
+          ) : null}
+        </Modal>
+      ) : null}
+    </div>
+  );
+}

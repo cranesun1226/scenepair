@@ -19,6 +19,8 @@ import {
 import { feeWonLabel } from "@/lib/matching-options";
 import { isNearBottom, prepareMessage, type PendingMessage } from "@/lib/room-workflow";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
+import { ChatRecords, type RecordActions } from "./chat-records";
+import type { ReplyQuote } from "@/lib/matching-api";
 import { ChatComposer } from "./chat-composer";
 import { ChatBubble, messageDate, UnreadDivider } from "./chat-message";
 import { afterFormSaved, guardChatNavigation as guardNavigation } from "./use-unsaved-changes";
@@ -63,6 +65,8 @@ export function InquiryChat({
   const [text, setText] = useState(draft?.text || "");
   const [files, setFiles] = useState<RoomFile[]>(draft?.files || []);
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
+  const [reply, setReply] = useState<ReplyQuote | null>(draft?.reply || null);
+  const records = useRef<RecordActions | null>(null);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [attachmentError, setAttachmentError] = useState("");
@@ -108,8 +112,8 @@ export function InquiryChat({
     };
   }, []);
   useEffect(() => {
-    callbacks.current.onDraft({ text, files, pending });
-  }, [text, files, pending]);
+    callbacks.current.onDraft({ text, files, pending, reply });
+  }, [text, files, pending, reply]);
   useEffect(() => {
     const clear = () => {
       accessEpoch.current++;
@@ -119,6 +123,7 @@ export function InquiryChat({
       setContext(null);
       setInquiry(null);
       setText("");
+      setReply(null);
       setFiles([]);
       setPending(null);
       setAttachmentError("");
@@ -330,12 +335,13 @@ export function InquiryChat({
       text,
       files.map((item) => item.id),
       () => crypto.randomUUID(),
+      reply?.id,
     );
     sendingRef.current = true;
     setSending(true);
     setPending(message);
     setSendError("");
-    callbacks.current.onDraft({ text, files, pending: message });
+    callbacks.current.onDraft({ text, files, pending: message, reply });
     const epoch = accessEpoch.current;
     try {
       const result = await matchingApi<{ thread: ContactThread; message: RoomMessage }>(
@@ -346,6 +352,7 @@ export function InquiryChat({
       if (!active.current || epoch !== accessEpoch.current) return;
       callbacks.current.onDraft({ text: "", files: [], pending: null });
       setText("");
+      setReply(null);
       setFiles([]);
       setPending(null);
       setAttachmentError("");
@@ -645,6 +652,38 @@ export function InquiryChat({
       </div>
       <section className="collab-room chat-room inquiry-room" aria-label="채팅방">
         <div className="chat-conversation">
+          {inquiryId && room?.record_tools ? (
+            <ChatRecords
+              thread={"inquiry:" + inquiryId}
+              prefix={prefix}
+              csrf={csrf}
+              fileHref={(id) => `/api/${endpoint}files/${id}/`}
+              actionRef={records}
+              onJump={(messages, id, hasOlder) => {
+                const current = roomRef.current;
+                if (!current) return;
+                nearBottom.current = false;
+                const next = {
+                  ...current,
+                  messages: [
+                    ...new Map(
+                      [...messages, ...current.messages].map((item) => [item.id, item]),
+                    ).values(),
+                  ].sort((a, b) => a.id - b.id),
+                  has_more: hasOlder || current.has_more,
+                };
+                roomRef.current = next;
+                setRoom(next);
+                requestAnimationFrame(() => {
+                  const node = scroll.current?.querySelector<HTMLElement>(
+                    `[data-message-id="${id}"]`,
+                  );
+                  node?.scrollIntoView({ block: "center" });
+                  node?.focus({ preventScroll: true });
+                });
+              }}
+            />
+          ) : null}
           {error ? (
             <p className="notice chat-error" role="alert">
               {error}
@@ -701,7 +740,12 @@ export function InquiryChat({
               </section>
             )}
             {room?.messages.map((message, index) => (
-              <div className="chat-entry" key={message.id} data-message-id={message.id}>
+              <div
+                className="chat-entry"
+                tabIndex={-1}
+                key={message.id}
+                data-message-id={message.id}
+              >
                 {!index ||
                 messageDate(message.created_at) !==
                   messageDate(room.messages[index - 1].created_at) ? (
@@ -717,6 +761,21 @@ export function InquiryChat({
                       : []
                   }
                   fileHref={(id) => `/api/${endpoint}files/${id}/`}
+                  onReply={
+                    room.record_tools && room.open && !pending && !sending
+                      ? (message) => {
+                          setReply({
+                            id: message.id,
+                            side: message.side,
+                            text: message.text.slice(0, 160) || "첨부 자료",
+                          });
+                          scroll.current?.parentElement
+                            ?.querySelector<HTMLTextAreaElement>("textarea")
+                            ?.focus();
+                        }
+                      : undefined
+                  }
+                  onJump={(id) => records.current?.jump(id)}
                 />
               </div>
             ))}
@@ -745,6 +804,19 @@ export function InquiryChat({
                 }
               >
                 협업 조건 정리
+              </button>
+            </div>
+          ) : null}
+          {reply ? (
+            <div className="chat-reply-preview">
+              <small>{reply.side === "business" ? "광고주" : "인플루언서"}에게 답장</small>
+              <p>{reply.text}</p>
+              <button
+                className="button quiet"
+                disabled={!!pending || sending}
+                onClick={() => setReply(null)}
+              >
+                인용 취소
               </button>
             </div>
           ) : null}

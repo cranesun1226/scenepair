@@ -94,3 +94,13 @@ test("과거 기록 페이지는 현재 작업과 검수 갱신을 유지하며 
   assert.equal(next.history.brief_before, null);
   assert.equal(room.submissions[0].status, "SUBMITTED");
 });
+
+test("인용 대상은 전송 키와 함께 고정되어 결과 불명 재시도에도 바뀌지 않는다", () => {
+  const pending = prepareMessage(null, "정정", [], () => "reply-key", 42);
+  assert.equal(pending.reply_to, 42);
+  assert.equal(
+    prepareMessage(pending, "수정", [], () => "new-key", 99),
+    pending,
+  );
+  assert.equal(pending.reply_to, 42);
+});

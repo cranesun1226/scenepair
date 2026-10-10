@@ -84,7 +84,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
   const draftProtection = useUnsavedChanges(
     () =>
       Object.values(draftMemory.current).some(
-        (draft) => !!draft.text || !!draft.files.length || !!draft.pending,
+        (draft) => !!draft.text || !!draft.files.length || !!draft.pending || !!draft.reply,
       ),
     false,
     undefined,

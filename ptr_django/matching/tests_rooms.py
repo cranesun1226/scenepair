@@ -254,6 +254,143 @@ class RoomTests(TestCase):
             )
             self.assertEqual(self.message(self.brand, "협의합시다.").status_code, 201)
 
+    def test_history_queries_and_reply_are_room_scoped(self):
+        old = Message.objects.create(
+            offer=self.offer,
+            author=self.brand_user,
+            side="business",
+            text="찾을 오래된 문장 https://example.com/reference",
+        )
+        Message.objects.bulk_create(
+            [Message(offer=self.offer, side="business", text="최근 문장") for _ in range(65)]
+        )
+        search = self.post(
+            self.brand,
+            "/api/business/chat-records/",
+            {"thread": f"offer:{self.offer.pk}", "operation": "search", "query": "오래된"},
+        )
+        self.assertEqual(search.status_code, 200)
+        self.assertEqual([item["id"] for item in search.json()["items"]], [old.pk])
+        context = self.post(
+            self.brand,
+            "/api/business/chat-records/",
+            {"thread": f"offer:{self.offer.pk}", "operation": "context", "message_id": old.pk},
+        )
+        self.assertEqual(context.status_code, 200)
+        self.assertIn(old.pk, [item["id"] for item in context.json()["items"]])
+        links = self.post(
+            self.brand,
+            "/api/business/chat-records/",
+            {"thread": f"offer:{self.offer.pk}", "operation": "materials", "kind": "links"},
+        )
+        self.assertEqual(links.status_code, 200)
+        self.assertEqual(links.json()["items"][0]["url"], "https://example.com/reference")
+        reply = self.message(
+            self.creator, "정정 답장", business=False, reply_to=old.pk, client_key="reply-key"
+        )
+        self.assertEqual(reply.status_code, 201)
+        self.assertEqual(reply.json()["message"]["reply_to"]["id"], old.pk)
+        self.assertEqual(
+            self.message(
+                self.creator, "정정 답장", business=False, reply_to=old.pk, client_key="reply-key"
+            ).status_code,
+            200,
+        )
+        other_offer = MatchOffer.objects.create(
+            advertiser=self.advertiser, channel=self.channel, status="DECLINED"
+        )
+        foreign = Message.objects.create(offer=other_offer, side="business", text="다른 방")
+        system = Message.objects.create(
+            offer=self.offer, side="operator", kind="SYSTEM", text="기록"
+        )
+        for target in (foreign.pk, system.pk, 9223372036854775807):
+            self.assertEqual(
+                self.message(
+                    self.creator, "잘못된 인용", business=False, reply_to=target
+                ).status_code,
+                400,
+            )
+        self.assertEqual(
+            self.post(
+                self.brand,
+                "/api/business/chat-records/",
+                {
+                    "thread": f"offer:{self.offer.pk}",
+                    "operation": "context",
+                    "message_id": foreign.pk,
+                },
+            ).status_code,
+            404,
+        )
+        outsider = Client(HTTP_HOST="localhost:3100")
+        outsider.force_login(self.other)
+        for endpoint in ("search/", "materials/", "context/"):
+            self.assertEqual(
+                self.post(
+                    outsider,
+                    "/api/matching/chat-records/",
+                    {
+                        "thread": f"offer:{self.offer.pk}",
+                        "operation": endpoint.rstrip("/"),
+                        "query": "오래된",
+                        "message_id": old.pk,
+                    },
+                ).status_code,
+                404,
+            )
+
+    def test_history_pagination_and_files_exclude_unsent_uploads(self):
+        for index in range(26):
+            Message.objects.create(offer=self.offer, side="business", text=f"페이지 검색 {index}")
+        base = f"/api/business/offers/{self.offer.pk}/room/"
+        first = self.post(
+            self.brand,
+            "/api/business/chat-records/",
+            {"thread": f"offer:{self.offer.pk}", "operation": "search", "query": "페이지"},
+        ).json()
+        second = self.post(
+            self.brand,
+            "/api/business/chat-records/",
+            {
+                "thread": f"offer:{self.offer.pk}",
+                "operation": "search",
+                "query": "페이지",
+                "cursor": first["next_cursor"],
+            },
+        ).json()
+        self.assertEqual(len(first["items"]), 20)
+        self.assertEqual(len(second["items"]), 6)
+        self.assertFalse(
+            set(item["id"] for item in first["items"]) & set(item["id"] for item in second["items"])
+        )
+        file_id = self.upload(self.brand, "자료.txt", b"safe").json()["file"]["id"]
+        self.assertEqual(
+            self.post(
+                self.brand,
+                "/api/business/chat-records/",
+                {"thread": f"offer:{self.offer.pk}", "operation": "materials", "kind": "files"},
+            ).json()["items"],
+            [],
+        )
+        sent = self.message(self.brand, "자료 확인", file_ids=[file_id]).json()["message"]
+        item = self.post(
+            self.brand,
+            "/api/business/chat-records/",
+            {"thread": f"offer:{self.offer.pk}", "operation": "materials", "kind": "files"},
+        ).json()["items"][0]
+        self.assertEqual(item["file"]["id"], file_id)
+        self.assertEqual(item["message_id"], sent["id"])
+        MatchOffer.objects.filter(pk=self.offer.pk).update(share_consented_at=None)
+        self.assertEqual(
+            self.post(
+                self.brand,
+                "/api/business/chat-records/",
+                {"thread": f"offer:{self.offer.pk}", "operation": "materials", "kind": "files"},
+            ).status_code,
+            404,
+        )
+        self.assertEqual(self.brand.get(base + "files/" + file_id + "/").status_code, 404)
+
     def test_completed_conversation_keeps_workflow_locked(self):
         self.offer.progress = "SETTLED"
         self.offer.save(update_fields=["progress"])

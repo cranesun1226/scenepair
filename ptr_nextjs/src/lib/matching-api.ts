@@ -83,7 +83,9 @@ export type ThreadSummary = {
   pinned: boolean;
 };
 export type RoomFile = { id: string; filename: string; size: number };
+export type ReplyQuote = { id: number; side: string; text: string };
 export type RoomMessage = {
+  reply_to?: ReplyQuote | null;
   id: number;
   kind: "TEXT" | "SYSTEM" | "CARD";
   side: string;
@@ -149,6 +151,7 @@ export type RoomContext = {
 };
 
 export type Room = {
+  record_tools?: boolean;
   open: boolean;
   conversation_open?: boolean;
   followup_at?: string | null;
@@ -439,6 +442,7 @@ export type Inquiry = InquiryContext & {
 export type InquiryRoom = Pick<
   Room,
   | "open"
+  | "record_tools"
   | "can_send"
   | "send_block_reason"
   | "messages"

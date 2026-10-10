@@ -153,7 +153,7 @@ def notify_room(offer, exclude=None, text="협업 대화에 새 소식이 있습
         )
 
 
-def post_message(offer, author, side, text, client_key="", files=None):
+def post_message(offer, author, side, text, client_key="", files=None, reply_to=None):
     """메시지를 저장하고 상대방에게 알린다. client_key로 재시도 중복을 막는다."""
     files = files or []
     if client_key:
@@ -179,6 +179,14 @@ def post_message(offer, author, side, text, client_key="", files=None):
     blocked = send_block_reason(offer, side)
     if blocked:
         raise ValidationError(blocked)
+    reply = None
+    if reply_to is not None:
+        from .chat_records import position
+
+        try:
+            reply = offer.messages.get(pk=position(reply_to), kind=Message.Kind.TEXT)
+        except Message.DoesNotExist:
+            raise ValidationError("같은 대화의 일반 메시지만 인용할 수 있습니다.") from None
     payload = {"files": [file_data(item) for item in files]} if files else {}
     try:
         # 세이브포인트로 제한해 상위 원자 블록 안에서도 중복 재시도를 안전하게 되돌린다.
@@ -190,6 +198,7 @@ def post_message(offer, author, side, text, client_key="", files=None):
                 kind=Message.Kind.TEXT,
                 text=text,
                 payload=payload,
+                reply_to=reply,
                 client_key=client_key,
             )
     except IntegrityError:
@@ -858,6 +867,18 @@ def unread_count(offer, user):
 def message_data(message, user):
     return {
         "id": message.pk,
+        "reply_to": (
+            {
+                "id": message.reply_to_id,
+                "side": message.reply_to.side,
+                "text": message.reply_to.text[:160] or "첨부 자료",
+            }
+            if message.reply_to_id
+            and message.reply_to.offer_id == message.offer_id
+            and message.reply_to.inquiry_id == message.inquiry_id
+            and message.reply_to.kind == "TEXT"
+            else None
+        ),
         "kind": message.kind,
         "side": message.side,
         "text": message.text,
@@ -1009,13 +1030,23 @@ def context_page(
 def room_state(offer, user, side, after=0, before=0, *, include_context=True, paged_context=False):
     """대화방 화면에 필요한 진행 객체·메시지·읽음 정보를 한 번에 돌려준다."""
     if before:
-        messages = list(offer.messages.filter(id__lt=before).order_by("-id")[:ROOM_PAGE_SIZE])[::-1]
+        messages = list(
+            offer.messages.select_related("reply_to")
+            .filter(id__lt=before)
+            .order_by("-id")[:ROOM_PAGE_SIZE]
+        )[::-1]
         has_more = offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
     elif after:
-        messages = list(offer.messages.filter(id__gt=after).order_by("id")[:ROOM_CATCHUP_PAGE_SIZE])
+        messages = list(
+            offer.messages.select_related("reply_to")
+            .filter(id__gt=after)
+            .order_by("id")[:ROOM_CATCHUP_PAGE_SIZE]
+        )
         has_more = False
     else:
-        messages = list(offer.messages.order_by("-id")[:ROOM_PAGE_SIZE])[::-1]
+        messages = list(offer.messages.select_related("reply_to").order_by("-id")[:ROOM_PAGE_SIZE])[
+            ::-1
+        ]
         has_more = offer.messages.filter(id__lt=messages[0].id).exists() if messages else False
     peer_id = (
         offer.channel.user_id
@@ -1048,6 +1079,7 @@ def room_state(offer, user, side, after=0, before=0, *, include_context=True, pa
         "last_read": cursor.last_read_id if cursor else 0,
         "peer_last_read": peer.last_read_id if peer else 0,
         "has_more": has_more,
+        "record_tools": True,
         "open": room_open(offer),
         "conversation_open": conversation_open(offer),
         "followup_at": (

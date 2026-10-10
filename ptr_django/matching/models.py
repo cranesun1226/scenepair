@@ -1028,6 +1028,9 @@ class Message(models.Model):
     )
     kind = models.CharField("항목 종류", max_length=12, choices=Kind, default=Kind.TEXT)
     text = models.TextField("내용")
+    reply_to = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="replies"
+    )
     payload = models.JSONField("카드·기록 데이터", default=dict)
     client_key = models.CharField("보낸 쪽 중복 방지 키", max_length=64, blank=True)
     created_at = models.DateTimeField("작성 시각", auto_now_add=True)

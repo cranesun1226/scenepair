@@ -1824,7 +1824,9 @@ def room_messages_view(side):
             raise ValidationError("메시지는 3000자 이하로 입력해 주세요.")
         if len(client_key) > 64:
             raise ValidationError("잘못된 요청입니다.")
-        message, created = rooms.post_message(offer, request.user, side, text, client_key, files)
+        message, created = rooms.post_message(
+            offer, request.user, side, text, client_key, files, data.get("reply_to")
+        )
         if created:
             capture_event(
                 request,
