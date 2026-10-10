@@ -365,6 +365,9 @@ class BatchQueue:
             and counts.get("completed") == 0
             and counts.get("failed") == 0
         )
+        if unexecuted:
+            # 제공자 비동기 검증/queued-token 거부도 같은 Batch에 반복 제출하지 않는다.
+            self.cache.set("batch-disabled", True, days=1)
         for (call_id,) in self.db.execute(
             "SELECT id FROM llm_batch_items WHERE batch_id=?", (group["id"],)
         ).fetchall():

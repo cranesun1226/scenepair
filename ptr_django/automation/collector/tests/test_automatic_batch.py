@@ -256,3 +256,25 @@ def test_unknown_create_lookup_429_never_releases_dedup_guard(tmp_path, monkeypa
         assert store.connection.execute("SELECT count(*) FROM llm_batch_items").fetchone()[0] == 1
         assert ledger.state("fingerprint0")["batch_pending"]
         stage.assert_not_called()
+
+
+def test_unexecuted_provider_failure_uses_realtime_instead_of_rebatching(tmp_path, monkeypatch):
+    with Store(tmp_path) as store:
+        queue, ledger, stage = batch(store, monkeypatch, lambda request: None)
+        enqueue(queue, count=1)
+        group = queue.group()
+        group.update(
+            state="RESULTS",
+            result={"status": "failed", "request_counts": {"completed": 0, "failed": 0}},
+        )
+        queue.save(group)
+        queue.tick()
+        assert queue.cache.get("batch-disabled") is True
+        assert str(stage.call_args.args[0].error) == "llm_batch_rejected"
+        assert not ledger.state("fingerprint0").get("batch_pending")
+        assert not queue.eligible(
+            {
+                "context": {"purpose": "initial"},
+                "record": {**record(), "published_at": (utcnow() - timedelta(days=2)).isoformat()},
+            }
+        )
