@@ -264,6 +264,45 @@ class Store:
             "SELECT name FROM sqlite_master WHERE name='automatic_cache'"
         ).fetchone():
             self.connection.execute("DELETE FROM automatic_cache WHERE expires<=?", (stamp(),))
+        if self.connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='llm_batch_items'"
+        ).fetchone():
+            from automation.collector.automatic_usage import CallLedger
+
+            ledger = CallLedger(self)
+            for call_id, batch_id, payload in self.rows("llm_batch_items", "id,batch_id,payload"):
+                item = json.loads(payload)
+                if item["expires"] > stamp():
+                    continue
+                value = item["measurement"]
+                ledger.finish({**value, "status": "UNKNOWN"})
+                state = ledger.state(value["fingerprint"])
+                state.pop("batch_pending", None)
+                ledger.save_state(
+                    value["fingerprint"], {**state, "terminal_reason": "llm_outcome_unknown"}
+                )
+                self.connection.execute("DELETE FROM llm_batch_items WHERE id=?", (call_id,))
+                if not self.connection.execute(
+                    "SELECT 1 FROM llm_batch_items WHERE batch_id=?", (batch_id,)
+                ).fetchone():
+                    row = self.connection.execute(
+                        "SELECT payload FROM llm_batch_groups WHERE id=?", (batch_id,)
+                    ).fetchone()
+                    if row:
+                        group = json.loads(row[0])
+                        result = group.pop("result", {})
+                        group.update(
+                            state="CLEANUP",
+                            **{
+                                k: result[k]
+                                for k in ("output_file_id", "error_file_id")
+                                if result.get(k)
+                            },
+                        )
+                        self.connection.execute(
+                            "UPDATE llm_batch_groups SET payload=? WHERE id=?",
+                            (json.dumps(group), batch_id),
+                        )
         self.connection.execute("DELETE FROM videos WHERE fetched_at<=?", (cutoff,))
         self.connection.execute("DELETE FROM proposals WHERE expires_at<=?", (stamp(),))
         self.connection.execute("DELETE FROM llm_calls WHERE started_at<=?", (cutoff,))

@@ -75,7 +75,10 @@ def extend_window(store, run, options, cache=None):
     cutoff = now - timedelta(days=days)
     generation = str(int(now.timestamp()) // (6 * 3600))
     language = options.get("target_language", "ko")
-    existing = {p["key"] for p in store.jobs(run["id"])}
+    existing = {
+        row[0]
+        for row in store.connection.execute("SELECT key FROM jobs WHERE run_id=?", (run["id"],))
+    }
     # UTC 날짜의 고정 구간: 매 run마다 달라지는 since로 backfill을 다시 만들지 않는다.
     for age in range(days + 1):
         since = midnight - timedelta(days=age)
@@ -110,7 +113,7 @@ def extend_window(store, run, options, cache=None):
             }
             store.save_job(run["id"], scan)
     # 지난 최신 탐색은 확보한 IDs를 처리하고 미확보 다음 페이지를 중지한다.
-    for page in store.jobs(run["id"]):
+    for page in store.jobs(run["id"], "scan:"):
         if (
             page["key"].startswith("scan:")
             and page.get("scope") == "recent"

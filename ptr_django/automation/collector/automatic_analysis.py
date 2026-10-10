@@ -112,6 +112,25 @@ def revalidate(record, analyzed, remap=None, link_remap=None):
 
 
 def evaluate(record, page, llm, cache, store, stats, version):
+    """단일 요청 호출자의 기존 인터페이스를 유지한다."""
+    steps = evaluate_steps(record, page, llm, cache, store, stats, version)
+    try:
+        request = next(steps)
+        llm.context = request["context"]
+        try:
+            value = (
+                llm.advertisers(request["record"], feedback=request["feedback"])
+                if request["feedback"] is not None
+                else llm.advertisers(request["record"])
+            )
+        except LLMError as exc:
+            return steps.throw(exc)
+        return steps.send(value)
+    except StopIteration as done:
+        return done.value
+
+
+def evaluate_steps(record, page, llm, cache, store, stats, version):
     """반환값은 정상/부분 판정, 다음 보정 시각. 전송 영수증은 worker가 책임진다."""
     old_key = analysis_fingerprint(record, version)
     old_links = extract_source_links(record)
@@ -129,8 +148,7 @@ def evaluate(record, page, llm, cache, store, stats, version):
     }
     state_key = "analysis-state:" + key
     ledger = CallLedger(store)
-    state = {**ledger.state(key), **(cache.get(state_key) or {})}
-    ttl = relation_retention_days(record)
+    state = {**(cache.get(state_key) or {}), **ledger.state(key)}
     legacy = cache.get("advertisers:" + key) or cache.get("advertisers:" + old_key)
     if not state and legacy is not None:
         try:
@@ -159,7 +177,7 @@ def evaluate(record, page, llm, cache, store, stats, version):
 
     def save_state():
         ledger.save_state(key, state)
-        cache.set(state_key, state, days=ttl)
+        cache.set(state_key, state, days=relation_retention_days(record))
 
     if existing is not None and not state.get("repair_pending"):
         try:
@@ -173,10 +191,16 @@ def evaluate(record, page, llm, cache, store, stats, version):
         stats["llm_cache_hits"] = stats.get("llm_cache_hits", 0) + 1
         state["repair_result" if state.get("repair_result") else "initial_result"] = existing
         save_state()
-        cache.set("advertisers:" + key, existing, days=ttl)
+        cache.set("advertisers:" + key, existing, days=relation_retention_days(record))
         return existing, None
     dispatches = ledger.dispatches(key)
-    if state.get("terminal_reason") or dispatches >= MAX_DISPATCHES:
+    purpose = "repair" if state.get("repair_pending") else "initial"
+    staged = cache.get("llm-outcome:" + key)
+    if staged and staged.get("purpose") != purpose:
+        staged = None
+    if state.get("batch_pending") and not staged:
+        raise LLMError("llm_batch_pending")
+    if not staged and (state.get("terminal_reason") or dispatches >= MAX_DISPATCHES):
         state.update(
             terminal_reason=state.get("terminal_reason") or "llm_attempt_limit",
             repair_pending=False,
@@ -189,13 +213,14 @@ def evaluate(record, page, llm, cache, store, stats, version):
         stats["analysis_limited"] = stats.get("analysis_limited", 0) + 1
         save_state()
         return value, None
-    purpose = "repair" if state.get("repair_pending") else "initial"
-    llm.context = {
+    context = {
         "fingerprint": key,
         "purpose": purpose,
         "attempt": dispatches + 1,
         "job_id": getattr(llm, "job_id", None),
     }
+    if staged:
+        context.update(staged["context"])
     state["repair_attempted"] = purpose == "repair" or state.get("repair_attempted", False)
     save_state()
     feedback = page.get("validation_feedback") or {
@@ -203,17 +228,17 @@ def evaluate(record, page, llm, cache, store, stats, version):
         "instruction": "이전 판정의 잘못된 이름·별칭·상품·링크 선택을 현재 원문 구간에서 다시 선택한다. 확인할 수 없으면 빈 값으로 둔다.",
     }
     try:
-        value = (
-            llm.advertisers(record, feedback=feedback)
-            if purpose == "repair"
-            else llm.advertisers(record)
-        )
+        value = yield {
+            "record": copy.deepcopy(record),
+            "feedback": feedback if purpose == "repair" else None,
+            "context": context,
+        }
     except LLMError as exc:
         state["dispatch_attempts"] = ledger.dispatches(key)
         if not exc.provider_limited:
             state["failure_attempts"] = state.get("failure_attempts", 0) + 1
         terminal = (
-            str(exc) in {"llm_input_too_large", "llm_attempt_limit"}
+            str(exc) in {"llm_input_too_large", "llm_attempt_limit", "llm_outcome_unknown"}
             or state.get("failure_attempts", 0) >= 3
             or state["dispatch_attempts"] >= MAX_DISPATCHES
             or state.get("legacy_attempts_unknown")
@@ -233,6 +258,8 @@ def evaluate(record, page, llm, cache, store, stats, version):
             }, None
         raise
     # 실패한 보정에서 정상 관계가 사라지지 않도록 검증된 첫 결과를 합친다.
+    if relation_retention_days(record) <= 0:
+        raise LLMError("expired_source")
     if purpose == "repair" and existing:
         value = copy.deepcopy(value)
 
@@ -260,5 +287,5 @@ def evaluate(record, page, llm, cache, store, stats, version):
     )
     state["dispatch_attempts"] = ledger.dispatches(key)
     save_state()
-    cache.set("advertisers:" + key, value, days=ttl)
+    cache.set("advertisers:" + key, value, days=relation_retention_days(record))
     return value, (utcnow() + timedelta(minutes=5)).isoformat() if state["repair_pending"] else None

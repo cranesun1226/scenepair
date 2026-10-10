@@ -1,0 +1,379 @@
+"""단일 coordinator의 영속 Batch 제출/회수. 원문은 기존 TTL 안에서만 보존한다."""
+
+import json
+import os
+import time
+import uuid
+from datetime import datetime, timedelta
+
+import httpx
+
+from automation.collector.automatic_analysis import relation_retention_days
+from automation.collector.automatic_llm import CallOutcome, LLMError
+from automation.collector.research_store import stamp, utcnow
+
+
+class BatchQueue:
+    def __init__(self, store, llm, ledger, cache, stats, stage, run_id):
+        self.store, self.db, self.llm, self.ledger = store, store.connection, llm, ledger
+        self.cache, self.stats, self.stage, self.run_id = cache, stats, stage, run_id
+        self.enabled = os.getenv("RESEARCH_BATCH_ENABLED", "false").lower() == "true"
+        self.limit = int(os.getenv("RESEARCH_BATCH_SIZE", "1000"))
+        if not 10 <= self.limit <= 1000:
+            raise ValueError("Batch 크기는 10~1000으로 설정해 주세요.")
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS llm_batch_groups (id TEXT PRIMARY KEY, payload TEXT NOT NULL)"
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS llm_batch_items (id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, payload TEXT NOT NULL)"
+        )
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS llm_batch_group_items ON llm_batch_items(batch_id)"
+        )
+        self.db.commit()
+        self.next_poll = 0
+
+    def save(self, group):
+        self.db.execute(
+            "INSERT OR REPLACE INTO llm_batch_groups VALUES (?,?)", (group["id"], json.dumps(group))
+        )
+        self.db.commit()
+
+    def group(self):
+        row = self.db.execute(
+            "SELECT payload FROM llm_batch_groups ORDER BY rowid LIMIT 1"
+        ).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def request(self, method, path, **kwargs):
+        # HTTP 응답 본문/오류·key·URL을 로그에 남기지 않는다.
+        response = self.llm.client.request(
+            method,
+            "https://api.openai.com/v1/" + path,
+            headers={"Authorization": "Bearer " + self.llm.key},
+            **kwargs,
+        )
+        if method != "DELETE" or response.status_code != 404:
+            response.raise_for_status()
+        return response
+
+    def eligible(self, request):
+        if (
+            not self.enabled
+            or self.cache.get("batch-disabled")
+            or request["context"]["purpose"] != "initial"
+        ):
+            return False
+        try:
+            recent = datetime.fromisoformat(
+                request["record"]["published_at"]
+            ) > utcnow() - timedelta(days=1)
+        except (KeyError, ValueError, TypeError):
+            return False
+        if recent or relation_retention_days(request["record"]) <= 4:
+            return False
+        group = self.group()
+        return (
+            group is None
+            or group["state"] == "BUILDING"
+            and group["count"] < group["limit"]
+            and group["bytes"] < 25 * 1024 * 1024
+        )
+
+    def enqueue(self, page, request, specification):
+        group = self.group()
+        if group is None:
+            group = {
+                "id": str(uuid.uuid4()),
+                "state": "BUILDING",
+                "count": 0,
+                "bytes": 0,
+                "limit": self.limit if self.cache.get("batch-canary-verified") else 10,
+                "created": stamp(),
+                "file": None,
+                "batch": None,
+            }
+            self.save(group)
+        self.llm.context = request["context"]
+        prepared = self.llm.prepare(*specification)
+        measurement = json.loads(prepared.measurement)
+        measurement["processing_mode"] = "batch"
+        item = {
+            "record": request["record"],
+            "measurement": measurement,
+            "body": json.loads(prepared.payload),
+            "page": page["key"],
+            "run_id": self.run_id,
+            "expires": (
+                utcnow() + timedelta(days=relation_retention_days(request["record"]))
+            ).isoformat(),
+        }
+        with self.db:
+            self.db.execute(
+                "INSERT INTO llm_batch_items VALUES (?,?,?)",
+                (measurement["call_id"], group["id"], json.dumps(item)),
+            )
+            group["count"] += 1
+            group["bytes"] += len(prepared.payload)
+            self.db.execute(
+                "UPDATE llm_batch_groups SET payload=? WHERE id=?", (json.dumps(group), group["id"])
+            )
+        state = self.ledger.state(measurement["fingerprint"])
+        self.ledger.save_state(
+            measurement["fingerprint"], {**state, "batch_pending": measurement["call_id"]}
+        )
+        current = self.store.job(self.run_id, page["key"])
+        current.update(
+            retry_reason="llm_batch_pending", retry_at=(utcnow() + timedelta(minutes=5)).isoformat()
+        )
+        self.store.save_job(self.run_id, current)
+        self.stats["batch_pending"] = self.db.execute(
+            "SELECT count(*) FROM llm_batch_items"
+        ).fetchone()[0]
+
+    def tick(self, allow_submit=True):
+        allow_submit = allow_submit and self.enabled
+        group = self.group()
+        if not group or time.monotonic() < self.next_poll:
+            return
+        self.next_poll = time.monotonic() + 30
+        try:
+            expired = self.db.execute(
+                "SELECT id,payload FROM llm_batch_items WHERE batch_id=?", (group["id"],)
+            ).fetchall()
+            for call_id, payload in expired:
+                if json.loads(payload)["expires"] <= stamp():
+                    self.apply(group, call_id, error="llm_outcome_unknown")
+            if (
+                expired
+                and not self.db.execute(
+                    "SELECT 1 FROM llm_batch_items WHERE batch_id=?", (group["id"],)
+                ).fetchone()
+                and group["state"] != "CLEANUP"
+            ):
+                if group["batch"]:
+                    self.request("POST", "batches/" + group["batch"] + "/cancel")
+                group["state"] = "CLEANUP"
+                self.save(group)
+            if group["state"] == "BUILDING":
+                if (
+                    not allow_submit
+                    or group["count"] == 0
+                    or (
+                        group["count"] < group["limit"]
+                        and group["bytes"] < 25 * 1024 * 1024
+                        and datetime.fromisoformat(group["created"])
+                        > utcnow() - timedelta(seconds=30)
+                    )
+                ):
+                    return
+                group["state"] = "UPLOADING"
+                self.save(group)
+                rows = self.db.execute(
+                    "SELECT id,payload FROM llm_batch_items WHERE batch_id=?", (group["id"],)
+                )
+                # 1000개/25MiB 상한. 파일은 메모리에만 있고 로컬 임시 원문 복사본은 없다.
+                lines = []
+                for call_id, payload in rows:
+                    item = json.loads(payload)
+                    lines.append(
+                        json.dumps(
+                            {
+                                "custom_id": call_id,
+                                "method": "POST",
+                                "url": "/v1/responses",
+                                "body": item["body"],
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+                value = self.request(
+                    "POST",
+                    "files",
+                    files={
+                        "file": (
+                            "porturun-" + group["id"] + ".jsonl",
+                            "\n".join(lines).encode(),
+                            "application/jsonl",
+                        )
+                    },
+                    data={
+                        "purpose": "batch",
+                        "expires_after[anchor]": "created_at",
+                        "expires_after[seconds]": "172800",
+                    },
+                ).json()
+                group.update(file=value["id"], state="READY")
+                self.save(group)
+            if group["state"] == "UPLOADING":
+                files = self.request(
+                    "GET", "files", params={"purpose": "batch", "limit": 100}
+                ).json()
+                found = [
+                    f
+                    for f in files.get("data", [])
+                    if f.get("filename") == "porturun-" + group["id"] + ".jsonl"
+                ]
+                if not found:
+                    return  # 응답이 불명한 파일을 다시 업로드하지 않는다.
+                group.update(file=found[0]["id"], state="READY")
+                self.save(group)
+            if group["state"] == "READY" and allow_submit:
+                group["state"] = "CREATING"
+                self.save(group)
+                response = self.request(
+                    "POST",
+                    "batches",
+                    json={
+                        "input_file_id": group["file"],
+                        "endpoint": "/v1/responses",
+                        "completion_window": "24h",
+                        "metadata": {"porturun_batch_key": group["id"]},
+                        "output_expires_after": {"anchor": "created_at", "seconds": 86400},
+                    },
+                )
+                group.update(batch=response.json()["id"], state="SUBMITTED")
+                self.stats["batch_submitted"] = (
+                    self.stats.get("batch_submitted", 0) + group["count"]
+                )
+                self.save(group)
+            if group["state"] == "CREATING":
+                listing = self.request("GET", "batches", params={"limit": 100}).json()
+                found = [
+                    b
+                    for b in listing.get("data", [])
+                    if b.get("metadata", {}).get("porturun_batch_key") == group["id"]
+                    and b.get("input_file_id") == group["file"]
+                ]
+                if not found:
+                    return  # 결과 불명 생성 요청을 반복하지 않는다.
+                group.update(batch=found[0]["id"], state="SUBMITTED")
+                self.save(group)
+            if group["state"] == "SUBMITTED":
+                value = self.request("GET", "batches/" + group["batch"]).json()
+                if value["status"] not in {"completed", "failed", "expired", "cancelled"}:
+                    return
+                group.update(
+                    state="RESULTS",
+                    result={
+                        k: value[k]
+                        for k in ("status", "request_counts", "output_file_id", "error_file_id")
+                        if k in value
+                    },
+                )
+                self.save(group)
+            if group["state"] == "RESULTS":
+                self.results(group)
+            if group["state"] == "CLEANUP":
+                for field in ("file", "output_file_id", "error_file_id"):
+                    file_id = group.get(field)
+                    if file_id:
+                        self.request("DELETE", "files/" + file_id)
+                        group[field] = None
+                        self.save(group)
+                self.db.execute("DELETE FROM llm_batch_groups WHERE id=?", (group["id"],))
+                self.db.commit()
+        except httpx.HTTPStatusError as exc:
+            # 4xx가 명시적으로 생성/업로드 거부했을 때만 다른 경로로 풀 수 있다.
+            if (
+                exc.request.method == "POST"
+                and exc.request.url.path in {"/v1/files", "/v1/batches"}
+                and exc.response.status_code in {400, 401, 403, 404, 422, 429}
+                and group["state"]
+                in {
+                    "CREATING",
+                    "UPLOADING",
+                }
+            ):
+                group.update(
+                    state="RESULTS",
+                    result={"status": "failed", "request_counts": {"completed": 0, "failed": 0}},
+                )
+                self.save(group)
+                self.cache.set("batch-disabled", True, days=1)
+                self.results(group)
+        except (httpx.HTTPError, ValueError, KeyError):
+            # 영속 intent를 조회해서 회수한다. 불명한 제출을 다시 보내지 않는다.
+            return
+
+    def apply(self, group, call_id, value=None, error=None):
+        row = self.db.execute(
+            "SELECT payload FROM llm_batch_items WHERE id=? AND batch_id=?", (call_id, group["id"])
+        ).fetchone()
+        if not row:
+            return
+        item = json.loads(row[0])
+        measurement = item["measurement"]
+        if value and isinstance(value.get("response"), dict):
+            response = value["response"]
+            outcome = self.llm.decode(
+                httpx.Response(
+                    response["status_code"],
+                    json=response.get("body"),
+                    headers={"x-request-id": response.get("request_id") or ""},
+                    request=httpx.Request("POST", "https://api.openai.com/v1/responses"),
+                ),
+                measurement,
+            )
+        else:
+            measurement["status"] = "UNKNOWN" if error == "llm_outcome_unknown" else "FAILED"
+            outcome = CallOutcome(
+                json.dumps(measurement), None, LLMError(error or "llm_request_failed")
+            )
+        if relation_retention_days(item["record"]) > 0:
+            self.stage(outcome, item["record"])
+        self.llm.observe(json.loads(outcome.measurement))
+        state = self.ledger.state(measurement["fingerprint"])
+        state.pop("batch_pending", None)
+        if error == "llm_outcome_unknown":
+            state["terminal_reason"] = error
+        self.ledger.save_state(measurement["fingerprint"], state)
+        page = self.store.job(item["run_id"], item["page"])
+        if page:
+            page.pop("retry_at", None)
+            page.pop("retry_reason", None)
+            self.store.save_job(item["run_id"], page)
+        self.stats["batch_completed" if not outcome.error else "batch_failed"] = (
+            self.stats.get("batch_completed" if not outcome.error else "batch_failed", 0) + 1
+        )
+        self.db.execute("DELETE FROM llm_batch_items WHERE id=?", (call_id,))
+        self.db.commit()
+
+    def results(self, group):
+        result = group["result"]
+        for field in ("output_file_id", "error_file_id"):
+            file_id = result.get(field)
+            if file_id:
+                group[field] = file_id
+                self.save(group)
+                # Streaming 응답. 줄별 원장과 stage 저장이 완료되면 같은 파일 재수신도 안전하다.
+                with self.llm.client.stream(
+                    "GET",
+                    "https://api.openai.com/v1/files/" + file_id + "/content",
+                    headers={"Authorization": "Bearer " + self.llm.key},
+                ) as response:
+                    if response.status_code == 404:
+                        continue  # TTL 삭제 뒤 결과는 UNKNOWN으로 보존하고 다시 과금하지 않는다.
+                    response.raise_for_status()
+                    for line in response.iter_lines():
+                        if line:
+                            value = json.loads(line)
+                            self.apply(group, value["custom_id"], value)
+        counts = result.get("request_counts", {})
+        unexecuted = (
+            result["status"] == "failed"
+            and counts.get("completed") == 0
+            and counts.get("failed") == 0
+        )
+        for (call_id,) in self.db.execute(
+            "SELECT id FROM llm_batch_items WHERE batch_id=?", (group["id"],)
+        ).fetchall():
+            self.apply(
+                group, call_id, error="llm_batch_rejected" if unexecuted else "llm_outcome_unknown"
+            )
+        group.pop("result", None)
+        group["state"] = "CLEANUP"
+        self.save(group)
+        self.stats["batch_pending"] = self.db.execute(
+            "SELECT count(*) FROM llm_batch_items"
+        ).fetchone()[0]
