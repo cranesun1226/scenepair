@@ -1,0 +1,264 @@
+"""원문 지문별 판정·부분 결과·보정 기회. 수집 시각 갱신은 새 추론 기회가 아니다."""
+
+import copy
+from datetime import datetime, timedelta
+
+from automation.automatic_contract import MODEL, fingerprint
+from automation.collector.automatic_llm import LLMError
+from automation.collector.automatic_usage import MAX_DISPATCHES, CallLedger
+from automation.collector.research_store import utcnow
+from automation.youtube_advertiser_contract import (
+    extract_source_links,
+    validate_video_advertisers,
+    youtube_source,
+)
+
+MINOR_REJECTIONS = {
+    "invalid_advertiser_product",
+    "invalid_advertiser_alias",
+    "invalid_advertiser_links",
+}
+TRANSIENT_SOURCES = {
+    "quotaExceeded",
+    "dailyLimitExceeded",
+    "network_error",
+    "temporary_api_error",
+    "circuit_open",
+}
+
+
+def relation_retention_days(record):
+    try:
+        dates = [datetime.fromisoformat(record["fetched_at"])]
+        dates.extend(
+            datetime.fromisoformat(s["checked_at"]) for s in record.get("supplemental_sources", [])
+        )
+        return max(0, min(30, (min(dates) + timedelta(days=30) - utcnow()).total_seconds() / 86400))
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
+def analysis_fingerprint(record, version):
+    return fingerprint(
+        [
+            record.get("video_id"),
+            record.get("channel_id"),
+            record.get("title"),
+            record.get("description"),
+            [
+                {k: v for k, v in s.items() if k != "checked_at"}
+                for s in record.get("supplemental_sources", [])
+            ],
+            MODEL,
+            version,
+        ]
+    )
+
+
+def valid_sources(record, sources):
+    proposed = {**record, "supplemental_sources": sources}
+    return [
+        source
+        for i, source in enumerate(sources)
+        if youtube_source(proposed, f"creator_comment:{i}")
+    ]
+
+
+def cached_comments(record, cache, fetch):
+    key = "comments:" + record["video_id"]
+    previous = cache.get(key) or {}
+    previous_sources = valid_sources(record, previous.get("sources", []))
+    if previous and datetime.fromisoformat(previous["next_at"]) > utcnow():
+        return previous_sources, previous.get("errors", []), previous["next_at"]
+    sources, errors = fetch()
+    sources = valid_sources(record, sources)
+    if set(errors) & TRANSIENT_SOURCES and previous_sources:
+        sources = previous_sources
+    delay = timedelta(hours=1) if set(errors) & TRANSIENT_SOURCES else timedelta(days=1)
+    next_at = (utcnow() + delay).isoformat()
+    value = {"sources": sources, "errors": errors, "next_at": next_at}
+    # 만료 뒤 일시 실패의 fallback도 원래 댓글 확인 기한 내에서만 사용할 수 있다.
+    cache.set(key, value, days=relation_retention_days({**record, "supplemental_sources": sources}))
+    return sources, errors, next_at
+
+
+def canonical_sources(record):
+    original = record.get("supplemental_sources", [])
+    ordered = sorted(
+        enumerate(original),
+        key=lambda p: (
+            p[1].get("comment_id", ""),
+            fingerprint({k: v for k, v in p[1].items() if k != "checked_at"}),
+        ),
+    )
+    record["supplemental_sources"] = [s for _, s in ordered]
+    return {
+        f"creator_comment:{old}": f"creator_comment:{new}" for new, (old, _) in enumerate(ordered)
+    }
+
+
+def revalidate(record, analyzed, remap=None, link_remap=None):
+    value = copy.deepcopy(analyzed)
+    for item in value["advertisers"]:
+        if link_remap is not None:
+            item["link_indexes"] = [link_remap[i] for i in item["link_indexes"]]
+        for source in [item, *item.get("aliases", [])]:
+            if remap:
+                source["source_field"] = remap.get(
+                    source.get("source_field"), source.get("source_field")
+                )
+    value["advertisers"] = validate_video_advertisers(record, value["advertisers"])
+    return value
+
+
+def evaluate(record, page, llm, cache, store, stats, version):
+    """반환값은 정상/부분 판정, 다음 보정 시각. 전송 영수증은 worker가 책임진다."""
+    old_key = analysis_fingerprint(record, version)
+    old_links = extract_source_links(record)
+    remap = canonical_sources(record)
+    key = analysis_fingerprint(record, version)
+    new_links = extract_source_links(record)
+    link_remap = {
+        i: next(
+            j
+            for j, current in enumerate(new_links)
+            if current["url"] == link["url"]
+            and current["source_field"] == remap.get(link["source_field"], link["source_field"])
+        )
+        for i, link in enumerate(old_links)
+    }
+    state_key = "analysis-state:" + key
+    ledger = CallLedger(store)
+    state = {**ledger.state(key), **(cache.get(state_key) or {})}
+    ttl = relation_retention_days(record)
+    legacy = cache.get("advertisers:" + key) or cache.get("advertisers:" + old_key)
+    if not state and legacy is not None:
+        try:
+            value = revalidate(
+                record,
+                legacy,
+                remap if old_key != key and not cache.get("advertisers:" + key) else None,
+                link_remap if old_key != key and not cache.get("advertisers:" + key) else None,
+            )
+        except (ValueError, KeyError, TypeError):
+            value = None
+        if value is not None:
+            state.update(initial_result=value, initial_completed=True, repair_pending=False)
+    if page.get("analysis_fingerprint") and page["analysis_fingerprint"] != key:
+        page.pop("validation_feedback", None)
+    page["analysis_fingerprint"] = key
+    if not state and page.get("validation_feedback"):
+        state = {"legacy_attempts_unknown": True, "repair_pending": True}
+    existing = state.get("repair_result") or state.get("initial_result")
+    if existing is None and (
+        state.get("repair_completed")
+        or state.get("initial_completed")
+        and not state.get("repair_pending")
+    ):
+        state["terminal_reason"] = "analysis_result_expired"
+
+    def save_state():
+        ledger.save_state(key, state)
+        cache.set(state_key, state, days=ttl)
+
+    if existing is not None and not state.get("repair_pending"):
+        try:
+            existing = revalidate(record, existing)
+        except (ValueError, TypeError, KeyError):
+            state.update(terminal_reason="invalid_cached_source", repair_pending=False)
+            return {
+                "advertisers": [],
+                "diagnostics": {"rejected_count": 1, "rejected_reasons": ["invalid_cached_source"]},
+            }, None
+        stats["llm_cache_hits"] = stats.get("llm_cache_hits", 0) + 1
+        state["repair_result" if state.get("repair_result") else "initial_result"] = existing
+        save_state()
+        cache.set("advertisers:" + key, existing, days=ttl)
+        return existing, None
+    dispatches = ledger.dispatches(key)
+    if state.get("terminal_reason") or dispatches >= MAX_DISPATCHES:
+        state.update(
+            terminal_reason=state.get("terminal_reason") or "llm_attempt_limit",
+            repair_pending=False,
+            dispatch_attempts=dispatches,
+        )
+        value = existing or {
+            "advertisers": [],
+            "diagnostics": {"rejected_count": 1, "rejected_reasons": [state["terminal_reason"]]},
+        }
+        stats["analysis_limited"] = stats.get("analysis_limited", 0) + 1
+        save_state()
+        return value, None
+    purpose = "repair" if state.get("repair_pending") else "initial"
+    llm.context = {
+        "fingerprint": key,
+        "purpose": purpose,
+        "attempt": dispatches + 1,
+        "job_id": getattr(llm, "job_id", None),
+    }
+    state["repair_attempted"] = purpose == "repair" or state.get("repair_attempted", False)
+    save_state()
+    feedback = page.get("validation_feedback") or {
+        "rejected_reasons": (existing or {}).get("diagnostics", {}).get("rejected_reasons", []),
+        "instruction": "이전 판정의 잘못된 이름·별칭·상품·링크 선택을 현재 원문 구간에서 다시 선택한다. 확인할 수 없으면 빈 값으로 둔다.",
+    }
+    try:
+        value = (
+            llm.advertisers(record, feedback=feedback)
+            if purpose == "repair"
+            else llm.advertisers(record)
+        )
+    except LLMError as exc:
+        state["dispatch_attempts"] = ledger.dispatches(key)
+        if not exc.provider_limited:
+            state["failure_attempts"] = state.get("failure_attempts", 0) + 1
+        terminal = (
+            str(exc) in {"llm_input_too_large", "llm_attempt_limit"}
+            or state.get("failure_attempts", 0) >= 3
+            or state["dispatch_attempts"] >= MAX_DISPATCHES
+            or state.get("legacy_attempts_unknown")
+            and state["dispatch_attempts"] > dispatches
+        )
+        if terminal and str(exc) not in {
+            "llm_auth_failed",
+            "llm_model_unavailable",
+            "llm_not_configured",
+        }:
+            state.update(terminal_reason=str(exc), repair_pending=False)
+        save_state()
+        if terminal and not exc.provider_limited and state.get("terminal_reason"):
+            return existing or {
+                "advertisers": [],
+                "diagnostics": {"rejected_count": 1, "rejected_reasons": [str(exc)]},
+            }, None
+        raise
+    # 실패한 보정에서 정상 관계가 사라지지 않도록 검증된 첫 결과를 합친다.
+    if purpose == "repair" and existing:
+        value = copy.deepcopy(value)
+
+        # 기존에 검증한 관계를 우선 보존한다. 같은 출처·이름·링크 범위는 중복하지 않는다.
+        def identity(item):
+            return fingerprint(
+                [item.get("name"), item.get("source_field"), item.get("link_indexes", [])]
+            )
+
+        merged = {identity(a): a for a in existing["advertisers"]}
+        for item in value["advertisers"]:
+            merged.setdefault(identity(item), item)
+        value["advertisers"] = list(merged.values())[:50]
+        if len(merged) > 50:
+            value["diagnostics"] = {
+                "rejected_count": 1,
+                "rejected_reasons": ["too_many_advertisers"],
+            }
+    state[purpose + "_result"] = value
+    state[purpose + "_completed"] = True
+    reasons = set(value.get("diagnostics", {}).get("rejected_reasons", []))
+    rejected = value.get("diagnostics", {}).get("rejected_count", 0)
+    state["repair_pending"] = bool(
+        purpose == "initial" and rejected and (not reasons or reasons - MINOR_REJECTIONS)
+    )
+    state["dispatch_attempts"] = ledger.dispatches(key)
+    save_state()
+    cache.set("advertisers:" + key, value, days=ttl)
+    return value, (utcnow() + timedelta(minutes=5)).isoformat() if state["repair_pending"] else None

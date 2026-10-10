@@ -47,6 +47,7 @@ def creator_comments(record, client):
             "accessNotConfigured",
             "authError",
             "insufficientPermissions",
+            "forbidden",
         }:
             raise
         errors.append(exc.reason)

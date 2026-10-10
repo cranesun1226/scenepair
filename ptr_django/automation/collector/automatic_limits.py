@@ -1,6 +1,6 @@
 """내부 총량 상한 없이 사용량을 기록하고 실제 YouTube 할당량 소진만 기억한다."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from automation.collector.research import APIError
@@ -35,6 +35,13 @@ class AutomaticBudget:
         pause = self.cache.get("youtube-pause:" + bucket) if self.cache else None
         if pause:
             raise APIError(pause["reason"])
+        circuit = self.cache.get("youtube-circuit:" + resource) if self.cache else None
+        if (
+            circuit
+            and circuit.get("retry_at")
+            and datetime.fromisoformat(circuit["retry_at"]) > utcnow()
+        ):
+            raise APIError("circuit_open", resource=resource)
         self.stats["api_calls"] += 1
         if resource == "search":
             self.stats["search_calls"] += 1
@@ -42,8 +49,24 @@ class AutomaticBudget:
             self.ids.update(filter(None, parameters.get("id", "").split(",")))
             self.stats["videos"] = len(self.ids)
 
-    def failed(self, resource, reason):
-        if reason not in {"quotaExceeded", "dailyLimitExceeded"} or self.cache is None:
+    def succeeded(self, resource):
+        if self.cache:
+            self.cache.set("youtube-circuit:" + resource, {}, days=0)
+
+    def failed(self, resource, reason, diagnostics=None):
+        if self.cache is None:
+            return
+        if reason in {"network_error", "temporary_api_error"}:
+            key = "youtube-circuit:" + resource
+            state = self.cache.get(key) or {}
+            failures = state.get("failures", 0) + 1
+            state.update(failures=failures, diagnostics=diagnostics or {})
+            if failures >= 3:
+                delay = 30 if state.get("retry_at") else 5
+                state["retry_at"] = (utcnow() + timedelta(minutes=delay)).isoformat()
+            self.cache.set(key, state, days=1)
+            return
+        if reason not in {"quotaExceeded", "dailyLimitExceeded"}:
             return
         bucket = "search" if resource == "search" else "other"
         now = utcnow()

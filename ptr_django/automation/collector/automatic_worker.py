@@ -7,24 +7,23 @@ import uuid
 from datetime import datetime, timedelta
 
 from automation.automatic_contract import MODEL, fingerprint, korean_video
+from automation.collector.automatic_analysis import (
+    cached_comments,
+    evaluate,
+    relation_retention_days,
+)
 from automation.collector.automatic_discovery import discover, extend_window, resumable_reason
 from automation.collector.automatic_llm import LLMError, ResearchLLM
+from automation.collector.automatic_refresh import refresh_step, schedule_refresh
+from automation.collector.automatic_uploads import uploads_step
+from automation.collector.automatic_usage import TOKEN_FIELDS, CallLedger, clean_measurement
 from automation.collector.relationship_sources import creator_comments
 from automation.collector.research import APIError
 from automation.collector.research_store import stamp, utcnow
 from automation.youtube_advertiser_contract import VERSION
 
-RUN_VERSION = 3
+RUN_VERSION = 4
 CACHE_VERSION = 19
-
-
-def relation_retention_days(record):
-    """캐시 수명은 원래 API 수집 시각의 30일 보존 기한을 넘지 않는다."""
-    try:
-        fetched = datetime.fromisoformat(record["fetched_at"])
-        return max(0, min(30, (fetched + timedelta(days=30) - utcnow()).total_seconds() / 86400))
-    except (KeyError, TypeError, ValueError):
-        return 0
 
 
 class AutomaticCache:
@@ -43,13 +42,13 @@ class AutomaticCache:
         ).fetchone()
         return json.loads(row[0]) if row else None
 
-    def set(self, key, value, days=30):
+    def set(self, key, value, days=30, expires=None):
         self.db.execute(
             "INSERT OR REPLACE INTO automatic_cache VALUES (?,?,?)",
             (
                 key,
                 json.dumps(value, ensure_ascii=False),
-                (utcnow() + timedelta(days=days)).isoformat(),
+                (expires or (utcnow() + timedelta(days=days))).isoformat(),
             ),
         )
         self.db.commit()
@@ -150,68 +149,31 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         run = None
     if run is None:
         now = utcnow()
-        since = now - timedelta(days=min(7, options["days"]))
-        watermark = cache.get("watermark")
-        if watermark and watermark.get("covered_until"):
-            covered = datetime.fromisoformat(watermark["covered_until"])
-            since = max(since, min(now, covered) - timedelta(days=1))
+        since = now - timedelta(days=options["days"])
         run = store.new_run(since, now, store.directory / "exports")
-        until = now
-        while until > since:
-            beginning = max(since, until - timedelta(days=1))
-            store.save_job(
-                run["id"],
-                {
-                    "key": "paid:" + beginning.isoformat(),
-                    "since": beginning.isoformat(),
-                    "until": until.isoformat(),
-                    "done": False,
-                },
-            )
-            until = beginning
-        retained = [row[0] for row in store.connection.execute("SELECT id FROM videos")]
-        if options.get("refresh_feed_version") == 1:
-            cursor, seen, cursors = "", set(retained), set()
-            while True:
-                budget.check()
-                page = remote.post(
-                    "refresh-videos",
-                    {
-                        "job_id": job["id"],
-                        "lease_token": job["lease_token"],
-                        "cursor": cursor,
-                    },
-                )
-                ids, next_cursor = page.get("video_ids"), page.get("next_cursor")
-                if not isinstance(ids, list) or len(ids) > 50 or not isinstance(next_cursor, str):
-                    raise LLMError("invalid_refresh_feed")
-                if any(
-                    not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", v) for v in ids
-                ):
-                    raise LLMError("invalid_refresh_feed")
-                for video_id in ids:
-                    if video_id not in seen:
-                        seen.add(video_id)
-                        retained.append(video_id)
-                if not next_cursor:
-                    break
-                if not ids or next_cursor != ids[-1] or next_cursor in cursors:
-                    raise LLMError("invalid_refresh_feed")
-                cursors.add(next_cursor)
-                cursor = next_cursor
-        for offset in range(0, len(retained), 50):
-            store.save_job(
-                run["id"],
-                {
-                    "key": "refresh:" + str(offset),
-                    "ids": retained[offset : offset + 50],
-                    "done": False,
-                },
-            )
+        run.update(algorithm_version=CACHE_VERSION, automatic_version=RUN_VERSION)
+        store.save_run(run)
         heartbeat(budget.stats, {"run_id": run["id"]})
-    if run.get("automatic_version", 1) not in {1, 2, RUN_VERSION}:
+    if run.get("automatic_version", 1) not in {1, 2, 3, RUN_VERSION}:
         raise LLMError("policy_changed")
     _upgrade_queue(store, run)
+    if options["min_views"] == 0 and not cache.get("below-views-requeued:v4"):
+        for (payload,) in store.connection.execute("SELECT payload FROM videos"):
+            record = json.loads(payload)
+            if not (
+                record.get("available")
+                and record.get("paid_promotion") is True
+                and korean_video(record)
+                and record.get("views", 0) < 10000
+                and relation_retention_days(record) > 0
+            ):
+                continue
+            key = "analysis:" + record["video_id"]
+            current = store.job(run["id"], key)
+            if current and current.get("outbox"):
+                continue
+            store.save_job(run["id"], {"key": key, "records": [record], "index": 0, "done": False})
+        cache.set("below-views-requeued:v4", True, days=3650)
     credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
     budget.stats.update(llm_calls=0, llm_search_calls=0, completed=0, held=0, analysis_failed=0)
     if hasattr(budget, "bind_cache"):
@@ -228,13 +190,20 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         heartbeat(budget.stats, {"run_id": run["id"]})
 
     llm = ResearchLLM(os.getenv("RESEARCH_OPENAI_API_KEY", ""), reserve)
+    llm.job_id = job["id"]
+    ledger = CallLedger(store)
+    llm.before_dispatch = ledger.start
 
     def observe(measurement):
-        usage = measurement.get("usage") or {}
+        if not ledger.finish(measurement):
+            return
+        cleaned = clean_measurement(measurement)
         values = {
-            "llm_input_tokens": usage.get("input_tokens", 0),
-            "llm_output_tokens": usage.get("output_tokens", 0),
+            **{counter: cleaned[field] for field, counter in TOKEN_FIELDS.items()},
             "llm_failed_calls": int(measurement["status"] != "COMPLETE"),
+            "llm_usage_unknown": int(not cleaned["usage_known"]),
+            "llm_initial_calls": int(cleaned["purpose"] == "initial"),
+            "llm_repair_calls": int(cleaned["purpose"] == "repair"),
         }
         key = "usage:" + utcnow().date().isoformat()
         daily = cache.get(key) or {}
@@ -245,7 +214,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         cache.set(key, daily, days=30)
 
     llm.observe = observe
-    next_discovery = utcnow()
+    next_schedule = utcnow()
     discovery_reason = ""
 
     def transmit(page):
@@ -280,10 +249,21 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     try:
         while True:
             budget.check()
-            if utcnow() >= next_discovery:
-                extend_window(store, run, options)
-                discovery_reason = discover(store, run, client, budget, heartbeat)
-                next_discovery = utcnow() + timedelta(hours=1)
+            if utcnow() >= next_schedule:
+                extend_window(store, run, options, cache)
+                next_schedule = utcnow() + timedelta(hours=1)
+            schedule_refresh(store, run, remote, job, cache)
+            steps = budget.stats.get("discovery_steps", 0)
+            reason = discover(store, run, client, budget, heartbeat, options, cache)
+            other_turn = run.get("other_turn", 0)
+            other = uploads_step if other_turn % 2 == 0 else refresh_step
+            if other is uploads_step:
+                other_reason = other(store, run, client, budget, cache, options["days"])
+            else:
+                other_reason = other(store, run, client, budget, cache)
+            run["other_turn"] = other_turn + 1
+            store.save_run(run)
+            discovery_reason = reason or other_reason or discovery_reason
             pages = [
                 p
                 for p in store.jobs(run["id"])
@@ -298,6 +278,16 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             ]
             ready = [p for p in ready if "records" in p or p.get("outbox")]
             if not ready:
+                if budget.stats.get("discovery_steps", 0) > steps or cache.get("refresh-feed"):
+                    continue
+                # 선택한 other 그룹이 비어 있어도 반대 그룹을 한 번 확인한다.
+                if other is uploads_step:
+                    extra = refresh_step(store, run, client, budget, cache)
+                else:
+                    extra = uploads_step(store, run, client, budget, cache, options["days"])
+                discovery_reason = extra or discovery_reason
+                if budget.stats.get("discovery_steps", 0) > steps:
+                    continue
                 break
             page = _next_page(ready, run)
             store.save_run(run)
@@ -326,6 +316,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     store.save_job(run["id"], page)
             record = page["records"][page.get("index", 0)]
             store.save_video(record)
+            repair_retry_at = source_retry_at = None
             result = {
                 "version": VERSION,
                 "model": MODEL,
@@ -362,34 +353,28 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 result["reason"] = "below_views"
             else:
                 try:
-                    sources, errors = creator_comments(record, client)
+                    sources, errors, source_retry_at = cached_comments(
+                        record, cache, lambda: creator_comments(record, client)
+                    )
+                    if "videoNotFound" in errors:
+                        store.save_job(
+                            run["id"],
+                            {
+                                "key": "refresh:missing:" + record["video_id"],
+                                "ids": [record["video_id"]],
+                                "done": False,
+                            },
+                        )
                     record["supplemental_sources"] = sources
                     result["diagnostics"] = {
                         "comments": {"sources": len(sources), "errors": errors}
                     }
-                    cache_key = "advertisers:" + fingerprint(
-                        [
-                            record.get("video_id"),
-                            record.get("channel_id"),
-                            record.get("title"),
-                            record.get("description"),
-                            [{k: v for k, v in s.items() if k != "checked_at"} for s in sources],
-                            MODEL,
-                            CACHE_VERSION,
-                        ]
+                    analyzed, repair_retry_at = evaluate(
+                        record, page, llm, cache, store, budget.stats, CACHE_VERSION
                     )
-                    analyzed = cache.get(cache_key)
-                    if analyzed is None:
-                        analyzed = (
-                            llm.advertisers(record, feedback=page["validation_feedback"])
-                            if page.get("validation_feedback")
-                            else llm.advertisers(record)
-                        )
-                        # 일부 후보 검증 실패는 정상 후보를 먼저 전달하며 다음 재개에서 다시 검사한다.
-                        if not analyzed.get("diagnostics", {}).get("rejected_count"):
-                            cache.set(cache_key, analyzed, days=relation_retention_days(record))
                     result["advertisers"] = analyzed["advertisers"]
                     result["diagnostics"].update(analyzed.get("diagnostics", {}))
+                    store.save_video(record)
                     if not any(
                         item["kind"] in {"PAID", "PROMOTION"} for item in result["advertisers"]
                     ):
@@ -433,7 +418,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                         retry_attempts=attempts,
                         retry_reason=str(exc),
                         retry_at=(
-                            utcnow() + timedelta(seconds=min(1800, 60 * 2 ** min(attempts - 1, 5)))
+                            utcnow() + timedelta(seconds=60 if attempts == 1 else 300)
                         ).isoformat(),
                     )
                     store.save_job(run["id"], page)
@@ -460,14 +445,23 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 "dailyLimitExceeded",
                 "network_error",
                 "temporary_api_error",
+                "circuit_open",
             }
-            if result.get("diagnostics", {}).get("rejected_count") or transient_sources:
+            if (
+                result.get("diagnostics", {}).get("rejected_count")
+                and repair_retry_at
+                or transient_sources
+            ):
                 # 정상 결과의 영수증은 확정하고 잘못된 후보는 별도 재판정 기한을 둔다.
                 pause = cache.get("youtube-pause:other") if transient_sources else None
                 retry_at = (
-                    pause["retry_at"] if pause else (utcnow() + timedelta(minutes=5)).isoformat()
+                    pause["retry_at"]
+                    if pause
+                    else source_retry_at
+                    if transient_sources
+                    else repair_retry_at
                 )
-                if result.get("diagnostics", {}).get("rejected_count"):
+                if repair_retry_at:
                     page["validation_feedback"] = {
                         "rejected_reasons": result["diagnostics"].get("rejected_reasons", []),
                         "instruction": "이전 판정의 잘못된 이름·별칭·상품·링크 선택을 현재 원문 구간에서 다시 선택한다. 확인할 수 없으면 빈 값으로 둔다.",

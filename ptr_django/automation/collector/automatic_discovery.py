@@ -1,9 +1,13 @@
-"""최근 영상 확보를 분석보다 먼저 완료한다. 체크포인트와 원문은 기존 Store에 보존한다."""
+"""검색 한 페이지와 분석을 교대하며 run을 넘어 구간별 진행을 유지한다."""
 
 from datetime import datetime, timedelta
 
+from automation.automatic_contract import fingerprint
 from automation.collector.research import APIError, details, execute
 from automation.collector.research_store import utcnow
+
+ORDERS = ("date", "relevance", "viewCount")
+SCOPES = ("recent", "month", "archive")
 
 
 def resumable_reason(error):
@@ -12,149 +16,274 @@ def resumable_reason(error):
         "dailyLimitExceeded",
         "network_error",
         "temporary_api_error",
+        "circuit_open",
     }:
         raise error
     return "network_error" if error.reason == "temporary_api_error" else error.reason
 
 
-def extend_window(store, run, options):
-    """오래된 부분 작업을 재개해도 최근 7일의 새 영상 구간을 먼저 추가한다."""
-    now = utcnow()
-    boundary = datetime.fromisoformat(run["until"])
-    if now - boundary < timedelta(hours=1):
-        return
-    since = max(boundary, now - timedelta(days=min(7, options["days"])))
-    until = now
-    while until > since:
-        beginning = max(since, until - timedelta(days=1))
-        store.save_job(
-            run["id"],
+def save_scan(store, run, scan, cache=None):
+    store.save_job(run["id"], scan)
+    if cache is not None and scan.get("persistent"):
+        # 완료 기록에는 API pageToken/ID를 보존하지 않는다.
+        saved = (
             {
-                "key": "paid:" + beginning.isoformat(),
-                "since": beginning.isoformat(),
-                "until": until.isoformat(),
-                "done": False,
-            },
+                k: v
+                for k, v in scan.items()
+                if k
+                in {
+                    "key",
+                    "scope",
+                    "order",
+                    "language",
+                    "generation",
+                    "since",
+                    "until",
+                    "done",
+                    "persistent",
+                    "superseded",
+                    "expired_window",
+                }
+            }
+            if scan["done"]
+            else scan
         )
-        until = beginning
+        cache.set(
+            "discovery:" + scan["key"],
+            saved,
+            days=3650
+            if scan["done"]
+            else min(
+                30,
+                max(
+                    0,
+                    (
+                        datetime.fromisoformat(scan.get("source_fetched_at", utcnow().isoformat()))
+                        + timedelta(days=30)
+                        - utcnow()
+                    ).total_seconds()
+                    / 86400,
+                ),
+            ),
+        )
+
+
+def extend_window(store, run, options, cache=None):
+    now = utcnow()
+    days = max(1, min(90, int(options["days"])))
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    cutoff = now - timedelta(days=days)
+    generation = str(int(now.timestamp()) // (6 * 3600))
+    language = options.get("target_language", "ko")
+    existing = {p["key"] for p in store.jobs(run["id"])}
+    # UTC 날짜의 고정 구간: 매 run마다 달라지는 since로 backfill을 다시 만들지 않는다.
+    for age in range(days + 1):
+        since = midnight - timedelta(days=age)
+        until = min(now, since + timedelta(days=1))
+        if until <= cutoff or until <= since:
+            continue
+        scope = (
+            "recent"
+            if since >= midnight - timedelta(days=2)
+            else "month"
+            if age < 30
+            else "archive"
+        )
+        for order in ORDERS:
+            epoch = generation if scope == "recent" else "backfill"
+            key = f"scan:{scope}:{order}:{since.isoformat()}:{epoch}:{language}"
+            if key in existing:
+                continue
+            scan = cache.get("discovery:" + key) if cache else None
+            scan = scan or {
+                "key": key,
+                "since": max(since, now - timedelta(hours=48)).isoformat()
+                if scope == "recent"
+                else since.isoformat(),
+                "until": until.isoformat(),
+                "scope": scope,
+                "order": order,
+                "generation": epoch,
+                "language": language,
+                "persistent": True,
+                "done": False,
+            }
+            store.save_job(run["id"], scan)
+    # 지난 최신 탐색은 확보한 IDs를 처리하고 미확보 다음 페이지를 중지한다.
+    for page in store.jobs(run["id"]):
+        if (
+            page.get("scope") == "recent"
+            and page.get("generation") != generation
+            and not page.get("ids")
+        ):
+            page.update(done=True, superseded=True)
+            save_scan(store, run, page, cache)
     run["until"] = now.isoformat()
+    run["automatic_version"] = 4
     store.save_run(run)
 
 
-def discover(store, run, client, budget, heartbeat):
-    """검색·상세를 영속 대기 목록에 저장한다. API 제한 후에도 확보한 영상은 분석한다."""
-    # 이전 체크포인트의 현재 페이지·영수증은 기존 분석 작업에 그대로 남긴다.
-    jobs = store.jobs(run["id"])
-    by_key = {p["key"]: p for p in jobs}
-    keys = set(by_key)
-    for page in jobs:
+def enqueue(store, run, records, budget):
+    for record in records:
+        key = "analysis:" + record["video_id"]
+        queued = store.job(run["id"], key)
+        previous = store.video(record["video_id"])
+        store.save_video(record)
+        if queued is None:
+            queued = {"key": key, "records": [record], "index": 0, "done": False}
+        elif queued.get("outbox"):
+            queued["pending_record"] = record
+        elif (
+            not queued["done"]
+            and previous
+            and fingerprint(
+                {
+                    k: v
+                    for k, v in previous.items()
+                    if k not in {"fetched_at", "discovery", "supplemental_sources"}
+                }
+            )
+            == fingerprint(
+                {
+                    k: v
+                    for k, v in record.items()
+                    if k not in {"fetched_at", "discovery", "supplemental_sources"}
+                }
+            )
+        ):
+            # 재발견이 보정 대기 기한이나 호출 횟수를 초기화하지 않는다.
+            queued["records"] = [record]
+        else:
+            queued.update(records=[record], index=0, done=False)
+        store.save_job(run["id"], queued)
+    budget.stats["discovered"] = sum(
+        p["key"].startswith("analysis:") for p in store.jobs(run["id"])
+    )
+
+
+def ready(page):
+    return not page["done"] and (
+        not page.get("retry_at") or datetime.fromisoformat(page["retry_at"]) <= utcnow()
+    )
+
+
+def failed_page(page, exc, store, run, cache):
+    reason = resumable_reason(exc)
+    page.update(retry_reason=reason, retry_at=(utcnow() + timedelta(minutes=5)).isoformat())
+    if cache:
+        bucket = (
+            "other"
+            if "ids" in page or page["key"].startswith(("refresh:", "uploads:"))
+            else "search"
+        )
+        pause = cache.get("youtube-pause:" + bucket)
+        if pause:
+            page["retry_at"] = pause["retry_at"]
+    page["api_error"] = exc.diagnostics
+    save_scan(store, run, page, cache)
+    return reason
+
+
+def discover(store, run, client, budget, heartbeat, options=None, cache=None):
+    """한 검색 구간만 전진한다. 상세 실패 시 저장한 ID에서 재개한다."""
+    for page in store.jobs(run["id"]):
         if not page["key"].startswith("paid:"):
             continue
-        scan_key = "scan:" + page["key"]
+        key = "scan:" + page["key"]
         buffered = "records" in page
-        scan = {
-            "key": scan_key,
-            "since": page["since"],
-            "until": page["until"],
-            "done": bool(page["done"] or buffered and not page.get("next_token")),
-        }
-        token = page.get("next_token") if buffered else page.get("token")
-        if token:
-            scan["token"] = token
-        if scan_key not in keys:
-            store.save_job(run["id"], scan)
-        # scan 저장 직후 중단돼도 이전 분석 페이지의 전환을 다음 실행에서 마친다.
+        if not store.job(run["id"], key):
+            store.save_job(
+                run["id"],
+                {
+                    "key": key,
+                    "since": page["since"],
+                    "until": page["until"],
+                    "order": "viewCount",
+                    "language": "ko",
+                    "scope": "month",
+                    "token": page.get("next_token") if buffered else page.get("token"),
+                    "done": bool(page["done"] or buffered and not page.get("next_token")),
+                },
+            )
         page.pop("next_token", None)
         if not buffered:
             page.update(records=[], index=0, done=True)
         store.save_job(run["id"], page)
-    discovered = sum(k.startswith("analysis:") for k in keys)
-    reason = ""
-    # 기존 공개 근거의 삭제·유료 표시 변경을 신규 상세보다 먼저 확보한다.
-    for page in store.jobs(run["id"]):
-        if not page["key"].startswith("refresh:") or page["done"] or "records" in page:
-            continue
-        try:
-            page.update(records=details(client, page["ids"], [page["key"]]), index=0)
-            for record in page["records"]:
-                store.save_video(record)
-            store.save_job(run["id"], page)
-        except APIError as exc:
-            failure = resumable_reason(exc)
-            reason = reason or failure
+    scans = [p for p in store.jobs(run["id"]) if p["key"].startswith("scan:") and ready(p)]
+    cursor = run.get("search_turn", 0)
+    selected = None
+    for offset in range(3):
+        scope = SCOPES[(cursor + offset) % 3]
+        group = [p for p in scans if p.get("scope", "month") == scope]
+        if group:
+            # 마지막 방문 시각으로 각 정렬·날짜를 순환한다.
+            selected = min(group, key=lambda p: (p.get("visited_at", ""), p["since"], p["key"]))
+            run["search_turn"] = (cursor + offset + 1) % 3
             break
-    cutoff = utcnow() - timedelta(days=7)
-    for scan in sorted(
-        (p for p in store.jobs(run["id"]) if p["key"].startswith("scan:")),
-        key=lambda p: p["until"],
-        reverse=True,
-    ):
-        if scan["done"]:
-            continue
-        expired = datetime.fromisoformat(scan["until"]) <= cutoff
-        if expired and "ids" not in scan:
+    if selected is None:
+        return ""
+    scan = selected
+    if scan.get("source_fetched_at") and datetime.fromisoformat(
+        scan["source_fetched_at"]
+    ) <= utcnow() - timedelta(days=30):
+        for key in ("ids", "token", "next_token", "seen", "source_fetched_at"):
+            scan.pop(key, None)
+    scan["visited_at"] = utcnow().isoformat()
+    store.save_run(run)
+    days = int((options or {}).get("days", 90))
+    cutoff = utcnow() - timedelta(days=days)
+    if datetime.fromisoformat(scan["until"]) <= cutoff and "ids" not in scan:
+        scan.update(done=True, expired_window=True)
+        save_scan(store, run, scan, cache)
+        budget.stats["discovery_steps"] = budget.stats.get("discovery_steps", 0) + 1
+        return ""
+    try:
+        budget.check()
+        if "ids" not in scan:
+            params = {
+                "part": "snippet",
+                "type": "video",
+                "videoPaidProductPlacement": "true",
+                "order": scan.get("order", "viewCount"),
+                "publishedAfter": scan["since"],
+                "publishedBefore": scan["until"],
+                "maxResults": 50,
+            }
+            if scan.get("language", "ko") != "all":
+                params["relevanceLanguage"] = scan.get("language", "ko")
+            if scan.get("token"):
+                params["pageToken"] = scan["token"]
+            response = execute(client.search().list(**params))
+            scan["ids"] = list(dict.fromkeys(i["id"]["videoId"] for i in response.get("items", [])))
+            scan["next_token"] = response.get("nextPageToken")
+            scan["source_fetched_at"] = utcnow().isoformat()
+            save_scan(store, run, scan, cache)
+        records = details(client, scan["ids"], [scan["key"]]) if scan["ids"] else []
+        # 검색 색인에서 기간 밖 결과가 반환되어도 신규 발굴 범위를 지킨다.
+        records = [
+            r
+            for r in records
+            if not r.get("published_at")
+            or datetime.fromisoformat(r["published_at"].replace("Z", "+00:00")) >= cutoff
+        ]
+        enqueue(store, run, records, budget)
+        token = scan.pop("next_token", None)
+        scan.pop("ids", None)
+        if datetime.fromisoformat(scan["until"]) <= cutoff:
+            scan.update(done=True, expired_window=True)
+        elif token:
+            seen = scan.setdefault("seen", [])
+            if token in seen:
+                raise APIError("api_error", resource="search", category="repeated_page_token")
+            seen.append(token)
+            scan["token"] = token
+        else:
             scan["done"] = True
-            scan["expired_window"] = True
-            store.save_job(run["id"], scan)
-            continue
-        try:
-            while not scan["done"]:
-                budget.check()
-                if "ids" not in scan:
-                    params = {
-                        "part": "snippet",
-                        "type": "video",
-                        "videoPaidProductPlacement": "true",
-                        "order": "viewCount",
-                        "publishedAfter": scan["since"],
-                        "publishedBefore": scan["until"],
-                        "relevanceLanguage": "ko",
-                        "maxResults": 50,
-                    }
-                    if scan.get("token"):
-                        params["pageToken"] = scan["token"]
-                    response = execute(client.search().list(**params))
-                    scan["ids"] = list(
-                        dict.fromkeys(item["id"]["videoId"] for item in response.get("items", []))
-                    )
-                    scan["next_token"] = response.get("nextPageToken")
-                    store.save_job(run["id"], scan)
-                # 검색 성공 뒤 상세 API가 제한돼도 ID·다음 페이지를 잃지 않는다.
-                records = details(client, scan["ids"], [scan["key"]]) if scan["ids"] else []
-                for record in records:
-                    key = "analysis:" + record["video_id"]
-                    store.save_video(record)
-                    queued = by_key.get(key)
-                    if queued is None:
-                        queued = {"key": key, "records": [record], "index": 0, "done": False}
-                        discovered += 1
-                    elif queued.get("outbox"):
-                        # 불명확한 송신의 원 영수증은 유지하고 최신 상세는 접수 뒤 분석한다.
-                        queued["pending_record"] = record
-                    else:
-                        queued.update(records=[record], index=0, done=False)
-                    store.save_job(run["id"], queued)
-                    by_key[key] = queued
-                    keys.add(key)
-                budget.stats["discovered"] = discovered
-                token = scan.pop("next_token", None)
-                scan.pop("ids", None)
-                if expired:
-                    # 검색 당시 확보한 ID는 처리하되 지난 구간의 다음 페이지는 요청하지 않는다.
-                    scan["done"] = True
-                    scan["expired_window"] = True
-                elif token:
-                    seen = scan.setdefault("seen", [])
-                    if token in seen:
-                        raise APIError("repeated_page_token")
-                    seen.append(token)
-                    scan["token"] = token
-                else:
-                    scan["done"] = True
-                store.save_job(run["id"], scan)
-                heartbeat(budget.stats, {"run_id": run["id"]})
-        except APIError as exc:
-            failure = resumable_reason(exc)
-            reason = reason or failure
-            break
-    return reason
+        scan.pop("retry_at", None)
+        save_scan(store, run, scan, cache)
+        budget.stats["discovery_steps"] = budget.stats.get("discovery_steps", 0) + 1
+        heartbeat(budget.stats, {"run_id": run["id"]})
+        return ""
+    except APIError as exc:
+        budget.stats["discovery_steps"] = budget.stats.get("discovery_steps", 0) + 1
+        return failed_page(scan, exc, store, run, cache)

@@ -6,14 +6,29 @@ import httpx
 import pytest
 from googleapiclient.errors import HttpError
 
-from automation.collector.automatic_discovery import discover, extend_window
+from automation.collector.automatic_discovery import discover as discover_step
+from automation.collector.automatic_discovery import extend_window
 from automation.collector.automatic_limits import AutomaticBudget, next_quota_reset
 from automation.collector.automatic_llm import LLMError, ResearchLLM
+from automation.collector.automatic_refresh import refresh_step
 from automation.collector.automatic_worker import AutomaticCache, run_automatic
-from automation.collector.research import APIError
+from automation.collector.research import APIError, execute
 from automation.collector.research_store import Store, utcnow
 from automation.collector.server_worker import LimitedClient
 from automation.collector.tests.test_automatic import record
+
+
+@pytest.fixture(autouse=True)
+def separate_schedulers(monkeypatch):
+    # These tests exercise legacy run migration/provider waits. New scheduler integration
+    # and fairness are covered in test_supply.py with the complete worker.
+    for name in ("schedule_refresh", "uploads_step", "extend_window"):
+        monkeypatch.setattr("automation.collector.automatic_worker." + name, lambda *args: "")
+
+
+def discover(store, run, client, budget, heartbeat):
+    reason = refresh_step(store, run, client, budget, None)
+    return discover_step(store, run, client, budget, heartbeat, {"days": 7}) or reason
 
 
 def quota_error():
@@ -52,9 +67,7 @@ def api():
     return client
 
 
-def test_all_pages_are_durable_before_first_llm_and_quota_does_not_discard_analysis(
-    tmp_path, monkeypatch
-):
+def test_first_page_is_analyzed_before_next_search_and_quota_keeps_results(tmp_path, monkeypatch):
     monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
     monkeypatch.setenv("RESEARCH_LLM_DAILY_CALLS", "1")
     monkeypatch.setenv("RESEARCH_LLM_DAILY_SEARCH_CALLS", "1")
@@ -67,7 +80,7 @@ def test_all_pages_are_durable_before_first_llm_and_quota_does_not_discard_analy
     observed = []
 
     def relations(self, value):
-        assert client.search.return_value.list.call_count == 2
+        assert client.search.return_value.list.call_count == 1
         # 이전 설정의 총량 1을 넘어도 계속 호출한다.
         for _ in range(150):
             self.reserve(False)
@@ -111,6 +124,8 @@ def test_details_quota_retains_discovered_ids_and_resumes_without_searching_agai
         client.videos.return_value.list.return_value.execute.return_value = (
             api().videos().list().execute()
         )
+        scan.pop("retry_at")
+        store.save_job(run["id"], scan)
         assert discover(store, run, client, budget, lambda *args: None) == ""
         assert client.search.return_value.list.call_count == 1
         assert store.video("ABCDEFGHIJK") is not None
@@ -131,10 +146,10 @@ def test_actual_quota_blocks_only_affected_bucket_until_pacific_reset(tmp_path, 
         budget = AutomaticBudget(lambda *args: None)
         budget.bind_cache(cache)
         limited = LimitedClient(client, budget)
-        with pytest.raises(HttpError):
-            limited.search().list().execute()
         with pytest.raises(APIError, match="quotaExceeded"):
-            limited.search().list().execute()
+            execute(limited.search().list())
+        with pytest.raises(APIError, match="quotaExceeded"):
+            execute(limited.search().list())
         assert client.search.return_value.list.return_value.execute.call_count == 1
         assert limited.videos().list(part="snippet", id="ABCDEFGHIJK").execute()["items"]
         assert cache.get("youtube-pause:search")["retry_at"] == "2026-10-09T07:00:00+00:00"
@@ -167,16 +182,16 @@ def test_resuming_old_run_prioritizes_new_window_and_skips_expired_search(tmp_pa
             {"key": "paid:old", "since": run["since"], "until": run["until"], "done": False},
         )
         extend_window(store, run, {"days": 7})
-        discover(store, run, client, AutomaticBudget(lambda *args: None), lambda *args: None)
+        budget = AutomaticBudget(lambda *args: None)
+        for _ in range(40):
+            discover(store, run, client, budget, lambda *args: None)
         ranges = [c.kwargs for c in client.search.return_value.list.call_args_list]
-        assert len(ranges) == 7
-        assert ranges[0]["publishedBefore"] == run["until"]
+        assert len(ranges) >= 21
+        assert ranges[0]["order"] in {"date", "relevance", "viewCount"}
         assert all(
-            datetime.fromisoformat(p["publishedAfter"]) >= now - timedelta(days=7) for p in ranges
+            datetime.fromisoformat(p["publishedBefore"]) > now - timedelta(days=7) for p in ranges
         )
-        assert next(p for p in store.jobs(run["id"]) if p["key"] == "scan:paid:old")[
-            "expired_window"
-        ]
+        assert store.job(run["id"], "scan:paid:old")["expired_window"]
 
 
 @pytest.mark.parametrize(
@@ -273,6 +288,7 @@ def test_llm_rate_limit_keeps_video_pending_and_successful_resume_reuses_queue(
         ) == ("PARTIAL", "llm_rate_limited")
         assert store.jobs(run["id"])[0]["index"] == 0
         remote.post.assert_not_called()
+        AutomaticCache(store).set("llm-pause", {}, days=0)
         llm.advertisers.side_effect = None
         llm.advertisers.return_value = {"advertisers": [], "diagnostics": {}}
         assert run_automatic(
@@ -324,6 +340,7 @@ def test_long_analysis_collects_new_window_without_waiting_for_entire_backlog(
     monkeypatch.setattr(automatic_worker, "utcnow", lambda: now[0])
     monkeypatch.setattr(automatic_discovery, "utcnow", lambda: now[0])
     monkeypatch.setattr(automatic_worker, "creator_comments", lambda *args: ([], []))
+    monkeypatch.setattr(automatic_worker, "extend_window", extend_window)
     calls = []
 
     def relations(self, value):
@@ -366,7 +383,7 @@ def test_long_analysis_collects_new_window_without_waiting_for_entire_backlog(
         assert run_automatic(
             remote, job, store, client, AutomaticBudget(lambda *args: None), lambda *args: None
         ) == ("COMPLETE", "")
-        assert client.search.return_value.list.call_count == 2
+        assert client.search.return_value.list.call_count >= 3
         assert calls == ["OLD00000000", "OLD00000001"]
 
 
@@ -455,8 +472,8 @@ def test_new_checkpoint_version_is_durable_before_discovery_failure(tmp_path, mo
             run_automatic(
                 Mock(), job, store, api(), AutomaticBudget(lambda *args: None), lambda *args: None
             )
-        assert store.get_run(run["id"])["automatic_version"] == 3
-        run["automatic_version"] = 4
+        assert store.get_run(run["id"])["automatic_version"] == 4
+        run["automatic_version"] = 5
         store.save_run(run)
         with pytest.raises(LLMError, match="policy_changed"):
             run_automatic(
