@@ -360,6 +360,32 @@ def test_independent_refresh_schedules_twice_in_unfinished_run_and_batches_fifty
         assert len(pages) == 2 and all(len(p["ids"]) <= 50 for p in pages)
 
 
+@pytest.mark.parametrize("cycle", [False, True])
+def test_refresh_cursors_follow_server_collation_and_reject_cycles(tmp_path, cycle):
+    # en_US orders B after a; Python's ASCII comparison orders B before a.
+    first, second, final = "aaaaaaaaaaa", "BBBBBBBBBBB", "CCCCCCCCCCC"
+    remote = Mock()
+    remote.post.side_effect = [
+        {"video_ids": [first], "next_cursor": first},
+        {"video_ids": [second], "next_cursor": second},
+        {"video_ids": [first if cycle else final], "next_cursor": first if cycle else ""},
+    ]
+    job = {"id": "job", "lease_token": "lease", "options": {"refresh_feed_version": 1}}
+    with Store(tmp_path) as store:
+        run = new_run(store)
+        schedule_refresh(store, run, remote, job, AutomaticCache(store))
+        schedule_refresh(store, run, remote, job, AutomaticCache(store))
+        if cycle:
+            with pytest.raises(LLMError, match="invalid_refresh_feed"):
+                schedule_refresh(store, run, remote, job, AutomaticCache(store))
+        else:
+            schedule_refresh(store, run, remote, job, AutomaticCache(store))
+            pages = [p for p in store.jobs(run["id"]) if p["key"].startswith("refresh:")]
+            assert [p["ids"] for p in pages] == [[first], [second], [final]]
+            assert AutomaticCache(store).get("refresh-feed") is None
+        assert [c.args[1]["cursor"] for c in remote.post.call_args_list] == ["", first, second]
+
+
 def test_uploads_use_official_playlist_and_recent_cursor_during_backfill(tmp_path):
     client = empty_client()
     client.channels.return_value.list.return_value.execute.return_value = {
