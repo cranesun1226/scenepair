@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timedelta
 
 from automation.automatic_contract import fingerprint
-from automation.collector.automatic_discovery import failed_page, ready
+from automation.collector.automatic_discovery import failed_page
 from automation.collector.automatic_llm import LLMError
 from automation.collector.research import APIError, details
 from automation.collector.research_store import utcnow
@@ -69,11 +69,7 @@ def schedule_refresh(store, run, remote, job, cache):
 
 
 def refresh_step(store, run, client, budget, cache):
-    pages = [
-        p
-        for p in store.jobs(run["id"])
-        if p["key"].startswith("refresh:") and "records" not in p and ready(p)
-    ]
+    pages = store.ready_jobs(run["id"], "refresh", limit=1)
     if not pages:
         return ""
     page = pages[0]

@@ -128,6 +128,14 @@ def control_job(actor, job_id, action):
         job.status, job.active_key = "QUEUED", 1
         job.stop_requested, job.reason = False, ""
         job.lease_token, job.lease_until = None, None
+    elif action in {"pause_analysis", "resume_analysis"}:
+        if job.kind != "automatic" or job.status not in {"QUEUED", "RUNNING"}:
+            raise ValidationError("진행 중인 자동 분석 작업만 변경할 수 있습니다.")
+        job.options = {
+            **job.options,
+            "analysis_paused": action == "pause_analysis",
+            "analysis_control_id": str(uuid.uuid4()),
+        }
     else:
         raise ValidationError("지원하지 않는 작업입니다.")
     try:
@@ -240,6 +248,13 @@ def clean_stats(value):
         "analysis_retrying",
         "discovered",
         "analysis_pending",
+        "analysis_concurrency",
+        "analysis_inflight",
+        "analysis_peak_inflight",
+        "batch_pending",
+        "batch_submitted",
+        "batch_completed",
+        "batch_failed",
         "llm_input_tokens",
         "llm_output_tokens",
         "web_search_calls",
@@ -351,7 +366,13 @@ def internal_view(request, operation):
                 job.stats = {**job.stats, **clean_stats(body.get("stats", {}))}
                 job.lease_until = timezone.now() + timedelta(seconds=LEASE_SECONDS)
                 job.save()
-                return JsonResponse({"stop": job.stop_requested})
+                return JsonResponse(
+                    {
+                        "stop": job.stop_requested,
+                        "analysis_paused": bool(job.options.get("analysis_paused")),
+                        "analysis_control_id": job.options.get("analysis_control_id", ""),
+                    }
+                )
             if operation == "batches":
                 # 이전 배치의 동일 영수증만 재전송할 수 있다. 웹 보완 조사 신규 접수는 끝났다.
                 key = uuid.UUID(body["key"])

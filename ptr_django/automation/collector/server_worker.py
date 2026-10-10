@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import threading
 import time
 from pathlib import Path
@@ -28,11 +29,16 @@ class Stopped(Exception):
     pass
 
 
+SHUTDOWN = threading.Event()
+
+
 class LeaseHeartbeat:
     """긴 외부 요청 중에도 임대를 갱신한다. 저장소는 주 스레드만 접근한다."""
 
     def __init__(self, callback, stats, interval=30):
-        self.callback, self.stats, self.interval = callback, stats, interval
+        self.callback, self.stats, self.interval = callback, dict(stats), interval
+        self.sent = 0
+        self.checkpoint = None
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.failure = None
@@ -51,12 +57,23 @@ class LeaseHeartbeat:
         with self.lock:
             if self.failure is not None:
                 raise self.failure
-            self.callback(dict(stats), checkpoint)
+            if SHUTDOWN.is_set():
+                raise Stopped()
+            self.stats = dict(stats)
+            now = time.monotonic()
+            if checkpoint is None:
+                checkpoint = self.checkpoint
+            if checkpoint != self.checkpoint or now - self.sent >= self.interval:
+                self.callback(self.stats, checkpoint)
+                self.checkpoint = dict(checkpoint) if checkpoint else None
+                self.sent = now
 
     def _run(self):
         while not self.stopped.wait(self.interval):
             try:
-                self(self.stats)
+                with self.lock:
+                    self.callback(dict(self.stats), self.checkpoint)
+                    self.sent = time.monotonic()
             except Exception as exc:
                 self.failure = exc
                 return
@@ -143,6 +160,7 @@ class LimitedClient:
 
 def capabilities():
     return {
+        "analysis_protocol_version": 2,
         "policy_version": POLICY_VERSION,
         "video_links_version": 2,
         "refresh_feed_version": 1,
@@ -169,6 +187,8 @@ def process(remote, job, directory, settings, client_factory=build_client):
             Path("/tmp/collector-progress").write_text(str(time.time()))
             if response.get("stop"):
                 raise Stopped()
+            budget.analysis_paused = bool(response.get("analysis_paused"))
+            budget.analysis_control_id = response.get("analysis_control_id", "")
 
         from automation.collector.automatic_limits import AutomaticBudget
 
@@ -224,11 +244,13 @@ def purge(directory):
 
 
 def main():
+    for name in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(name, lambda *_: SHUTDOWN.set())
     settings = config.load_settings()
     remote = Remote(os.getenv("RESEARCH_API_ORIGIN", ""), os.getenv("RESEARCH_API_TOKEN", ""))
     directory = os.getenv("RESEARCH_DATA_DIR", "/state")
     purged = 0
-    while True:
+    while not SHUTDOWN.is_set():
         job = None
         try:
             if time.monotonic() - purged >= 3600:
@@ -253,9 +275,13 @@ def main():
                 except RemoteFailure:
                     pass
             # API 오류 객체·URL·인증값·영상 제목을 출력하지 않는다. 점유 만료 후 재개한다.
-            print(json.dumps({"stage": "collector", "reason": "worker_error"}))
-            time.sleep(30)
-        time.sleep(5)
+            print(
+                json.dumps(
+                    {"stage": "collector", "reason": "worker_error", "type": type(exc).__name__}
+                )
+            )
+            SHUTDOWN.wait(30)
+        SHUTDOWN.wait(5)
 
 
 if __name__ == "__main__":

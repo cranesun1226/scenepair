@@ -4,6 +4,7 @@ import json
 import re
 import time
 import uuid
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import httpx
@@ -30,6 +31,37 @@ class LLMError(Exception):
     @property
     def provider_limited(self):
         return str(self) in {"llm_rate_limited", "llm_quota_exceeded"}
+
+
+@dataclass(frozen=True)
+class PreparedCall:
+    payload: bytes
+    measurement: str
+
+
+@dataclass(frozen=True)
+class CallOutcome:
+    measurement: str
+    value: dict | None
+    error: LLMError | None
+
+
+def rate_headers(headers):
+    result = {}
+    for name in ("limit-requests", "remaining-requests", "limit-tokens", "remaining-tokens"):
+        value = headers.get("x-ratelimit-" + name, "")
+        if re.fullmatch(r"\d{1,12}", value):
+            result[name] = int(value)
+    for name in ("reset-requests", "reset-tokens"):
+        value = headers.get("x-ratelimit-" + name, "")
+        if re.fullmatch(r"(?:\d+(?:\.\d+)?(?:ms|s|m|h))+", value):
+            seconds = sum(
+                float(number) * {"ms": 0.001, "s": 1, "m": 60, "h": 3600}[unit]
+                for number, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|s|m|h)", value)
+            )
+            if 0 <= seconds <= 86400:
+                result[name] = seconds
+    return result
 
 
 def object_schema(properties):
@@ -103,15 +135,40 @@ class ResearchLLM:
         self.observe = None
         self.before_dispatch = None
         self.context = {}
+        self.stage = None
         self.client = client or httpx.Client(timeout=90, trust_env=False)
 
     def ask(self, instructions, data, schema):
+        outcome = self.send(self.prepare(instructions, data, schema))
+        if self.stage:
+            self.stage(outcome)
+        return self.finish(outcome)
+
+    def prepare(self, instructions, data, schema):
+        """원장을 소유한 스레드만 예약하고, 불변 HTTP 본문을 반환한다."""
+        payload = self.plan(instructions, data, schema)
+        self.reserve(False)
+        measurement = {
+            "api": "responses",
+            "model": MODEL,
+            "search": False,
+            "status": "FAILED",
+            "call_id": str(uuid.uuid4()),
+            **self.context,
+        }
+        if self.before_dispatch:
+            self.before_dispatch(measurement)
+        self.calls.append(measurement)
+        # 전체 실행의 측정은 SQLite 원장에 있다. 연결 객체에 무제한으로 누적하지 않는다.
+        del self.calls[:-64]
+        return PreparedCall(payload, json.dumps(measurement))
+
+    def plan(self, instructions, data, schema):
         if not self.key:
             raise LLMError("llm_not_configured")
         encoded = json.dumps(data, ensure_ascii=False)
         if len(encoded) > 65000:
             raise LLMError("llm_input_too_large")
-        self.reserve(False)
         payload = {
             "model": MODEL,
             "store": False,
@@ -141,26 +198,40 @@ class ResearchLLM:
                 }
             },
         }
-        measurement = {
-            "api": "responses",
-            "model": MODEL,
-            "search": False,
-            "status": "FAILED",
-            "call_id": str(uuid.uuid4()),
-            **self.context,
-        }
-        if self.before_dispatch:
-            self.before_dispatch(measurement)
-        self.calls.append(measurement)
+        return json.dumps(payload, ensure_ascii=False).encode()
+
+    def send(self, prepared):
+        """HTTP 작업자: SQLite·캐시·통계·콜백에는 접근하지 않는다."""
+        measurement = json.loads(prepared.measurement)
         started = time.monotonic()
+        value = error = None
         try:
             response = self.client.post(
                 "https://api.openai.com/v1/responses",
-                headers={"Authorization": "Bearer " + self.key},
-                json=payload,
+                content=prepared.payload,
+                headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"},
             )
+            return self.decode(response, measurement, seconds=round(time.monotonic() - started, 3))
+        except LLMError as exc:
+            error = exc
+        except httpx.TransportError:
+            measurement["status"] = "UNKNOWN"
+            error = LLMError("llm_outcome_unknown")
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+            error = LLMError("llm_request_failed")
+        measurement["seconds"] = round(time.monotonic() - started, 3)
+        return CallOutcome(json.dumps(measurement), value, error)
+
+    @staticmethod
+    def decode(response, measurement, seconds=None):
+        """실시간/Batch 응답에 같은 상태·usage·JSON 검사를 적용한다."""
+        measurement = dict(measurement, seconds=seconds)
+        value = error = None
+        try:
             measurement.update(
-                http_status=response.status_code, request_id=response.headers.get("x-request-id")
+                http_status=response.status_code,
+                request_id=response.headers.get("x-request-id"),
+                rate_limits=rate_headers(response.headers),
             )
             try:
                 result = response.json()
@@ -211,15 +282,35 @@ class ResearchLLM:
             if not isinstance(value, dict):
                 raise ValueError
             measurement["status"] = "COMPLETE"
-            return value, set()
+        except LLMError as exc:
+            error = exc
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
-            raise LLMError("llm_request_failed") from None
-        finally:
-            measurement["seconds"] = round(time.monotonic() - started, 3)
-            if self.observe:
-                self.observe(measurement)
+            error = LLMError("llm_request_failed")
+        return CallOutcome(json.dumps(measurement), value, error)
+
+    def finish(self, outcome):
+        """완료 사용량은 원장을 소유한 스레드에서 한 번만 반영한다."""
+        measurement = json.loads(outcome.measurement)
+        for previous in self.calls:
+            if previous["call_id"] == measurement["call_id"]:
+                previous.update(measurement)
+                break
+        if self.observe:
+            self.observe(measurement)
+        if outcome.error:
+            raise outcome.error
+        return outcome.value, set()
 
     def advertisers(self, record, feedback=None):
+        steps = self.advertisers_steps(record, feedback)
+        try:
+            instructions, data, schema = next(steps)
+            value = self.ask(instructions, data, schema)
+            return steps.send(value)
+        except StopIteration as done:
+            return done.value
+
+    def advertisers_steps(self, record, feedback=None):
         links, segments = extract_source_links(record), source_segments(record)
         selection = {"type": "integer", "enum": [part["id"] for part in segments] or [-1]}
         alias_schema = object_schema(
@@ -242,7 +333,7 @@ class ResearchLLM:
         )
         if not segments:
             return {"advertisers": [], "diagnostics": {"rejected_count": 0, "rejected_reasons": []}}
-        value, _ = self.ask(
+        value, _ = yield (
             GUIDANCE,
             {
                 "video_id": record["video_id"],

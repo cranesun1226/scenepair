@@ -74,7 +74,7 @@ def workspace_view(request):
         action = request.POST.get("action")
         try:
             with advertiser_write():
-                if action in {"stop", "resume"}:
+                if action in {"stop", "resume", "pause_analysis", "resume_analysis"}:
                     control_job(request.user, request.POST.get("job"), action)
                     return HttpResponseRedirect(reverse("admin:advertiser_discovery"))
                 elif selected and action == "add_brand":

@@ -45,6 +45,16 @@ class Store:
                 fingerprint TEXT PRIMARY KEY, dispatches INTEGER NOT NULL DEFAULT 0,
                 payload TEXT NOT NULL DEFAULT '{}');
             CREATE INDEX IF NOT EXISTS llm_calls_fingerprint ON llm_calls(fingerprint);
+            CREATE TABLE IF NOT EXISTS job_queue (
+                run_id TEXT NOT NULL, key TEXT NOT NULL, sequence INTEGER NOT NULL,
+                kind TEXT NOT NULL, done INTEGER NOT NULL, ready_at TEXT NOT NULL,
+                urgent INTEGER NOT NULL, remaining INTEGER NOT NULL, retrying INTEGER NOT NULL,
+                PRIMARY KEY(run_id,key),
+                FOREIGN KEY(run_id,key) REFERENCES jobs(run_id,key) ON DELETE CASCADE);
+            CREATE INDEX IF NOT EXISTS job_queue_ready
+                ON job_queue(run_id,kind,done,ready_at,sequence);
+            CREATE INDEX IF NOT EXISTS job_queue_sequence ON job_queue(run_id,done,sequence);
+            CREATE INDEX IF NOT EXISTS job_queue_urgent ON job_queue(run_id,done,urgent,sequence);
         """)
         os.chmod(self.directory / "jobs.sqlite3", 0o600)
 
@@ -119,7 +129,113 @@ class Store:
             "INSERT INTO jobs VALUES (?,?,?) ON CONFLICT(run_id,key) DO UPDATE SET payload=excluded.payload",
             (run_id, job["key"], json.dumps(job, ensure_ascii=False)),
         )
+        self._index_job(run_id, job)
         self.connection.commit()
+
+    def _index_job(self, run_id, job):
+        sequence = self.connection.execute(
+            "SELECT rowid FROM jobs WHERE run_id=? AND key=?", (run_id, job["key"])
+        ).fetchone()[0]
+        records = job.get("records", [])
+        index = job.get("index", 0)
+        kind = (
+            "scan"
+            if job["key"].startswith("scan:")
+            else "refresh"
+            if job["key"].startswith("refresh:") and "records" not in job
+            else "analysis"
+            if "records" in job or job.get("outbox")
+            else "other"
+        )
+        ready_at = job.get("retry_at", "") if not job.get("outbox") else ""
+        if ready_at:
+            ready_at = datetime.fromisoformat(ready_at).astimezone(timezone.utc).isoformat()
+        urgent = job["key"].startswith("refresh:") and any(
+            not r.get("available") or r.get("paid_promotion") is not True for r in records[index:]
+        )
+        self.connection.execute(
+            "INSERT INTO job_queue VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,key) "
+            "DO UPDATE SET kind=excluded.kind,done=excluded.done,ready_at=excluded.ready_at,"
+            "urgent=excluded.urgent,remaining=excluded.remaining,retrying=excluded.retrying",
+            (
+                run_id,
+                job["key"],
+                sequence,
+                kind,
+                bool(job.get("done")),
+                ready_at,
+                bool(urgent),
+                max(0, len(job.get("records", job.get("ids", []))) - index),
+                bool(job.get("retry_at")),
+            ),
+        )
+
+    def index_jobs(self, run_id):
+        """이전 worker의 기록도 시작 시 작은 페이지로 재색인한다."""
+        cursor = 0
+        while rows := self.connection.execute(
+            "SELECT rowid,payload FROM jobs WHERE run_id=? AND rowid>? ORDER BY rowid LIMIT 500",
+            (run_id, cursor),
+        ).fetchall():
+            with self.connection:
+                for sequence, payload in rows:
+                    self._index_job(run_id, json.loads(payload))
+                cursor = rows[-1][0]
+
+    def ready_jobs(self, run_id, kind, limit=64):
+        rows = self.connection.execute(
+            "SELECT key FROM job_queue WHERE run_id=? AND kind=? AND done=0 AND ready_at<=? "
+            "ORDER BY sequence LIMIT ?",
+            (run_id, kind, stamp(), limit),
+        ).fetchall()
+        return [self.job(run_id, key) for (key,) in rows]
+
+    def next_analysis(self, run, excluded=()):
+        """긴 JSON 키 목록 대신 고정 순환 상한과 cursor로 최신/기존을 교대한다."""
+        params = [run["id"], stamp(), *excluded]
+        exclusion = " AND key NOT IN (" + ",".join("?" for _ in excluded) + ")" if excluded else ""
+        where = "run_id=? AND kind='analysis' AND done=0 AND ready_at<=?" + exclusion
+        row = self.connection.execute(
+            "SELECT key,sequence FROM job_queue WHERE "
+            + where
+            + " AND urgent=1 ORDER BY sequence LIMIT 1",
+            params,
+        ).fetchone()
+        visits = run.get("queue_visits", 0)
+        if row is None and visits % 2:
+            row = self.connection.execute(
+                "SELECT key,sequence FROM job_queue WHERE "
+                + where
+                + " ORDER BY sequence DESC LIMIT 1",
+                params,
+            ).fetchone()
+        if row is None:
+            for _ in range(2):
+                row = self.connection.execute(
+                    "SELECT key,sequence FROM job_queue WHERE "
+                    + where
+                    + " AND sequence>? AND sequence<=? ORDER BY sequence LIMIT 1",
+                    [*params, run.get("queue_cursor", 0), run.get("queue_highwater", 0)],
+                ).fetchone()
+                if row:
+                    run["queue_cursor"] = row[1]
+                    break
+                run["queue_cursor"] = 0
+                run["queue_highwater"] = self.connection.execute(
+                    "SELECT coalesce(max(sequence),0) FROM job_queue WHERE run_id=?", (run["id"],)
+                ).fetchone()[0]
+        if row:
+            run.pop("queue_round", None)
+            run["queue_visits"] = visits + 1
+            return self.job(run["id"], row[0])
+        return None
+
+    def queue_totals(self, run_id):
+        return self.connection.execute(
+            "SELECT count(*),coalesce(sum(CASE WHEN kind='analysis' OR kind='refresh' THEN remaining ELSE 0 END),0),"
+            "coalesce(sum(retrying),0) FROM job_queue WHERE run_id=? AND done=0",
+            (run_id,),
+        ).fetchone()
 
     def save_video(self, record):
         self.connection.execute(
@@ -148,6 +264,45 @@ class Store:
             "SELECT name FROM sqlite_master WHERE name='automatic_cache'"
         ).fetchone():
             self.connection.execute("DELETE FROM automatic_cache WHERE expires<=?", (stamp(),))
+        if self.connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='llm_batch_items'"
+        ).fetchone():
+            from automation.collector.automatic_usage import CallLedger
+
+            ledger = CallLedger(self)
+            for call_id, batch_id, payload in self.rows("llm_batch_items", "id,batch_id,payload"):
+                item = json.loads(payload)
+                if item["expires"] > stamp():
+                    continue
+                value = item["measurement"]
+                ledger.finish({**value, "status": "UNKNOWN"})
+                state = ledger.state(value["fingerprint"])
+                state.pop("batch_pending", None)
+                ledger.save_state(
+                    value["fingerprint"], {**state, "terminal_reason": "llm_outcome_unknown"}
+                )
+                self.connection.execute("DELETE FROM llm_batch_items WHERE id=?", (call_id,))
+                if not self.connection.execute(
+                    "SELECT 1 FROM llm_batch_items WHERE batch_id=?", (batch_id,)
+                ).fetchone():
+                    row = self.connection.execute(
+                        "SELECT payload FROM llm_batch_groups WHERE id=?", (batch_id,)
+                    ).fetchone()
+                    if row:
+                        group = json.loads(row[0])
+                        result = group.pop("result", {})
+                        group.update(
+                            state="CLEANUP",
+                            **{
+                                k: result[k]
+                                for k in ("output_file_id", "error_file_id")
+                                if result.get(k)
+                            },
+                        )
+                        self.connection.execute(
+                            "UPDATE llm_batch_groups SET payload=? WHERE id=?",
+                            (json.dumps(group), batch_id),
+                        )
         self.connection.execute("DELETE FROM videos WHERE fetched_at<=?", (cutoff,))
         self.connection.execute("DELETE FROM proposals WHERE expires_at<=?", (stamp(),))
         self.connection.execute("DELETE FROM llm_calls WHERE started_at<=?", (cutoff,))
@@ -166,19 +321,16 @@ class Store:
                 for source in record.get("supplemental_sources", [])
             )
 
-        for video_id, payload in self.connection.execute(
-            "SELECT id,payload FROM videos"
-        ).fetchall():
+        for video_id, payload in self.rows("videos", "id,payload"):
             if not fresh(json.loads(payload)):
                 self.connection.execute("DELETE FROM videos WHERE id=?", (video_id,))
 
         # 오래 유지되는 checkpoint도 개별 원문 확인 기한을 넘기지 않는다.
         from automation.automatic_contract import fingerprint
 
-        for run_id, key, payload in self.connection.execute(
-            "SELECT run_id,key,payload FROM jobs"
-        ).fetchall():
+        for run_id, key, payload in self.rows("jobs", "run_id,key,payload"):
             job = json.loads(payload)
+            original = json.loads(payload)
             expired = []
             records = job.get("records", [])
             retained = [r for r in records if fresh(r)]
@@ -229,7 +381,8 @@ class Store:
                     "playlist_id",
                 ):
                     job.pop(name, None)
-            self.save_job(run_id, job)
+            if job != original:
+                self.save_job(run_id, job)
         for path, expires in self.connection.execute(
             "SELECT path,expires_at FROM exports"
         ).fetchall():
@@ -241,6 +394,20 @@ class Store:
         self.connection.commit()
         # 삭제한 API 원문이 SQLite의 빈 페이지에도 남지 않게 한다.
         self.connection.execute("VACUUM")
+
+    def rows(self, table, columns):
+        """원문 정리는 조회 페이지 밖으로 SQLite 읽기 잠금을 유지하지 않는다."""
+        highwater = self.connection.execute(
+            f"SELECT coalesce(max(rowid),0) FROM {table}"
+        ).fetchone()[0]
+        cursor = 0
+        while rows := self.connection.execute(
+            f"SELECT rowid,{columns} FROM {table} WHERE rowid>? AND rowid<=? ORDER BY rowid LIMIT 50",
+            (cursor, highwater),
+        ).fetchall():
+            cursor = rows[-1][0]
+            for row in rows:
+                yield row[1:]
 
     def proposal(self, key, fingerprint):
         row = self.connection.execute(
