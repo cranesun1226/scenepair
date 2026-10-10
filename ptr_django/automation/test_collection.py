@@ -442,3 +442,42 @@ class SupplyStatsTests(TestCase):
         for invalid in ({"prompt": "private"}, {"llm_calls": None}, {"llm_usage_unknown": True}):
             with self.assertRaises(ValidationError):
                 clean_stats(invalid)
+
+
+@override_settings(
+    ADVERTISER_RESEARCH_ENABLED=True,
+    ADVERTISER_RESEARCH_TOKEN=TOKEN,
+    ADVERTISER_AUTOMATIC_ENABLED=True,
+    ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=False,
+    ADVERTISER_AUTOMATIC_ACTOR_ID=0,
+)
+class AnalysisControlTests(TestCase):
+    setUp = CollectionTests.setUp
+    post = CollectionTests.post
+    active = CollectionTests.active
+
+    def test_pause_analysis_keeps_lease_and_source_collection(self):
+        job, credentials = self.active()
+        control_job(self.operator, job.pk, "pause_analysis")
+        response = self.post(
+            "heartbeat",
+            {
+                **credentials,
+                "stats": {
+                    "analysis_concurrency": 8,
+                    "analysis_peak_inflight": 8,
+                    "batch_pending": 10,
+                },
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["analysis_paused"])
+        self.assertFalse(response.json()["stop"])
+        revision = response.json()["analysis_control_id"]
+        control_job(self.operator, job.pk, "resume_analysis")
+        resumed = self.post("heartbeat", credentials).json()
+        self.assertFalse(resumed["analysis_paused"])
+        self.assertNotEqual(resumed["analysis_control_id"], revision)
+        job.refresh_from_db()
+        self.assertEqual(job.status, "RUNNING")
+        self.assertIsNotNone(job.lease_until)

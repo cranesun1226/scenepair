@@ -528,6 +528,20 @@ require_collector_image() {
         tag="${image#porturun-django:}"
         [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || return 1
         [[ "$(docker inspect -f '{{.Config.Image}}' "$name")" = "porturun-advertiser:$tag" ]] || { echo '수집기 이미지가 보호 backend SHA와 다릅니다.' >&2; return 1; }
+        # 공유 원문 볼륨에 미완료 Batch가 있으면 이를 모르는 이전 수집기를
+        # 재개하지 않는다. 비밀값·원문 없이 존재 여부와 코드 capability만 확인한다.
+        docker run --rm --network none --read-only --entrypoint python \
+            -v "$DEPLOY_PROJECT-advertiser-research:/state:ro" "porturun-advertiser:$tag" -c '
+import pathlib,sqlite3
+from automation.collector.server_worker import capabilities
+p=pathlib.Path("/state/automatic/jobs.sqlite3")
+if p.exists():
+    db=sqlite3.connect("file:"+str(p)+"?mode=ro",uri=True,timeout=5)
+    pending=db.execute("SELECT 1 FROM sqlite_master WHERE name=?",("llm_batch_groups",)).fetchone() and db.execute("SELECT 1 FROM llm_batch_groups LIMIT 1").fetchone()
+    db.close()
+    if pending and capabilities().get("analysis_protocol_version",0)<2:
+        raise SystemExit("미완료 Batch: 수집기 회수/정리 후 복귀하거나 제한 복구를 사용하세요.")
+' || return 1
     else
         status=$?
         [[ "$status" = 1 ]] || return 1
