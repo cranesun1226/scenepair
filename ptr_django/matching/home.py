@@ -1,11 +1,11 @@
-"""인플루언서 홈: 포투런이 새로 확인한 PPL과 광고주 흐름.
+"""인플루언서 홈: 게시일순 PPL 영상과 현재 공개 표본의 브랜드·주제.
 
-모든 수치는 포투런이 확인한 시각 기준이며 YouTube 전체 광고를 뜻하지 않는다.
+집계는 포투런의 공개 가능한 표본이며 YouTube 전체 광고를 뜻하지 않는다.
 """
 
 from datetime import timedelta
 
-from django.db.models import Count, DateTimeField, Max, Min, Q
+from django.db.models import Case, Count, DateTimeField, F, Max, Min, Q, When
 from django.db.models.functions import Cast, Coalesce
 from django.http import JsonResponse
 from django.utils import timezone
@@ -15,9 +15,10 @@ from creators.views import require_verified_creator
 
 from .advertisers import evidence_data, logo_url, visible_advertisers, visible_ppl_q
 from .api import surface_api
+from .home_market import market_data, topic_video_ids
 from .models import CompanyAdvertisingEvidence
 from .ppl import distinct_video_counts, grouped_evidence, video_index
-from .search import evidence_match_q, search_terms, weekly_keywords
+from .search import evidence_match_q, search_terms, title_visible_q, weekly_keywords
 from .video_identity import canonical_video_id
 
 FEED_LIMIT = 9
@@ -50,16 +51,23 @@ def last_collection():
 
 
 def feed_evidence(entries):
-    """표시 가능한 YouTube PPL 근거를 포투런이 확인한 시각의 최신순으로."""
+    """공개 가능한 PPL을 게시일순으로. 만료되어 숨기는 게시일은 정렬에도 쓰지 않는다."""
     return (
         CompanyAdvertisingEvidence.objects.filter(
             visible_ppl_q(prefix=""), entry__in=entries.values("pk")
         )
-        .select_related("entry__logo", "research_context", "candidate", "automatic_context__brand")
+        .select_related(
+            "entry__logo",
+            "research_context",
+            "candidate",
+            "automatic_context__brand",
+            "candidate__research_snapshot",
+        )
         .defer(
             "entry__logo__content",
             "automatic_context__brand__payload",
             "automatic_context__brand__logo",
+            "candidate__research_snapshot__payload",
         )
         # 자동 확인은 검증 시각, 사람 검수는 검수 시각, 그 밖에는 확인일로 정렬한다.
         .annotate(
@@ -69,7 +77,13 @@ def feed_evidence(entries):
                 Cast("checked_on", DateTimeField()),
             )
         )
-        .order_by("-confirmed_at", "-pk")
+        .annotate(
+            visible_published_on=Case(
+                When(title_visible_q(), then=F("published_on")), default=None
+            ),
+            metadata_current=Case(When(title_visible_q(), then=True), default=False),
+        )
+        .order_by(F("visible_published_on").desc(nulls_last=True), "-confirmed_at", "-pk")
     )
 
 
@@ -168,6 +182,7 @@ def home_data(user):
     )
     return {
         "updated_at": last_collection(),
+        "market": market_data(evidence),
         "window_days": WINDOW_DAYS,
         "feed": {
             "new_24h": len(video_index(evidence.filter(recent_confirmation(now)))),
@@ -206,7 +221,7 @@ def home_view(request):
 @surface_api("creator")
 @require_GET
 def video_search_view(request):
-    """키워드·제품·브랜드·영상 제목으로 찾은 PPL 영상. 확인 시각의 최신순이다."""
+    """키워드·제품·브랜드·채널로 찾은 PPL. 주제 선택은 집계와 같은 정확한 키워드 일치다."""
     from .discovery import parse_page
 
     require_verified_creator(request.user)
@@ -217,11 +232,19 @@ def video_search_view(request):
     groups = video_index(evidence)
     if term:
         matched = video_index(
-            evidence.filter(evidence_match_q(term, compact) | Q(entry__name__icontains=term))
+            evidence.filter(
+                evidence_match_q(term, compact)
+                | Q(entry__name__icontains=term)
+                | Q(channel_name__icontains=term) & title_visible_q()
+            )
         )
         keys = [video_id for video_id in groups if video_id in matched]
     else:
         keys = list(groups)
+    topic = request.GET.get("topic", "")[:120]
+    if topic:
+        matched_topic = topic_video_ids(evidence, topic)
+        keys = [video_id for video_id in keys if video_id in matched_topic]
     total = len(keys)
     return JsonResponse(
         {

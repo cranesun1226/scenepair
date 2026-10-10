@@ -1,12 +1,18 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { dateLabel, number, type Channel } from "@/lib/creator-api";
-import { matchingApi, type Advertiser, type CreatorHomeData } from "@/lib/matching-api";
+import { number, type Channel } from "@/lib/creator-api";
+import {
+  matchingApi,
+  type Advertiser,
+  type CreatorHomeData,
+  type PplVideo,
+} from "@/lib/matching-api";
 import type { RoomItem } from "@/lib/chat-summary";
 import { AdvertiserDetail } from "./advertiser-detail";
 import { ContextPanel } from "./chat-detail-panel";
 import { PplVideoCard } from "./ppl-video-card";
+import { HomeMarketAnalysis } from "./home-market-analysis";
 import { InfoTip } from "./ui";
 import { usePanelPerformance } from "./use-panel-performance";
 
@@ -18,8 +24,6 @@ type Props = {
   onOpenThread: (id: string) => void;
   onOpenAdvertiser: (id: string, propose: boolean) => void;
   onMarket: () => void;
-  /** 검색어로 탐색을 연다. videos면 PPL 영상 결과를 먼저 보인다. */
-  onSearch: (query: string, videos: boolean) => void;
   onConfigureChannel: (id: string) => void;
   onConnectChannel: () => void;
 };
@@ -50,6 +54,11 @@ function readSelected() {
     : new URLSearchParams(window.location.search).get("advertiser") || "";
 }
 
+function readFilters() {
+  const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+  return { q: params.get("home_q") || "", topic: params.get("home_topic") || "" };
+}
+
 export function CreatorHome({
   csrf,
   channels,
@@ -58,7 +67,6 @@ export function CreatorHome({
   onOpenThread,
   onOpenAdvertiser,
   onMarket,
-  onSearch,
   onConfigureChannel,
   onConnectChannel,
 }: Props) {
@@ -66,9 +74,23 @@ export function CreatorHome({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState(readSelected);
-  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState(() => readFilters());
+  const [query, setQuery] = useState(filter.q);
+  const [offset, setOffset] = useState(0);
+  const [results, setResults] = useState<{ videos: PplVideo[]; total: number } | null>(null);
+  const [videosLoading, setVideosLoading] = useState(!!filter.q || !!filter.topic);
+  const [videosError, setVideosError] = useState("");
+  const [analysisOpen, setAnalysisOpen] = useState(false);
   const [queryHint, setQueryHint] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
+  const feedTitle = useRef<HTMLHeadingElement>(null);
+  const focusAfterFilter = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusAfterFilter.current) return;
+    focusAfterFilter.current = false;
+    feedTitle.current?.focus({ preventScroll: true });
+    feedTitle.current?.scrollIntoView({ block: "nearest" });
+  }, [filter, analysisOpen]);
   const [detail, setDetail] = useState<Advertiser | null>(null);
   const [detailError, setDetailError] = useState("");
   const [openedFrom, setOpenedFrom] = useState<HTMLElement | null>(null);
@@ -101,12 +123,25 @@ export function CreatorHome({
   }, [csrf, retry]);
   useEffect(() => {
     const sync = () => {
-      setDetail(null);
-      setSelected(readSelected());
+      const nextSelected = readSelected();
+      if (nextSelected !== selected) {
+        setDetail(null);
+        setDetailError("");
+        setSelected(nextSelected);
+      }
+      const next = readFilters();
+      if (next.q !== filter.q || next.topic !== filter.topic) {
+        setFilter(next);
+        setQuery(next.q);
+        setOffset(0);
+        setResults(null);
+        setVideosError("");
+        setVideosLoading(!!next.q || !!next.topic);
+      }
     };
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, []);
+  }, [filter, selected]);
   useEffect(() => {
     if (!selected) return;
     const controller = new AbortController();
@@ -127,6 +162,45 @@ export function CreatorHome({
       });
     return () => controller.abort();
   }, [selected, csrf, retry]);
+  useEffect(() => {
+    if (!filter.q && !filter.topic && !offset) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      q: filter.q,
+      topic: filter.topic,
+      limit: "9",
+      offset: String(offset),
+    });
+    void matchingApi<{ videos: PplVideo[]; total: number }>(
+      `matching/videos/?${params}`,
+      undefined,
+      undefined,
+      controller.signal,
+    )
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        setResults((previous) => ({
+          videos: offset
+            ? [
+                ...(previous?.videos || data?.feed.items || []).filter(
+                  (item) => !next.videos.some((row) => row.url === item.url),
+                ),
+                ...next.videos,
+              ]
+            : next.videos,
+          total: next.total,
+        }));
+        setVideosLoading(false);
+        setVideosError("");
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) {
+          setVideosError(e.message);
+          setVideosLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [filter, offset, csrf, retry, data]);
   usePanelPerformance("influencer", "home", !!data || !!error);
 
   function select(id: string, origin: HTMLElement) {
@@ -152,6 +226,39 @@ export function CreatorHome({
     setSelected("");
   }
 
+  function applyFilter(q: string, topic: string) {
+    focusAfterFilter.current = analysisOpen;
+    const url = new URL(window.location.href);
+    for (const [key, value] of [
+      ["home_q", q],
+      ["home_topic", topic],
+    ]) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    window.history.pushState({ ...window.history.state, homeDetails: false }, "", url);
+    setFilter({ q, topic });
+    setQuery(q);
+    setOffset(0);
+    setResults(null);
+    setVideosError("");
+    setVideosLoading(!!q || !!topic);
+    setAnalysisOpen(false);
+  }
+  const items = results?.videos || (!filter.q && !filter.topic ? data?.feed.items || [] : []);
+  const total =
+    results?.total ?? (!filter.q && !filter.topic ? (data?.market?.videos ?? items.length) : 0);
+  const analysis = (idPrefix: string) => (
+    <HomeMarketAnalysis
+      idPrefix={idPrefix}
+      market={data?.market}
+      loading={!data && !error}
+      error={error}
+      onRetry={() => setRetry((value) => value + 1)}
+      onSelect={select}
+      onTopic={(topic) => applyFilter("", topic)}
+    />
+  );
   const todo = todoItems(chats);
   const connected = channels.filter((channel) => channel.status === "CONNECTED");
   const ready = connected.some((channel) => channel.eligible_for_pitch);
@@ -159,7 +266,7 @@ export function CreatorHome({
     <section className="creator-home" aria-label="홈">
       <header className="home-header">
         <div className="home-title-row">
-          <h2>새로 확인된 PPL</h2>
+          <h2>유튜브 PPL</h2>
           <InfoTip label="집계 기준">
             YouTube에서 유료 광고 표시가 있는 한국어 영상 중 포투런이 확인한 결과예요. 유튜브의 모든
             광고 영상은 아니에요.
@@ -178,6 +285,7 @@ export function CreatorHome({
               : `갱신이 늦어지고 있어요 · 마지막 ${updatedLabel(data!.updated_at!)}`}
           </p>
         ) : null}
+        <p className="home-intro">어떤 브랜드가 어떤 채널에 등장하는지 살펴보세요.</p>
       </header>
 
       <form
@@ -187,7 +295,7 @@ export function CreatorHome({
           event.preventDefault();
           if (query.trim()) {
             setQueryHint("");
-            onSearch(query.trim(), false);
+            applyFilter(query.trim(), "");
           } else {
             setQueryHint("검색어를 입력해 주세요");
             searchInput.current?.focus();
@@ -195,7 +303,7 @@ export function CreatorHome({
         }}
       >
         <label className="filter-keyword">
-          <span className="sr-only">브랜드·제품·키워드 검색</span>
+          <span className="sr-only">브랜드, 제품, 채널로 찾아보기</span>
           <input
             ref={searchInput}
             value={query}
@@ -205,7 +313,7 @@ export function CreatorHome({
               setQuery(event.target.value);
               setQueryHint("");
             }}
-            placeholder="브랜드·제품·키워드 검색 (예: 선크림, 가계부 앱)"
+            placeholder="브랜드, 제품, 채널로 찾아보기"
           />
         </label>
         <button className="button quiet" type="submit">
@@ -218,9 +326,124 @@ export function CreatorHome({
         ) : null}
       </form>
 
+      {data?.market?.topics.length ? (
+        <div className="home-topic-filters" role="group" aria-label="영상 주제">
+          <button
+            type="button"
+            aria-pressed={!filter.topic && !filter.q}
+            onClick={() => applyFilter("", "")}
+          >
+            전체
+          </button>
+          {data.market.topics.slice(0, 8).map((row) => (
+            <button
+              key={row.keyword}
+              type="button"
+              aria-pressed={filter.topic === row.keyword}
+              onClick={() => applyFilter("", row.keyword)}
+            >
+              {row.keyword}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="home-mobile-analysis">
+        <button
+          className="button quiet"
+          type="button"
+          aria-expanded={analysisOpen}
+          aria-controls="home-mobile-analysis-content"
+          onClick={() => setAnalysisOpen((value) => !value)}
+        >
+          브랜드와 주제 {analysisOpen ? "접기" : "보기"}
+        </button>
+        {analysisOpen ? <div id="home-mobile-analysis-content">{analysis("mobile")}</div> : null}
+      </div>
+      {error ? (
+        <p className="notice" role="alert">
+          {error}{" "}
+          <button className="inline-action" onClick={() => setRetry((value) => value + 1)}>
+            다시 불러오기
+          </button>
+        </p>
+      ) : null}
+      <section className="home-section" aria-labelledby="home-feed-title" aria-busy={videosLoading}>
+        <div className="home-section-head">
+          <h3 ref={feedTitle} id="home-feed-title" tabIndex={-1}>
+            {filter.q
+              ? `“${filter.q}” 검색 결과`
+              : filter.topic
+                ? `${filter.topic} PPL 영상`
+                : "최근 PPL 영상"}
+          </h3>
+          {results || (!videosError && data?.market) ? (
+            <span role="status">{videosLoading ? "불러오는 중…" : `${number(total)}편`}</span>
+          ) : null}
+          {filter.q || filter.topic ? (
+            <button className="inline-action" type="button" onClick={() => applyFilter("", "")}>
+              전체 영상 보기
+            </button>
+          ) : null}
+        </div>
+        {videosError ? (
+          <p className="notice" role="alert">
+            {videosError}{" "}
+            <button
+              className="inline-action"
+              onClick={() => {
+                setVideosLoading(true);
+                setRetry((value) => value + 1);
+              }}
+            >
+              다시 불러오기
+            </button>
+          </p>
+        ) : null}
+        {(!data && !error) || (videosLoading && !items.length) ? (
+          <div className="home-feed" aria-hidden="true">
+            {Array.from({ length: 6 }, (_, index) => (
+              <div className="home-card home-card--compact home-card--placeholder" key={index}>
+                <span className="advertiser-thumb" />
+                <span className="advertiser-placeholder advertiser-placeholder-name" />
+              </div>
+            ))}
+          </div>
+        ) : !items.length && !error && !videosError ? (
+          <p className="home-empty">
+            {filter.q || filter.topic
+              ? "일치하는 PPL 영상이 없어요. 다른 검색어를 입력하거나 전체 영상을 둘러보세요."
+              : "공개된 PPL 영상이 아직 없어요. 확인된 영상이 준비되면 이곳에 표시돼요."}
+          </p>
+        ) : (
+          <ul className="home-feed">
+            {items.map((item) => (
+              <PplVideoCard
+                key={item.video_id || item.url}
+                item={item}
+                selectedAdvertiserId={selected}
+                onSelect={select}
+                compact
+              />
+            ))}
+          </ul>
+        )}
+        {items.length < total && !videosError ? (
+          <button
+            className="button quiet home-load-more"
+            type="button"
+            disabled={videosLoading}
+            onClick={() => {
+              setVideosLoading(true);
+              setOffset(items.length);
+            }}
+          >
+            {videosLoading ? "불러오는 중…" : "PPL 영상 더 보기"}
+          </button>
+        ) : null}
+      </section>
       {todo.length ? (
-        <section className="home-todo" aria-label="내 할 일">
-          <h3>내 할 일</h3>
+        <details className="home-todo">
+          <summary>내 할 일 {todo.length}건</summary>
           <ul>
             {todo.map((item) => (
               <li key={item.id}>
@@ -236,155 +459,18 @@ export function CreatorHome({
               </li>
             ))}
           </ul>
-        </section>
-      ) : null}
-
-      {error ? (
-        <p className="notice" role="alert">
-          {error}{" "}
-          <button className="inline-action" onClick={() => setRetry((value) => value + 1)}>
-            다시 불러오기
-          </button>
-        </p>
-      ) : null}
-
-      <section className="home-section" aria-labelledby="home-feed-title">
-        <div className="home-section-head">
-          <h3 id="home-feed-title" className="sr-only">
-            새로 확인된 PPL 목록
-          </h3>
-        </div>
-        {!data && !error ? (
-          <div className="home-feed" aria-hidden="true">
-            {Array.from({ length: 3 }, (_, index) => (
-              <div className="home-card home-card--placeholder" key={index}>
-                <span className="advertiser-thumb" />
-                <span className="advertiser-placeholder advertiser-placeholder-name" />
-                <span className="advertiser-placeholder advertiser-placeholder-description" />
-              </div>
-            ))}
-          </div>
-        ) : data && !data.feed.items.length ? (
-          <p className="home-empty">
-            아직 새로 확인한 PPL이 없어요. 탐색에서 PPL 이력이 있는 광고주를 둘러보세요.
-          </p>
-        ) : data ? (
-          <ul className="home-feed">
-            {data.feed.items.map((item) => (
-              <PplVideoCard
-                key={item.video_id || item.url}
-                item={item}
-                selectedAdvertiserId={selected}
-                onSelect={select}
-                proposeLabel="제안하기"
-              />
-            ))}
-            <li className="home-card home-card--more">
-              <button type="button" className="home-more" onClick={onMarket}>
-                광고주 탐색에서 더 보기 <span aria-hidden="true">→</span>
-              </button>
-            </li>
-          </ul>
-        ) : null}
-      </section>
-
-      {data && data.keywords.items.length ? (
-        <section className="home-section" aria-labelledby="home-keywords-title">
-          <div className="home-section-head">
-            <h3 id="home-keywords-title">이번 주 많이 나온 키워드</h3>
-            <span>
-              영상 {number(data.keywords.sample)}편 기준 · 영상 속 홍보 대상에서 자동으로 뽑았어요
-            </span>
-          </div>
-          <ol className="home-keywords">
-            {data.keywords.items.map((row) => (
-              <li key={row.keyword}>
-                <button type="button" onClick={() => onSearch(row.keyword, true)}>
-                  <span className="home-keyword-name">{row.keyword}</span>
-                  <span className="home-keyword-bar" aria-hidden="true">
-                    <span
-                      style={{
-                        width: `${(row.videos / data.keywords.items[0].videos) * 100}%`,
-                      }}
-                    />
-                  </span>
-                  <span className="home-keyword-count">{number(row.videos)}편</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </section>
-      ) : null}
-
-      {data && (data.brands.length || data.new_brands.length) ? (
-        <div className="home-columns">
-          {data.brands.length ? (
-            <section className="home-section" aria-labelledby="home-brands-title">
-              <div className="home-section-head">
-                <h3 id="home-brands-title">이번 주 PPL이 많은 브랜드</h3>
-                <span>최근 {data.window_days}일</span>
-              </div>
-              <ol className="home-rank">
-                {data.brands.map((row) => (
-                  <li key={row.advertiser.id}>
-                    <button
-                      type="button"
-                      data-selected={row.advertiser.id === selected || undefined}
-                      onClick={(event) => select(row.advertiser.id, event.currentTarget)}
-                    >
-                      <span>
-                        <strong>{row.advertiser.name}</strong>
-                        <small>
-                          {[
-                            `${number(row.videos)}편`,
-                            row.channels ? `채널 ${number(row.channels)}곳` : "",
-                            row.last_checked_on ? `${dateLabel(row.last_checked_on)} 확인` : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </small>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </section>
-          ) : null}
-          {data.new_brands.length ? (
-            <section className="home-section" aria-labelledby="home-new-title">
-              <div className="home-section-head">
-                <h3 id="home-new-title">포투런에 새로 등장한 브랜드</h3>
-                <span>최근 {data.window_days}일 첫 확인</span>
-              </div>
-              <ul className="home-rank">
-                {data.new_brands.map((row) => (
-                  <li key={row.advertiser.id}>
-                    <button
-                      type="button"
-                      data-selected={row.advertiser.id === selected || undefined}
-                      onClick={(event) => select(row.advertiser.id, event.currentTarget)}
-                    >
-                      <span>
-                        <strong>{row.advertiser.name}</strong>
-                        <small>{dateLabel(row.first_checked_on)} 첫 확인</small>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </div>
+        </details>
       ) : null}
 
       <ContextPanel
-        title="광고주 상세"
+        title={selected ? "광고주 상세" : "브랜드와 주제"}
         formKey="home-detail"
         open={!!selected}
         onClose={close}
         returnFocus={openedFrom}
       >
-        {!selected ? (
+        <div hidden={!!selected}>
+          {analysis("rail")}
           <div className="home-readiness">
             {!channelsReady ? (
               <p role="status">채널을 확인하고 있어요…</p>
@@ -410,7 +496,8 @@ export function CreatorHome({
               </>
             )}
           </div>
-        ) : detailError ? (
+        </div>
+        {!selected ? null : detailError ? (
           <p role="alert">
             {detailError}{" "}
             <button className="inline-action" onClick={() => setRetry((value) => value + 1)}>

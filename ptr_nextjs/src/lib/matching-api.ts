@@ -488,8 +488,26 @@ export type PplVideo = AdvertisingEvidence & {
   advertiser: AdvertiserBrief;
   advertisers?: VideoAdvertiser[];
 };
-/** 인플루언서 홈. 모든 수치는 포투런이 확인한 시각 기준이다. */
+export type HomeMarket = {
+  videos: number;
+  published_from: string | null;
+  published_to: string | null;
+  undated_videos: number;
+  keyword_videos: number;
+  brands: HomeBrand[];
+  brands_by_videos: HomeBrand[];
+  topics: { keyword: string; videos: number }[];
+  activity: { month: string; videos: number }[];
+};
+export type HomeBrand = {
+  advertiser: AdvertiserBrief;
+  videos: number;
+  channels: number;
+  unknown_channel_videos: number;
+};
+/** 인플루언서 홈. market은 현재 공개 가능한 표본, 이전 집계 필드는 이전 클라이언트용이다. */
 export type CreatorHomeData = {
+  market?: HomeMarket;
   updated_at: string | null;
   window_days: number;
   feed: {
