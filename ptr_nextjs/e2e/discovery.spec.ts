@@ -104,63 +104,57 @@ for (const role of ["business", "creator"] as const) {
   });
 }
 
-test("creator chunk loading and API loading keep the same responsive frame", async ({ page }) => {
+test("creator cold discovery keeps controls and the responsive frame while data is pending", async ({
+  page,
+}) => {
   await creatorLogin(page);
-  let releaseChunk = () => {};
-  const chunkReady = new Promise<void>((resolve) => {
-    releaseChunk = resolve;
-  });
+  await page.goto("about:blank");
   let releaseApi = () => {};
   const apiReady = new Promise<void>((resolve) => {
     releaseApi = resolve;
-  });
-  await page.route(/\/_next\/static\/chunks\/.*\.js$/, async (route) => {
-    const response = await route.fetch();
-    if ((await response.text()).includes("matching/advertisers/?")) await chunkReady;
-    await route.fulfill({ response });
   });
   await page.route(/\/api\/matching\/advertisers\/\?/, async (route) => {
     const response = await route.fetch();
     await apiReady;
     await route.fulfill({ response });
   });
-  await page.getByRole("button", { name: "탐색", exact: true }).click();
-  const market = page.locator(".advertiser-discovery");
-  await expect(market.locator(".advertiser-list-loading")).toBeVisible();
+  await page.goto(`${creatorUrl}/console/discover`);
+  const market = page.locator(".advertiser-discovery:visible");
+  const list = market.getByRole("group", { name: "광고주 목록" });
+  await expect(market.getByRole("combobox", { name: /제안 채널/ })).toBeEnabled();
+  await expect(list).toHaveAttribute("aria-busy", "true");
+  await expect(list.locator(".advertiser-skeleton")).toHaveCount(4);
   const measure = () =>
     market.evaluate((element) => ({
       listTop: element.querySelector(".discovery-list")!.getBoundingClientRect().top,
       searchHeight: element.querySelector(".market-keyword-search")!.getBoundingClientRect().height,
     }));
   const before = new Map<number, Awaited<ReturnType<typeof measure>>>();
-  for (const width of [320, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    before.set(width, await measure());
-    const panel = page.getByRole("dialog", { name: "탐색 조건", exact: true });
-    if (width >= 921) {
-      await expect(panel).toBeVisible();
-      await expect(panel.getByRole("heading", { name: "탐색 조건", exact: true })).toBeVisible();
-      await expect(panel.getByText("진행 중 제외", { exact: true })).toBeVisible();
-      await expect(market.locator(".filter-toggle")).toBeHidden();
-    } else {
-      await expect(market.locator(".filter-toggle")).toBeVisible();
-      await expect(panel).toBeHidden();
+  try {
+    for (const width of [320, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      before.set(width, await measure());
+      await expect(market.getByRole("textbox", { name: "기업 검색", exact: true })).toBeEditable();
+      await expect(market.getByRole("combobox", { name: /^정렬/ })).toBeEnabled();
+      await expect(
+        market.getByRole("checkbox", { name: "진행 중 제외", exact: true }),
+      ).toBeEnabled();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(1);
     }
+  } finally {
+    releaseApi();
   }
-  releaseChunk();
-  await expect(market.getByRole("combobox", { name: /제안 채널/ })).toBeVisible();
-  await expect(market.locator(".advertiser-list-loading")).toHaveCount(0);
+  await expect(list).toHaveAttribute("aria-busy", "false");
+  await expect(list.locator(".advertiser-skeleton")).toHaveCount(0);
+  expect(await list.locator(".advertiser-row").count()).toBeGreaterThan(0);
   for (const width of before.keys()) {
     await page.setViewportSize({ width, height: 900 });
     const after = await measure();
     expect(Math.abs(after.listTop - before.get(width)!.listTop)).toBeLessThanOrEqual(1);
     expect(Math.abs(after.searchHeight - before.get(width)!.searchHeight)).toBeLessThanOrEqual(1);
   }
-  releaseApi();
-  await expect(market.getByRole("group", { name: "광고주 목록" })).toHaveAttribute(
-    "aria-busy",
-    "false",
-  );
 });
 
 test("creator loading preserves the responsive frame and hides stale rows when filters change", async ({

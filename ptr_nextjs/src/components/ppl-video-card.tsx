@@ -12,7 +12,15 @@ import { Modal } from "./ui";
  * 썸네일은 광고주 상세를 여는 면이고, 원본 영상은 "YouTube ↗" 링크로 따로 연다.
  * 키보드·스크린리더는 브랜드 버튼이 같은 동작을 맡으므로 썸네일 버튼은 탭 순서에서 뺀다.
  */
-function CardMedia({ item, onOpen }: { item: PplVideo; onOpen: (origin: HTMLElement) => void }) {
+function CardMedia({
+  item,
+  onOpen,
+  priority,
+}: {
+  item: PplVideo;
+  onOpen: (origin: HTMLElement) => void;
+  priority: boolean;
+}) {
   const src = youtubeThumbnail(item.url, "hq");
   const href = safeExternalUrl(item.url);
   const [failed, setFailed] = useState(false);
@@ -27,7 +35,14 @@ function CardMedia({ item, onOpen }: { item: PplVideo; onOpen: (origin: HTMLElem
         onClick={(event) => onOpen(event.currentTarget)}
       >
         {src && !failed ? (
-          <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+          <img
+            src={src}
+            alt=""
+            loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : "auto"}
+            decoding="async"
+            onError={() => setFailed(true)}
+          />
         ) : null}
       </button>
       {src && href ? (
@@ -53,12 +68,14 @@ export function PplVideoCard({
   onSelect,
   proposeLabel,
   compact = false,
+  priority = false,
 }: {
   item: PplVideo;
   selectedAdvertiserId: string;
   onSelect: (advertiserId: string, origin: HTMLElement) => void;
   proposeLabel?: string;
   compact?: boolean;
+  priority?: boolean;
 }) {
   const list = useRef<HTMLUListElement>(null);
   const relations = useRef<HTMLDetailsElement>(null);
@@ -157,6 +174,7 @@ export function PplVideoCard({
     >
       <CardMedia
         item={item}
+        priority={priority}
         onOpen={(origin) => {
           if (advertisers.length === 1) onSelect(advertisers[0].id, origin);
           else {

@@ -95,6 +95,12 @@ class SearchTests(TestCase):
         rows = self.search("선크림")
         self.assertEqual([row["name"] for row in rows], ["선크림연구소", "햇살화장품"])
         self.assertEqual(rows[0]["match"], {"field": "name", "value": "선크림연구소"})
+        ranked = self.client.get(
+            "/api/matching/advertisers/", {"keyword": "선크림", "ordering": "ppl", "limit": 1}
+        ).json()
+        self.assertEqual(ranked["total"], 2)
+        self.assertEqual(ranked["advertisers"][0]["name"], "선크림연구소")
+        self.assertEqual(ranked["advertisers"][0]["ppl_videos"], 0)
         self.assertEqual(self.search("톤업")[0]["match"]["field"], "product")
         self.assertEqual(
             self.search("머니플래너")[0]["match"], {"field": "brand", "value": "머니플래너"}

@@ -8,10 +8,10 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import (
     Case,
+    Count,
     DateField,
     Exists,
     F,
-    IntegerField,
     Max,
     OuterRef,
     Prefetch,
@@ -36,7 +36,7 @@ from .discovery import open_offer_q, parse_page
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, OperationLog
 from .services import channel_participating, log
 from .validation import clean_application_pitch
-from .video_identity import YOUTUBE_VIDEO_URL_RE, public_video_url
+from .video_identity import public_video_q, public_video_url
 from .views import offer_data
 
 
@@ -49,38 +49,39 @@ def visible_ppl_q(prefix="evidence__"):
     def field(name):
         return prefix + name
 
-    return Q(
-        **{
-            field("source"): "YOUTUBE",
-            field("url__iregex"): YOUTUBE_VIDEO_URL_RE,
-        }
-    ) & (
-        Q(**{field("automatic_context__isnull"): True})
-        | Q(
-            **{
-                field("automatic_context__active"): True,
-                field("automatic_context__expires_at__gt"): now,
-                field("automatic_context__brand__expires_at__gt"): now,
-            }
+    return (
+        Q(**{field("source"): "YOUTUBE"})
+        & public_video_q(prefix)
+        & (
+            Q(**{field("automatic_context__isnull"): True})
+            | Q(
+                **{
+                    field("automatic_context__active"): True,
+                    field("automatic_context__expires_at__gt"): now,
+                    field("automatic_context__brand__expires_at__gt"): now,
+                }
+            )
+            & current_automatic_source_q(field("automatic_context__candidate__"))
         )
-        & current_automatic_source_q(field("automatic_context__candidate__"))
     )
 
 
-def visible_advertisers(*, summary=False):
+def visible_advertisers(*, summary=False, entry_ids=None):
+    """공개 기업. ID 범위가 있으면 근거·레거시 정책도 같은 범위에서 확인한다."""
     from automation.youtube_advertiser_contract import VERSION
 
     from .legacy_automatic_profiles import current_automatic_source_q, legacy_automatic_profiles
 
     now = timezone.now()
+    if entry_ids is not None:
+        entry_ids = tuple(entry_ids)
     # 원문 프로필의 수동 근거는 새 원문 확인을 대신하지 않는다. 기존 MANUAL 정책은 유지한다.
     current_youtube = CompanyAdvertisingEvidence.objects.filter(
         visible_ppl_q(prefix=""),
-        entry_id=OuterRef("pk"),
         automatic_context__active=True,
         automatic_context__policy_version=VERSION,
-        automatic_context__brand__company_id=OuterRef("pk"),
-        automatic_context__brand__identity_key=OuterRef("observed_identity_key"),
+        automatic_context__brand__company_id=F("entry_id"),
+        automatic_context__brand__identity_key=F("entry__observed_identity_key"),
         automatic_context__source_field__in=[
             "description",
             "creator_comment:0",
@@ -92,6 +93,32 @@ def visible_advertisers(*, summary=False):
         automatic_context__candidate__research_snapshot__paid_promotion=True,
         automatic_context__candidate__research_snapshot__expires_at__gt=now,
     ).exclude(automatic_context__excerpt="")
+    if entry_ids is not None:
+        current_youtube = current_youtube.filter(entry_id__in=entry_ids)
+    evidence_fields = (
+        "entry_id",
+        "source",
+        "url",
+        "title",
+        "channel_name",
+        "published_on",
+        "checked_on",
+        "candidate_id",
+        "candidate__collected_at",
+        "research_context__evidence_id",
+        "research_context__product",
+        "research_context__timestamp_seconds",
+        "research_context__api_metadata_expires_at",
+        "automatic_context__evidence_id",
+        "automatic_context__brand_id",
+        "automatic_context__product",
+        "automatic_context__keywords",
+        "automatic_context__source_links",
+        "automatic_context__promoted_names",
+        "automatic_context__expires_at",
+        "automatic_context__brand__id",
+        "automatic_context__brand__brand",
+    )
     evidence = (
         CompanyAdvertisingEvidence.objects.select_related(
             "research_context", "candidate", "automatic_context__brand"
@@ -105,17 +132,22 @@ def visible_advertisers(*, summary=False):
             )
             & current_automatic_source_q()
         )
-        .defer("automatic_context__brand__payload", "automatic_context__brand__logo")
+        .only(*evidence_fields)
         .order_by(F("published_on").desc(nulls_last=True), "-checked_on", "-pk")
     )
     if not summary:
-        evidence = evidence.select_related("entry__official_source_candidate__approved_review")
+        evidence = evidence.select_related(
+            "entry__official_source_candidate__approved_review"
+        ).only(
+            *evidence_fields,
+            "entry__official_source_candidate__approved_review__payload",
+        )
     if summary:
         # 영상 요약과 공식 발표 요약을 별도로 한 개씩 보존한다.
         evidence = (
             evidence.filter(
+                public_video_q(),
                 source="YOUTUBE",
-                url__iregex=YOUTUBE_VIDEO_URL_RE,
             )
             .alias(
                 _visible_published=Case(
@@ -128,37 +160,16 @@ def visible_advertisers(*, summary=False):
                     output_field=DateField(),
                 )
             )
-            .order_by(F("_visible_published").desc(nulls_last=True), "-checked_on", "-pk")
-            .only(
-                "entry_id",
-                "source",
-                "url",
-                "title",
-                "channel_name",
-                "published_on",
-                "checked_on",
-                "candidate_id",
-                "candidate__collected_at",
-                "research_context__evidence_id",
-                "research_context__timestamp_seconds",
-                "research_context__api_metadata_expires_at",
-                "automatic_context__evidence_id",
-                "automatic_context__brand_id",
-                "automatic_context__product",
-                "automatic_context__keywords",
-                "automatic_context__source_links",
-                "automatic_context__promoted_names",
-                "automatic_context__expires_at",
-                "automatic_context__brand__id",
-                "automatic_context__brand__brand",
-            )[:1]
+            .order_by(F("_visible_published").desc(nulls_last=True), "-checked_on", "-pk")[:1]
         )
-    return (
+    query = (
         CompanyDirectoryEntry.objects.filter(status="PUBLISHED")
         .filter(Q(linked_business=None) | Q(linked_business__user__is_active=True))
         .filter(Q(origin="YOUTUBE") | ~Q(website=""))
-        .filter(~Q(origin="YOUTUBE") | Exists(current_youtube))
-        .exclude(pk__in=legacy_automatic_profiles().values("pk"))
+        # OR 아래의 기업별 상관 EXISTS는 전체 탐색마다 같은 관계를 반복 조회한다.
+        # 유효 기업 ID 집합은 한 번 계산하고, 기존 원문·회사 식별 조건을 그대로 적용한다.
+        .filter(~Q(origin="YOUTUBE") | Q(pk__in=current_youtube.order_by().values("entry_id")))
+        .exclude(pk__in=legacy_automatic_profiles(company_ids=entry_ids).values("pk"))
         .select_related("linked_business__user", "logo")
         .defer("logo__content")
         .prefetch_related(
@@ -198,10 +209,14 @@ def visible_advertisers(*, summary=False):
                                 _official_payload__campaign__published_on=None,
                             ),
                         )
-                        .select_related("entry__official_source_candidate__approved_review")
-                        .defer(
-                            "entry__official_source_candidate__logo",
-                            "entry__official_source_candidate__approved_review__logo",
+                        .select_related(
+                            "research_context",
+                            "automatic_context__brand",
+                            "entry__official_source_candidate__approved_review",
+                        )
+                        .only(
+                            *evidence_fields,
+                            "entry__official_source_candidate__approved_review__payload",
                         )
                         .order_by("-published_on", "-checked_on", "-pk")[:1],
                         to_attr="official_evidence",
@@ -212,6 +227,7 @@ def visible_advertisers(*, summary=False):
             ),
         )
     )
+    return query.filter(pk__in=entry_ids) if entry_ids is not None else query
 
 
 def logo_url(entry, side="creator"):
@@ -298,18 +314,21 @@ def advertising_history(items):
         if not video_id:
             continue
         if video_id not in videos:
-            data.update(
-                video_id=video_id, promoted_names=[], products=[], source_links=[], keywords=[]
-            )
-            videos[video_id] = data
-            result.append(data)
+            videos[video_id] = {
+                **data,
+                "video_id": video_id,
+                "promoted_names": [],
+                "products": [],
+                "source_links": [],
+                "keywords": [],
+            }
+            result.append(videos[video_id])
         row = videos[video_id]
-        details = evidence_data(item)
         for key, values in (
-            ("promoted_names", details.get("promoted_names", []) or [details.get("brand", "")]),
-            ("products", [details.get("product", "")]),
-            ("keywords", details.get("keywords", [])),
-            ("source_links", details.get("source_links", [])),
+            ("promoted_names", data.get("promoted_names", []) or [data.get("brand", "")]),
+            ("products", [data.get("product", "")]),
+            ("keywords", data.get("keywords", [])),
+            ("source_links", data.get("source_links", [])),
         ):
             for value in values:
                 if value and value not in row[key]:
@@ -347,9 +366,11 @@ def advertiser_data(entry, side="creator"):
 
 
 def mine_for(user, entries, channel_id=None):
-    query = MatchOffer.objects.filter(
-        open_offer_q(), advertiser__in=entries, channel__user=user
-    ).order_by("-created_at")
+    query = (
+        MatchOffer.objects.filter(open_offer_q(), advertiser__in=entries, channel__user=user)
+        .only("advertiser_id", "channel_id", "status", "expires_at")
+        .order_by("-created_at")
+    )
     if channel_id:
         query = query.filter(channel_id=channel_id)
     found = {}
@@ -367,34 +388,39 @@ def mine_for(user, entries, channel_id=None):
     return found
 
 
+def ppl_statistics(entry_ids):
+    """기업별 영상 수와 최근 확인일. 목록 본문 없이 집계용 열만 반환한다."""
+    if not entry_ids:
+        return {}
+    from .ppl import canonical_evidence
+
+    return {
+        row["entry_id"]: row
+        for row in canonical_evidence(
+            CompanyAdvertisingEvidence.objects.filter(
+                visible_ppl_q(prefix=""), entry_id__in=entry_ids
+            )
+        )
+        .order_by()
+        .values("entry_id")
+        .annotate(videos=Count("_video_id", distinct=True), checked=Max("checked_on"))
+    }
+
+
 @surface_api("creator")
 @require_GET
 def list_view(request):
     require_verified_creator(request.user)
     limit, offset = parse_page(request.GET)
-    query = visible_advertisers(summary=True).exclude(linked_business__user=request.user)
-    from .search import match_reasons, search_advertisers, search_terms, top_keywords
+    from .search import advertiser_search_ranks, match_reasons, search_terms, top_keywords
 
     keyword, compact = search_terms(request.GET.get("keyword", ""))
-    if keyword:
-        query = search_advertisers(query, keyword, compact)
     ordering = request.GET.get("ordering", "recent")
     if ordering not in {"recent", "ppl"}:
         raise ValidationError("정렬 조건을 확인해 주세요.")
-    from .ppl import distinct_video_counts
-
-    counts = distinct_video_counts(
-        CompanyAdvertisingEvidence.objects.filter(
-            visible_ppl_q(prefix=""), entry__in=query.values("pk")
-        )
-    )
-    query = query.annotate(
-        ppl_videos=Case(
-            *[When(pk=pk, then=Value(count)) for pk, count in counts.items()],
-            default=Value(0),
-            output_field=IntegerField(),
-        ),
-        last_ppl_checked_on=Max("evidence__checked_on", filter=visible_ppl_q()),
+    ranks = advertiser_search_ranks(keyword, compact) if keyword else {}
+    query = visible_advertisers(entry_ids=ranks if keyword else None).exclude(
+        linked_business__user=request.user
     )
     if request.GET.get("hide_contacted") in {"1", "true"}:
         from .inquiries import active_q
@@ -413,15 +439,40 @@ def list_view(request):
                 )
             )
         )
-    total = query.count()
+    # 공개·검색·연락 조건은 요청당 한 번 평가한다. 소량의 ID만 보관하며 기업 본문은
+    # 선택한 페이지에서만 읽는다. 정렬이 같은 경우 DB의 공개일/UUID 순서를 유지한다.
+    ids = list(query.order_by("-published_at", "pk").values_list("pk", flat=True))
+    total = len(ids)
+    statistics = {}
     if ordering == "ppl":
-        order = (F("last_ppl_checked_on").desc(nulls_last=True), "-ppl_videos")
-    else:
-        order = ()
-    # 검색 중에는 이름·브랜드 일치, 키워드·제품 일치, 그 밖의 일치 순으로 먼저 놓는다.
-    if keyword:
-        order = ("search_rank", *order)
-    entries = list(query.order_by(*order, "-published_at", "pk")[offset : offset + limit])
+        statistics = ppl_statistics(ids)
+
+        def order_key(pk):
+            stats = statistics.get(pk, {})
+            checked = stats.get("checked")
+            return (
+                ranks.get(pk, 0),
+                -(checked.toordinal() if checked else 0),
+                -stats.get("videos", 0),
+            )
+
+        ids.sort(key=order_key)
+    elif keyword:
+        ids.sort(key=ranks.__getitem__)
+    page_ids = ids[offset : offset + limit]
+    selected = {
+        entry.pk: entry
+        for entry in visible_advertisers(summary=True, entry_ids=page_ids).exclude(
+            linked_business__user=request.user
+        )
+    }
+    entries = [selected[pk] for pk in page_ids if pk in selected]
+    if ordering == "recent":
+        statistics = ppl_statistics(page_ids)
+    for entry in entries:
+        stats = statistics.get(entry.pk, {})
+        entry.ppl_videos = stats.get("videos", 0)
+        entry.last_ppl_checked_on = stats.get("checked")
     keywords = top_keywords([entry.pk for entry in entries]) if entries else {}
     reasons = match_reasons(entries, keyword, compact) if keyword and entries else {}
     mine = mine_for(request.user, entries, request.GET.get("channel_id"))
@@ -455,7 +506,11 @@ def list_view(request):
 @require_GET
 def detail_view(request, advertiser_id):
     require_verified_creator(request.user)
-    entry = visible_advertisers().exclude(linked_business__user=request.user).get(pk=advertiser_id)
+    entry = (
+        visible_advertisers(entry_ids=[advertiser_id])
+        .exclude(linked_business__user=request.user)
+        .get(pk=advertiser_id)
+    )
     mine = mine_for(request.user, [entry], request.GET.get("channel_id"))
     from .inquiries import directory_contacts
 
@@ -479,7 +534,16 @@ def logo_view(side):
         from .views import require_console_access
 
         require_console_access(request.user, side)
-        entry = visible_advertisers().get(pk=advertiser_id)
+        # 로고 재검증은 공개 권한만 확인한다. 상세 이력·원문·기업 프로필을
+        # 매 이미지 요청마다 로딩하지 않고, 304에는 이미지 본문도 읽지 않는다.
+        entry = (
+            visible_advertisers(entry_ids=[advertiser_id])
+            .prefetch_related(None)
+            .select_related(None)
+            .select_related("logo")
+            .only("id", "logo__id", "logo__version")
+            .get(pk=advertiser_id)
+        )
         logo = entry.logo
         etag = quote_etag(str(logo.version))
         response = (
@@ -503,7 +567,7 @@ def pitch_view(request, advertiser_id):
     CreatorProfile.objects.select_for_update().get(user=request.user)
     data = body(request)
     entry = (
-        visible_advertisers()
+        visible_advertisers(entry_ids=[advertiser_id])
         .select_for_update(of=("self",))
         .exclude(linked_business__user=request.user)
         .get(pk=advertiser_id)
@@ -590,7 +654,10 @@ def legacy_company_view(request, business_id):
     from django.http import HttpResponseRedirect
 
     require_verified_creator(request.user)
-    entry = visible_advertisers().get(linked_business_id=business_id)
+    ids = CompanyDirectoryEntry.objects.filter(linked_business_id=business_id).values_list(
+        "pk", flat=True
+    )
+    entry = visible_advertisers(entry_ids=ids).get(linked_business_id=business_id)
     return HttpResponseRedirect(f"/api/matching/advertisers/{entry.pk}/")
 
 

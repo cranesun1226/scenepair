@@ -1,6 +1,61 @@
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
-from .video_identity import canonical_video_id, public_video_url
+from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
+from .video_identity import (
+    YOUTUBE_VIDEO_URL_RE,
+    canonical_video_id,
+    public_video_q,
+    public_video_url,
+)
+
+
+class PublicVideoQueryTests(TestCase):
+    def test_fast_path_keeps_url_policy_for_legacy_and_inconsistent_ids(self):
+        entry = CompanyDirectoryEntry.objects.create(name="합성 URL 검사")
+        cases = [
+            ("https://www.youtube.com/watch?v=AbCdEf_12-3", "AbCdEf_12-3"),
+            ("https://www.youtube.com/watch?v=AbCdEf_12-3", ""),
+            ("https://www.youtube.com/watch?v=AbCdEf_12-3", "otherID0001"),
+            ("https://www.youtube.com/watch?v=short", "short"),
+            ("https://www.youtube.com/watch?v=!!!!!!!!!!!", "!!!!!!!!!!!"),
+            ("https://www.youtube.com/watch?v=AbCdEf_12-3&feature=shared", "AbCdEf_12-3"),
+            ("https://www.youtube.com/watch?feature=shared&v=AbCdEf_12-3", ""),
+            ("https://www.youtube.com/watch?v=AbCdEf_12-3#fragment", ""),
+            ("https://youtu.be/AbCdEf_12-3?t=20", "AbCdEf_12-3"),
+            ("https://m.youtube.com/shorts/AbCdEf_12-3", "AbCdEf_12-3"),
+            ("https://music.youtube.com/embed/AbCdEf_12-3", ""),
+            ("HTTP://WWW.YOUTUBE.COM/watch?v=AbCdEf_12-3", "AbCdEf_12-3"),
+            ("https://youtube.com.evil.example/watch?v=AbCdEf_12-3", "AbCdEf_12-3"),
+            ("https://evil.example/AbCdEf_12-3", "AbCdEf_12-3"),
+            ("https://www.youtube.com/watch?v=AbCdEf_12-34", "AbCdEf_12-3"),
+        ]
+        rows = CompanyAdvertisingEvidence.objects.bulk_create(
+            [
+                CompanyAdvertisingEvidence(
+                    entry=entry, source="YOUTUBE", url=url, video_id=video_id
+                )
+                for url, video_id in cases
+            ]
+        )
+        expected = set(
+            CompanyAdvertisingEvidence.objects.filter(url__iregex=YOUTUBE_VIDEO_URL_RE).values_list(
+                "pk", flat=True
+            )
+        )
+        actual = set(
+            CompanyAdvertisingEvidence.objects.filter(public_video_q()).values_list("pk", flat=True)
+        )
+        self.assertEqual(actual, expected)
+        self.assertIn(rows[0].pk, actual)
+        self.assertNotIn(rows[3].pk, actual)
+        self.assertEqual(
+            set(
+                CompanyDirectoryEntry.objects.filter(public_video_q("evidence__")).values_list(
+                    "evidence__pk", flat=True
+                )
+            ),
+            expected,
+        )
 
 
 class VideoIdentityTests(SimpleTestCase):

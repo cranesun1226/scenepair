@@ -13,6 +13,33 @@ YOUTUBE_VIDEO_URL_RE = (
 )
 
 
+def public_video_q(prefix=""):
+    """정규 저장 URL은 짧은 ID만 검증하고 이전·변형 URL은 같은 정책으로 검사한다.
+
+    CASE는 긴 URL 정규식을 정상 행마다 실행하지 않도록 단락 평가를 보장한다.
+    파생 ID와 URL이 다르거나 이전 슬롯이 ID를 비워 둔 경우에도 URL이 기준이다.
+    """
+    from django.db.models import BooleanField, Case, F, Q, Value, When
+    from django.db.models.functions import Concat
+
+    return Q(
+        Case(
+            When(
+                Q(
+                    **{
+                        prefix + "url": Concat(
+                            Value("https://www.youtube.com/watch?v="), F(prefix + "video_id")
+                        ),
+                    }
+                ),
+                then=Q(**{prefix + "video_id__regex": r"^[A-Za-z0-9_-]{11}$"}),
+            ),
+            default=Q(**{prefix + "url__iregex": YOUTUBE_VIDEO_URL_RE}),
+            output_field=BooleanField(),
+        )
+    )
+
+
 def canonical_video_id(value):
     try:
         parsed = urlsplit(value or "")

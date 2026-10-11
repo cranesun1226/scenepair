@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useDiscoveryData } from "./use-discovery-data";
+import { prefetchDiscovery } from "@/lib/discovery-data";
 import { usePanelPerformance } from "./use-panel-performance";
 import { channelTitle, dateLabel, number, type Channel } from "@/lib/creator-api";
 import { matchingApi, type Advertiser, type PplVideo, type SearchMatch } from "@/lib/matching-api";
@@ -85,19 +87,13 @@ export function CompanyList({
     ),
   );
   const [keyword, setKeyword] = useState(filters.keyword);
-  const [companies, setCompanies] = useState<Advertiser[]>([]);
-  const [total, setTotal] = useState(0);
-  const [resultQuery, setResultQuery] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [legacyError, setLegacyError] = useState("");
   const [retry, setRetry] = useState(0);
   const [detailId, setDetailId] = useState(() =>
     typeof window === "undefined"
       ? ""
       : new URLSearchParams(window.location.search).get("advertiser") || "",
   );
-  const [detail, setDetail] = useState<Advertiser | null>(null);
-  const [detailError, setDetailError] = useState("");
   const [pitch, setPitch] = useState<{
     company: Advertiser;
     channelId: string;
@@ -106,28 +102,25 @@ export function CompanyList({
   const eligible = channels
     .filter((c) => c.status === "CONNECTED" && c.eligible_for_pitch)
     .map((c) => c.id);
-  const [sender, setSender] = useState(() => {
-    const requested =
-      typeof window === "undefined"
-        ? ""
-        : new URLSearchParams(window.location.search).get("proposal_channel");
-    return requested && eligible.includes(requested) ? requested : selectedChannel || "";
-  });
+  const [senderChoice, setSenderChoice] = useState<{ selectedChannel?: string; id: string } | null>(
+    null,
+  );
+  const requestedSender =
+    typeof window === "undefined"
+      ? ""
+      : new URLSearchParams(window.location.search).get("proposal_channel");
+  const preferredSender =
+    requestedSender && eligible.includes(requestedSender) ? requestedSender : selectedChannel || "";
+  const sender =
+    senderChoice && senderChoice.selectedChannel === selectedChannel
+      ? senderChoice.id
+      : preferredSender;
   const [legacyNotice, setLegacyNotice] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const countRef = useRef<HTMLParagraphElement>(null);
   const openedFrom = useRef<HTMLElement | null>(null);
   const pageTurn = useRef(false);
   const activeChannel = eligible.includes(sender) ? sender : "";
-  useEffect(() => {
-    const requested = new URLSearchParams(window.location.search).get("proposal_channel");
-    setSender(
-      requested &&
-        channels.some((channel) => channel.id === requested && channel.eligible_for_pitch)
-        ? requested
-        : selectedChannel || "",
-    );
-  }, [selectedChannel, channels]);
   useEffect(() => {
     const sync = () => {
       const next = readAdvertiserParams(new URLSearchParams(window.location.search));
@@ -151,7 +144,7 @@ export function CompanyList({
           window.history.replaceState(window.history.state, "", linked);
           setDetailId(advertiser.id);
         })
-        .catch((e) => setError(e.message));
+        .catch((e) => setLegacyError(e.message));
     }
     const url = new URL(window.location.href);
     writeAdvertiserParams(url, filters);
@@ -168,108 +161,55 @@ export function CompanyList({
   if (filters.hideContacted) params.set("hide_contacted", "1");
   if (activeChannel) params.set("channel_id", activeChannel);
   const query = params.toString();
-  const currentResults = resultQuery === query;
+  const companyResult = useDiscoveryData<{ advertisers: Advertiser[]; total: number }>(
+    filters.videos || (channelsLoading && !channelError) ? null : `matching/advertisers/?${query}`,
+    csrf,
+    retry,
+  );
+  const companies = companyResult.data?.advertisers || [];
+  const total = companyResult.data?.total || 0;
+  const currentResults = !!companyResult.data;
+  const loading = !filters.videos && ((channelsLoading && !channelError) || companyResult.loading);
+  const error = companyResult.error;
   // 같은 검색어로 PPL 영상을 본다. 영상은 포투런이 확인한 시각의 최신순이다.
-  const [videos, setVideos] = useState<PplVideo[]>([]);
-  const [videoTotal, setVideoTotal] = useState(0);
-  const [videoQuery, setVideoQuery] = useState("");
-  const [videoError, setVideoError] = useState("");
   const videoParams = new URLSearchParams({
     q: filters.keyword,
     limit: "20",
     offset: String((filters.page - 1) * 20),
   }).toString();
-  const videosReady = videoQuery === videoParams;
+  const videoResult = useDiscoveryData<{ videos: PplVideo[]; total: number }>(
+    filters.videos ? `matching/videos/?${videoParams}` : null,
+    csrf,
+    retry,
+  );
+  const videos = videoResult.data?.videos || [];
+  const videoTotal = videoResult.data?.total || 0;
+  const videosReady = !!videoResult.data;
+  const videoError = videoResult.error;
+  const detailResult = useDiscoveryData<{ advertiser: Advertiser }>(
+    detailId ? `matching/advertisers/${detailId}/` : null,
+    csrf,
+    retry,
+  );
+  const detail = detailResult.data?.advertiser;
+  const detailError = detailResult.error;
+  const resultsLoading = filters.videos ? videoResult.loading : loading;
   useEffect(() => {
-    if (!filters.videos) return;
-    const controller = new AbortController();
-    void matchingApi<{ videos: PplVideo[]; total: number }>(
-      `matching/videos/?${videoParams}`,
-      undefined,
-      undefined,
-      controller.signal,
-    )
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setVideos(result.videos);
-        setVideoTotal(result.total);
-        setVideoQuery(videoParams);
-        setVideoError("");
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setVideoError(e.message);
-      });
-    return () => controller.abort();
-  }, [filters.videos, videoParams, retry, csrf]);
+    if (resultsLoading || !pageTurn.current) return;
+    pageTurn.current = false;
+    sectionRef.current?.scrollIntoView({ block: "start" });
+    countRef.current?.focus({ preventScroll: true });
+  }, [resultsLoading, query, videoParams]);
   useEffect(() => {
-    // PPL 영상 보기에서는 보이지 않는 광고주 목록을 다시 조회하지 않는다.
-    if (filters.videos) return;
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    void matchingApi<{ advertisers: Advertiser[]; total: number }>(
-      `matching/advertisers/?${query}`,
-      undefined,
-      undefined,
-      controller.signal,
-    )
-      .then((r) => {
-        if (!controller.signal.aborted) {
-          setCompanies(r.advertisers);
-          setTotal(r.total);
-          setResultQuery(query);
-        }
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-          if (pageTurn.current) {
-            pageTurn.current = false;
-            sectionRef.current?.scrollIntoView({ block: "start" });
-            countRef.current?.focus({ preventScroll: true });
-          }
-        }
-      });
     const clear = () => {
-      controller.abort();
-      setCompanies([]);
       setPitch(null);
       setDetailId("");
-      setDetail(null);
-      setResultQuery("");
-      setLoading(false);
-      setError("접근 권한을 확인한 뒤 다시 불러와 주세요.");
     };
     window.addEventListener("porturun:access-reset", clear);
-    return () => {
-      controller.abort();
-      window.removeEventListener("porturun:access-reset", clear);
-    };
-  }, [query, retry, csrf, filters.videos]);
-  useEffect(() => {
-    setDetail(null);
-    setDetailError("");
-    if (!detailId) return;
-    const controller = new AbortController();
-    void matchingApi<{ advertiser: Advertiser }>(
-      `matching/advertisers/${detailId}/`,
-      undefined,
-      undefined,
-      controller.signal,
-    )
-      .then(({ advertiser }) => {
-        if (!controller.signal.aborted) setDetail(advertiser);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setDetailError(e.message);
-      });
-    return () => controller.abort();
-  }, [detailId, retry, csrf]);
-  useDiscoveryPosition(loading);
-  usePanelPerformance("influencer", "discovery", !loading && !error);
+    return () => window.removeEventListener("porturun:access-reset", clear);
+  }, []);
+  useDiscoveryPosition(resultsLoading);
+  usePanelPerformance("influencer", "discovery", filters.videos ? videosReady : currentResults);
   function update(patch: Partial<AdvertiserFilters>, page = false) {
     const next = { ...filters, ...patch, page: page ? patch.page || 1 : 1 };
     const url = new URL(window.location.href);
@@ -346,13 +286,18 @@ export function CompanyList({
     const ready = shown?.id === intended && currentResults && !loading && !channelsLoading;
     if (!abandoned && !ready) return;
     proposeIntent.current = "";
-    const url = new URL(window.location.href);
-    url.searchParams.delete("propose");
-    window.history.replaceState(window.history.state, "", url);
-    if (abandoned || !shown) return;
-    const target = shown;
+    const target = abandoned ? null : shown;
     queueMicrotask(() => {
-      if (!disabled(target)) act(target);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("propose");
+      const state = { ...window.history.state };
+      // Next treats these markers as its own writes and skips updating the canonical URL.
+      // A cached panel may mount before the tab transition commits, so notify Next too.
+      delete state.__NA;
+      delete state._N;
+      window.history.replaceState(state, "", url);
+      if (target && url.searchParams.get("advertiser") === intended && !disabled(target))
+        act(target);
     });
   });
   return (
@@ -394,6 +339,19 @@ export function CompanyList({
               캠페인 탐색이 광고주 탐색으로 변경되었습니다.
             </p>
           ) : null}
+          {legacyError ? (
+            <p className="notice" role="status">
+              이전 광고주 링크를 열지 못했어요. 아래 탐색에서 다시 찾아보세요.
+              <button
+                type="button"
+                className="inline-action"
+                aria-label="이전 광고주 링크 안내 닫기"
+                onClick={() => setLegacyError("")}
+              >
+                닫기
+              </button>
+            </p>
+          ) : null}
           <form
             className="discovery-toolbar"
             role="search"
@@ -416,7 +374,17 @@ export function CompanyList({
                 검색
               </button>
             </div>
-            <div className="advertiser-filters">
+            <div
+              className="advertiser-filters"
+              onPointerEnter={() => {
+                prefetchDiscovery(
+                  filters.videos
+                    ? `matching/advertisers/?${query}`
+                    : `matching/videos/?${videoParams}`,
+                  csrf,
+                );
+              }}
+            >
               <Segmented
                 label="보기"
                 value={filters.videos ? "videos" : "advertisers"}
@@ -461,7 +429,9 @@ export function CompanyList({
                   inlineLabel="제안 채널"
                   value={activeChannel}
                   placeholder="제안할 채널 선택"
-                  onChange={(value) => guardNavigation(() => setSender(value))}
+                  onChange={(value) =>
+                    guardNavigation(() => setSenderChoice({ selectedChannel, id: value }))
+                  }
                   options={channels
                     .filter((c) => eligible.includes(c.id))
                     .map((c) => ({ value: c.id, label: channelTitle(c) }))}
@@ -544,10 +514,11 @@ export function CompanyList({
                 aria-label="PPL 영상 목록"
                 aria-busy={!videoError && !videosReady}
               >
-                {(videosReady ? videos : []).map((item) => (
+                {(videosReady ? videos : []).map((item, index) => (
                   <PplVideoCard
                     key={item.video_id || item.url}
                     item={item}
+                    priority={index < 3}
                     selectedAdvertiserId={detailId}
                     onSelect={(id, origin) => showDetails({ id }, origin)}
                   />
@@ -589,6 +560,10 @@ export function CompanyList({
                       className="discovery-row company-row advertiser-row"
                       data-market-key={company.id}
                       data-selected={company.id === detailId || undefined}
+                      onPointerEnter={() =>
+                        prefetchDiscovery(`matching/advertisers/${company.id}/`, csrf)
+                      }
+                      onFocus={() => prefetchDiscovery(`matching/advertisers/${company.id}/`, csrf)}
                       onClick={(event) => {
                         // 행의 빈 곳을 눌러도 상세를 연다. 내부 버튼·링크는 각자의 동작을 따른다.
                         if ((event.target as HTMLElement).closest("a, button, input")) return;

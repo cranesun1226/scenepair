@@ -11,10 +11,9 @@ from django.db import connection
 from django.db.models import (
     BooleanField,
     Case,
-    Exists,
     Func,
     IntegerField,
-    OuterRef,
+    Min,
     Q,
     Value,
     When,
@@ -23,7 +22,7 @@ from django.utils import timezone
 
 from automation.automatic_contract import keyword_key
 
-from .models import CompanyAdvertisingEvidence
+from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
 
 KEYWORD_CHIPS = 3
 
@@ -106,27 +105,44 @@ def matching_evidence(term, compact):
     )
 
 
-def search_advertisers(query, term, compact):
-    """이름·소개가 맞거나 표시 가능한 PPL 근거가 맞는 광고주. 이름·브랜드 일치를 먼저 둔다."""
-    evidence = matching_evidence(term, compact).filter(entry=OuterRef("pk"))
-    brand = Exists(evidence.filter(automatic_context__brand__brand__icontains=term).values("pk"))
-    direct = Exists(evidence.filter(keyword_q(term, compact) | product_q(term)).values("pk"))
-    promoted = Exists(evidence.filter(promoted_name_q(term, compact)).values("pk"))
-    named = Q(name__icontains=term) | brand | promoted
-    return query.filter(
-        named
-        | Q(description__icontains=term)
-        | Q(products__icontains=term)
-        | Q(website__icontains=term)
-        | Exists(evidence.values("pk"))
-    ).annotate(
-        search_rank=Case(
-            When(named, then=Value(0)),
-            When(direct, then=Value(1)),
-            default=Value(2),
-            output_field=IntegerField(),
-        )
+def advertiser_search_ranks(term, compact):
+    """검색 근거를 한 번 집계해 기업 ID와 순위만 반환한다. 공개 여부는 호출자가 확인한다."""
+    rank = Case(
+        When(
+            Q(automatic_context__brand__brand__icontains=term) | promoted_name_q(term, compact),
+            then=Value(0),
+        ),
+        When(keyword_q(term, compact) | product_q(term), then=Value(1)),
+        default=Value(2),
+        output_field=IntegerField(),
     )
+    found = dict(
+        matching_evidence(term, compact)
+        .order_by()
+        .values("entry_id")
+        .annotate(rank=Min(rank))
+        .values_list("entry_id", "rank")
+    )
+    for pk, rank in (
+        CompanyDirectoryEntry.objects.filter(
+            Q(name__icontains=term)
+            | Q(description__icontains=term)
+            | Q(products__icontains=term)
+            | Q(website__icontains=term),
+            status="PUBLISHED",
+        )
+        .order_by()
+        .annotate(
+            rank=Case(
+                When(name__icontains=term, then=Value(0)),
+                default=Value(2),
+                output_field=IntegerField(),
+            )
+        )
+        .values_list("pk", "rank")
+    ):
+        found[pk] = min(rank, found.get(pk, rank))
+    return found
 
 
 def match_reasons(entries, term, compact):
@@ -142,6 +158,18 @@ def match_reasons(entries, term, compact):
         matching_evidence(term, compact)
         .filter(entry_id__in=[pk for pk in ids if pk not in reasons])
         .select_related("automatic_context__brand", "research_context")
+        .only(
+            "entry_id",
+            "title",
+            "automatic_context__evidence_id",
+            "automatic_context__brand_id",
+            "automatic_context__brand__brand",
+            "automatic_context__promoted_names",
+            "automatic_context__keywords",
+            "automatic_context__product",
+            "research_context__evidence_id",
+            "research_context__product",
+        )
         .order_by("-checked_on", "-pk")
     ):
         automatic = getattr(item, "automatic_context", None)
