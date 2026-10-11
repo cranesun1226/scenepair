@@ -107,9 +107,6 @@ for (const side of ["creator", "business"] as const) {
     expect(state.room.actions).toEqual([]);
     expect(state.room.progress).toBe("SETTLED");
     expect(state.room.settlement.status).toBe("CONFIRMED");
-    await page.screenshot({
-      path: `${process.env.E2E_ARTIFACT_DIRECTORY}/chat-b-${side}-${test.info().project.name}.png`,
-    });
   });
   test(`B ${side} 진행 중 보관 금지·자료 다운로드·검색 오류와 접근 캐시 초기화`, async ({
     page,

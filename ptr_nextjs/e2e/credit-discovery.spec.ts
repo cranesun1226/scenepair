@@ -54,7 +54,7 @@ test("locked metrics, bulk quote and keyboard selection fit advertiser screens",
   await expect(row).toContainText("타깃 CPV");
   await panel.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
   await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

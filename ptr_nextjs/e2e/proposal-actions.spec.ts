@@ -73,7 +73,7 @@ async function fill(page: Page) {
 
 test("ineligible selected channels require explicit keyboard selection; sender, fee and retry payload stay pinned", async ({
   page,
-}, info) => {
+}) => {
   await creatorFixture(page);
   for (const selected of ["paused", "no-price"]) {
     await page.goto(`${creatorUrl}/?tab=market&channel=${selected}`);
@@ -124,7 +124,6 @@ test("ineligible selected channels require explicit keyboard selection; sender, 
   });
   await expect(dialog.locator(".proposal-sender")).toContainText("두 번째 채널");
   await expect(dialog.getByLabel("희망 보수", { exact: true })).toHaveValue("222222");
-  await page.screenshot({ path: info.outputPath("sender-composer.png"), fullPage: true });
   const sent: Record<string, unknown>[] = [];
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -166,7 +165,7 @@ test("single-channel composer names sender; fresh ineligible profile blocks subm
 
 test("fresh server delivery eligibility overrides linked-account copy and reconsents when routing changes", async ({
   page,
-}, info) => {
+}) => {
   await creatorFixture(page, [channels[2]]);
   let current = { ...brand, account_linked: true, delivery_available: false, eligible: false };
   await page.route("**/api/matching/advertisers/synthetic-brand/", (route) =>
@@ -198,12 +197,11 @@ test("fresh server delivery eligibility overrides linked-account copy and recons
   );
   await expect(dialog.getByRole("checkbox", { name: /제안 내용과 공개 채널/ })).not.toBeChecked();
   await expect(dialog.getByLabel("콘텐츠 아이디어", { exact: true })).toHaveValue("합성 제안 내용");
-  await page.screenshot({ path: info.outputPath("routing-reconsent.png"), fullPage: true });
 });
 
 test("disconnect after composer opens revalidates sender without losing authored fields", async ({
   page,
-}, info) => {
+}) => {
   await creatorFixture(page, [channels[2]]);
   await page.goto(`${creatorUrl}/?tab=market&channel=a`);
   await page.locator(".advertiser-row").getByRole("button", { name: "포투런에 제안 접수" }).click();
@@ -224,7 +222,6 @@ test("disconnect after composer opens revalidates sender without losing authored
   );
   await dialog.getByRole("button", { name: "포투런에 제안 접수" }).click();
   await expect(dialog.getByRole("alert")).toContainText("합성 채널 확인 오류");
-  await page.screenshot({ path: info.outputPath("sender-revalidation-error.png"), fullPage: true });
   await dialog.getByRole("button", { name: "다시 불러오기" }).click();
   await expect(
     dialog.getByText("이 채널은 현재 제안할 수 없습니다.", { exact: false }),
@@ -233,12 +230,11 @@ test("disconnect after composer opens revalidates sender without losing authored
   await expect(dialog.getByLabel("희망 보수", { exact: true })).toHaveValue("345678");
   await expect(dialog.getByLabel("콘텐츠 아이디어", { exact: true })).toHaveValue("합성 제안 내용");
   await expect(dialog.getByLabel("가능 일정 (선택)", { exact: true })).toHaveValue("다음 달");
-  await page.screenshot({ path: info.outputPath("sender-disconnected.png"), fullPage: true });
 });
 
 test("locked and stale access opens cost confirmation, existing chats continue, retries and rapid confirm stay explicit", async ({
   page,
-}, info) => {
+}) => {
   await businessLogin(page);
   const original = await (
     await page.request.get(`${businessUrl}/api/business/creator-channels/`)
@@ -360,17 +356,14 @@ test("locked and stale access opens cost confirmation, existing chats continue, 
   await expect(stale.getByRole("button", { name: "이용권·비용 확인" })).toBeVisible();
   await expect(conversation.getByRole("button", { name: "대화 이어가기" })).toBeEnabled();
   await expect(conversation.getByRole("button", { name: "분석 이용권 확인" })).toBeVisible();
-  await page.screenshot({ path: info.outputPath("locked-actions.png"), fullPage: true });
   const action = row.getByRole("button", { name: "이용권·비용 확인" });
   await action.focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "채널 해제 확인" });
   await expect(dialog.getByRole("alert")).toContainText("합성 견적 오류");
-  await page.screenshot({ path: info.outputPath("quote-error.png"), fullPage: true });
   await dialog.getByRole("button", { name: "다시 불러오기" }).click();
   await expect(dialog).toContainText("1크레딧 · 1,000원");
   await expect(page.getByLabel("제안 메시지", { exact: true })).toHaveCount(0);
-  await page.screenshot({ path: info.outputPath("access-confirmation.png"), fullPage: true });
   await dialog.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(action).toBeFocused();
   await action.click();
@@ -379,7 +372,6 @@ test("locked and stale access opens cost confirmation, existing chats continue, 
   await expect.poll(() => confirms).toBe(1);
   release();
   await expect(dialog.getByRole("alert")).toContainText("견적이 만료");
-  await page.screenshot({ path: info.outputPath("expired-quote.png"), fullPage: true });
   await dialog.getByRole("button", { name: "새 견적 확인" }).click();
   await dialog.getByRole("button", { name: "1크레딧 사용하고 해제" }).click();
   await expect(dialog).toHaveCount(0);

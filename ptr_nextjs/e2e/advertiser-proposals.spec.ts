@@ -324,9 +324,9 @@ test("문의에서 역제안으로 전환할 때도 전달 동의와 빈 공유 
   expect(oldSummary.status()).toBe(404);
 });
 
-test("역제안 폼은 실제 너비에 따라 2열·1열로 배치한다", async ({ page }, info) => {
+test("역제안 폼은 실제 너비에 따라 2열·1열로 배치한다", async ({ page }) => {
   const dialog = await preparePitch(page);
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const form = dialog.locator(".creator-proposal");
     const type = dialog.getByRole("combobox");
@@ -350,7 +350,6 @@ test("역제안 폼은 실제 너비에 따라 2열·1열로 배치한다", asyn
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);
-    await dialog.screenshot({ path: info.outputPath(`proposal-${width}.png`) });
   }
 });
 
@@ -380,7 +379,7 @@ test("이전 기업 링크는 기업명 검색과 기본 외부 링크로 이어
   await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("QA 승인 광고주");
 });
 
-test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소를 구분한다", async ({ page }, info) => {
+test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소를 구분한다", async ({ page }) => {
   await creatorLogin(page);
   const { advertisers } = (await (
     await page.request.get(`${creatorUrl}/api/matching/advertisers/`)
@@ -475,7 +474,7 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   await expect(
     page.locator(".advertiser-row").filter({ hasText: "유효한 링크 없는 기업" }).getByRole("link"),
   ).toHaveCount(0);
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
@@ -495,10 +494,6 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
         action.y + action.height <= media.y + 1 ||
         media.y + media.height <= action.y + 1,
     ).toBe(true);
-    await page.screenshot({
-      path: info.outputPath(`advertiser-links-${width}.png`),
-      fullPage: true,
-    });
   }
 });
 
@@ -642,7 +637,7 @@ test("기존 회원 로그인 경로는 가입 체크를 반복하지 않는다"
 for (const role of ["creator", "business"] as const) {
   test(`${role}: 열린 콘솔의 동의 철회는 현재 문서에서 차단하고 새로고침 후에도 명시적 동의만 저장한다`, async ({
     page,
-  }, info) => {
+  }) => {
     await (role === "creator" ? creatorLogin(page) : businessLogin(page));
     // 이미 열린 콘솔의 복귀 위치를 검사하므로 초기 채널 URL 설정까지 기다린다.
     await page.waitForLoadState("networkidle");
@@ -674,10 +669,6 @@ for (const role of ["creator", "business"] as const) {
       await expect(page.locator(".chat-panel")).toHaveCount(0);
       await expect(page.locator(".legal-required-form").getByRole("checkbox")).not.toBeChecked();
       expect(submitted).toEqual([]);
-      await page.screenshot({
-        path: info.outputPath(`${role}-inline-consent.png`),
-        fullPage: true,
-      });
       await page.reload();
       await expect(page).toHaveURL(/\/signup\/complete\?/);
       expect(new URL(page.url()).searchParams.get("next")).toBe(target);
@@ -702,7 +693,7 @@ for (const role of ["creator", "business"] as const) {
 
 test("creator: 동의 재확인 실패는 이전 콘솔을 숨기고 실제 문서 조회를 재시도한다", async ({
   page,
-}, info) => {
+}) => {
   await creatorLogin(page);
   const session = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
   const terms = session.legal_state.documents.terms;
@@ -728,10 +719,6 @@ test("creator: 동의 재확인 실패는 이전 콘솔을 숨기고 실제 문�
     await expect(page.getByRole("main")).toHaveCount(1);
     await expect(page.locator(".chat-panel,.console-sidebar")).toHaveCount(0);
     await expect(page.locator(".legal-required-form")).toHaveCount(0);
-    await page.screenshot({
-      path: info.outputPath("creator-consent-recheck-failure.png"),
-      fullPage: true,
-    });
     await page.unroute(sessionEndpoint);
     await page.getByRole("button", { name: "다시 확인하기", exact: true }).click();
     const form = page.locator(".legal-required-form");

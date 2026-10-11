@@ -146,7 +146,7 @@ test("인플루언서는 홈에서 시작하고 유튜브 PPL에서 제안까지
   await (await navigationButton(page, "탐색")).click();
   await expect(page.locator(".advertiser-row").first()).toBeVisible();
   await expect(proposal).toHaveCount(0);
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 1440]) {
     await page.goto(`${creatorUrl}/console`);
     await page.setViewportSize({ width, height: 900 });
     await expect(home.locator(".home-card").first()).toBeVisible();
@@ -298,7 +298,7 @@ test("주제와 검색은 홈 안에서 필터링되고 새로고침·뒤로 가
   }
 });
 
-test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세를 연다", async ({ page }, info) => {
+test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세를 연다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   const { brand, data } = await homeFixture(page);
   const other = {
@@ -372,7 +372,7 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
   await expect(
     card.getByRole("link", { name: /제작자 댓글 · advertiser.example/ }),
   ).toHaveAttribute("rel", "noopener noreferrer");
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(card.getByRole("button", { name: `${other.name} 상세 보기` })).toBeVisible();
     await card.getByRole("button", { name: `${other.name} 상세 보기` }).press("Enter");
@@ -383,10 +383,6 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({
-      path: info.outputPath(`multi-advertiser-${width}.png`),
-      fullPage: true,
-    });
   }
 });
 

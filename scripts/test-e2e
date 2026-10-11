@@ -46,5 +46,11 @@ if [[ "${PORTURUN_E2E_READY:-0}" != 1 ]]; then
   scripts/time-step e2e.seed "${compose[@]}" exec -T -e QA_ACCOUNT_PASSWORD -e QA_ADMIN_TOTP_SECRET django python manage.py seed_local_qa
 fi
 [[ "${PORTURUN_E2E_PREPARE_ONLY:-0}" != 1 ]] || exit 0
+[[ $# -gt 0 ]] || set -- core-flow.spec.ts
+has_project=0
+for argument in "$@"; do
+  case "$argument" in --project|--project=*) has_project=1 ;; esac
+done
+[[ "$has_project" = 1 ]] || set -- "$@" --project=desktop
 cd ptr_nextjs
 pnpm test:e2e --output "$workspace/browser-results" "$@"

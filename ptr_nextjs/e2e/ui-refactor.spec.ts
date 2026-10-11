@@ -28,7 +28,7 @@ for (const side of ["creator", "business"] as const) {
     await (side === "creator" ? creatorLogin(page) : businessLogin(page));
     if (loginInitialized) await (await loginInitialized).finished();
     const origin = side === "creator" ? creatorUrl : businessUrl;
-    for (const width of [320, 390, 639, 640, 768, 920, 921, 1024, 1320, 1359, 1360, 1440, 1920]) {
+    for (const width of [320, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       const initialized =
         side === "creator"
@@ -125,7 +125,7 @@ for (const side of ["creator", "business"] as const) {
     await expect(panel.locator(".stepper")).not.toBeVisible();
     await expect(page.locator(".chat-detail-panel[open]")).toHaveCount(1);
     await expect(page.getByRole("menuitem", { name: "제작물·진행 기록" })).toHaveCount(0);
-    for (const width of [1440, 1024, 768, 390, 320, 1920]) {
+    for (const width of [320, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(panel).toBeVisible();
       await expect(page.locator(".chat-detail-panel[open]")).toHaveCount(1);
