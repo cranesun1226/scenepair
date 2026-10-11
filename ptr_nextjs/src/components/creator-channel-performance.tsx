@@ -57,7 +57,14 @@ export function PerformanceReports({
   videos: Video[];
   onOpenVideos: () => void;
 }) {
-  const summary = reports.summary?.rows[0];
+  const summaryReport = reports.summary;
+  const summary = summaryReport?.rows[0];
+  const actualStart = summaryReport?.actual_start;
+  const actualEnd = summaryReport?.actual_end;
+  const partialPeriod =
+    actualStart &&
+    actualEnd &&
+    (actualStart !== summaryReport.requested_start || actualEnd !== summaryReport.requested_end);
   const gained = summary?.subscribersGained;
   const lost = summary?.subscribersLost;
   const net = gained == null || lost == null ? null : Number(gained) - Number(lost);
@@ -106,8 +113,24 @@ export function PerformanceReports({
   ];
   return (
     <>
-      {reports.summary?.comparison ? (
-        <p className="comparison-period">이전 같은 기간 대비</p>
+      {actualStart && actualEnd ? (
+        <div className="comparison-period" role="note" aria-label="성과 집계와 비교 기간">
+          <p>
+            집계 {actualStart} ~ {actualEnd} · 미국 태평양 시간
+          </p>
+          {summaryReport.comparison ? (
+            <p>
+              비교 {summaryReport.comparison.start} ~ {summaryReport.comparison.end} · 같은 일수의
+              이전 기간
+            </p>
+          ) : null}
+          {partialPeriod ? (
+            <p>
+              선택 기간 {summaryReport.requested_start} ~ {summaryReport.requested_end} 중 데이터가
+              제공된 날짜만 집계했습니다.
+            </p>
+          ) : null}
+        </div>
       ) : null}
       <div className="metric-grid">
         {metrics.map((item) => (

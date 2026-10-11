@@ -113,7 +113,7 @@ export function ChatComposer({
                 disabled={sending || uploading || (blocked && !pending)}
                 onClick={onSend}
               >
-                다시 보내기
+                {sending ? "확인 중…" : pending ? "전송 결과 확인" : "다시 보내기"}
               </button>
               {!pending ? (
                 <button

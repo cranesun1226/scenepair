@@ -1304,6 +1304,15 @@ export function CreatorApp({
                             channelId={selected}
                             csrf={session.csrf_token}
                             channelStatus={channel.status}
+                            reconnectAction={
+                              <OAuthForm
+                                csrf={session.csrf_token}
+                                configured={session.oauth_configured}
+                                mode="reconnect"
+                                channelId={channel.id}
+                                label="채널 다시 연결"
+                              />
+                            }
                             onChanged={async () => {
                               const list = await api<{ channels: Channel[] }>("channels/");
                               setChannels(list.channels);

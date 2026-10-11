@@ -118,13 +118,13 @@ test("협업의 줄바꿈·한글 조합·초안·실패 재시도가 일관된�
     await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
     await expect(page.locator(".chat-send-error")).toContainText("전송 결과 확인 필요");
     await expect(input).toBeDisabled();
-    await page.getByRole("button", { name: "다시 보내기" }).click();
+    await page.getByRole("button", { name: "전송 결과 확인" }).click();
     await expect.poll(() => requests.length).toBe(2);
     expect(requests[1]).toEqual(requests[0]);
     await page.getByRole("button", { name: "채팅 홈으로" }).click();
     await room(page, title);
     await expect(input).toBeDisabled();
-    await page.getByRole("button", { name: "다시 보내기" }).click();
+    await page.getByRole("button", { name: "전송 결과 확인" }).click();
     await expect.poll(() => requests.length).toBe(3);
     expect(requests[2]).toEqual(requests[0]);
     await page.unroute(pattern);

@@ -1,7 +1,7 @@
 "use client";
 
 import { useUnsavedChanges } from "./use-unsaved-changes";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { matchingApi, type Collaboration } from "@/lib/matching-api";
 import { validatePplPrices } from "@/lib/safety";
 import { PplPriceRows } from "./fee-exact";
@@ -14,12 +14,14 @@ export function CreatorMatching({
   channelStatus,
   onChanged,
   onDirtyChange,
+  reconnectAction,
 }: {
   channelId?: string;
   csrf: string;
   channelStatus?: string;
   onChanged: () => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
+  reconnectAction?: ReactNode;
 }) {
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [savedPrices, setSavedPrices] = useState<Record<string, string>>({});
@@ -84,7 +86,7 @@ export function CreatorMatching({
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || channelStatus !== "CONNECTED") return;
     setBusy(true);
     setError("");
     setSuccess("");
@@ -139,6 +141,7 @@ export function CreatorMatching({
             type="checkbox"
             className="check"
             checked={consentChecked}
+            disabled={busy || !connected}
             onChange={(event) => setConsentChecked(event.target.checked)}
           />
           <span>
@@ -183,6 +186,17 @@ export function CreatorMatching({
 
   return (
     <section className="creator-matching ph-no-capture">
+      {channelId && !connected ? (
+        <div className="reconnect-notice" role="status">
+          <p>
+            {channelStatus === "PAUSED"
+              ? "채널 연결이 해제되어 협업 조건을 변경할 수 없습니다."
+              : "YouTube 연결 확인이 필요해 협업 조건을 변경할 수 없습니다."}{" "}
+            조건을 수정하려면 채널을 다시 연결해 주세요.
+          </p>
+          {reconnectAction}
+        </div>
+      ) : null}
       {error ? (
         <div role="alert" className="notice">
           {error}

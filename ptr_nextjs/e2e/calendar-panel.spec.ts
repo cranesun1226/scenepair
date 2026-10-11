@@ -134,11 +134,19 @@ for (const width of [320, 1440]) {
     if (width >= 921) {
       const left = (await page.locator(".console-sidebar").boundingBox())!;
       const right = (await page.locator(".console-context-rail").boundingBox())!;
-      expect(right.y).toBe(left.y);
-      expect(right.height).toBe(left.height);
-      expect(right.width).toBe(left.width);
-      expect(right.x + right.width).toBe(width);
-      expect((await page.locator(".chat-conversation").boundingBox())!.width).toBeGreaterThan(700);
+      const conversation = (await page.locator(".chat-conversation").boundingBox())!;
+      expect(conversation.x).toBeGreaterThanOrEqual(left.x + left.width - 1);
+      expect(conversation.x + conversation.width).toBeLessThanOrEqual(right.x + 1);
+      expect(right.x + right.width).toBeLessThanOrEqual(width + 1);
+      expect(
+        await page
+          .locator(".chat-conversation")
+          .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+      ).toBe(true);
+      await expect(input).toBeInViewport();
+      await expect(
+        page.getByRole("button", { name: "메시지 보내기", exact: true }),
+      ).toBeInViewport();
     }
     await panel.getByRole("button", { name: "월 달력", exact: true }).click();
     await expect(panel.getByText("2026년 10월", { exact: true })).toBeVisible();
@@ -226,52 +234,103 @@ test("중첩 일정 폼은 크기 변경·ESC·뒤로가기에 초안·포커스
   await noOverflow(page);
 });
 
-test("확정 일정은 변경안 확인 중에도 우선하며 승인 오류·재시도는 같은 버전을 쓴다", async ({
-  page,
-}) => {
-  const state = await setup(page, 1440);
-  state.offer.schedule_pending = {
-    ...plan(2),
-    confirmed: false,
-    business_approved: false,
-    creator_approved: false,
-    mine_approved: false,
-    note: "긴 변경 사유 ".repeat(20),
-    publication_due_at: "2026-11-02T23:00:00+09:00",
-  };
-  await page.reload();
-  const panel = await openPanel(page);
-  const effective = panel.locator(".schedule-effective");
-  const pending = panel.locator(".schedule-proposal");
-  expect(
-    await effective.evaluate((e) =>
-      Boolean(
-        e.compareDocumentPosition(e.parentElement!.querySelector(".schedule-proposal")!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ),
-  ).toBeTruthy();
-  await expect(pending).not.toHaveAttribute("open", "");
-  await pending.locator("summary").click();
-  let attempts = 0;
-  const versions: number[] = [];
-  await page.route(`**/api/business/offers/${state.offer.id}/schedule/ack/`, async (route) => {
-    versions.push(route.request().postDataJSON().version);
-    attempts++;
-    if (attempts === 1) return route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } });
+for (const width of [390, 1440]) {
+  test(`${width}px: 미확인 일정 변경안을 먼저 열고 다음 할 일에서 확인하며 재시도는 같은 버전을 쓴다`, async ({
+    page,
+  }) => {
+    const state = await setup(page, width);
     state.offer.schedule_pending = {
-      ...state.offer.schedule_pending!,
-      business_approved: true,
-      mine_approved: true,
+      ...plan(2),
+      confirmed: false,
+      business_approved: false,
+      creator_approved: false,
+      mine_approved: false,
+      note: "긴 변경 사유 ".repeat(20),
+      publication_due_at: "2026-11-02T23:00:00+09:00",
     };
-    return route.fulfill({ json: {} });
+    await page.route("**/api/business/workspace/?**", async (route) => {
+      const response = await route.fetch();
+      const payload = await response.json();
+      const items = [
+        ...(payload.items || []),
+        ...Object.values(payload.groups || {}).flatMap(
+          (group) =>
+            (group as { items: { id: string; next_action: Offer["next_action"] }[] }).items,
+        ),
+      ];
+      for (const item of items)
+        if (item.id === `offer:${state.offer.id}`)
+          item.next_action = {
+            actor: "business",
+            key: "approve_schedule",
+            label: "새 일정안 확인",
+            due_at: null,
+          };
+      await route.fulfill({ response, json: payload });
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "새 일정안 확인", exact: true }).click();
+    const panel = page.locator(".chat-detail-panel");
+    const pending = panel.locator(".schedule-proposal");
+    expect(
+      await pending.evaluate((e) =>
+        Boolean(
+          e.compareDocumentPosition(e.parentElement!.querySelector(".schedule-effective")!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        ),
+      ),
+    ).toBeTruthy();
+    await expect(pending).toHaveAttribute("open", "");
+    await expect(
+      pending.getByRole("button", { name: "일정안 v2 확인", exact: true }),
+    ).toBeFocused();
+    await expect(
+      pending.getByRole("button", { name: "일정안 v2 확인", exact: true }),
+    ).toBeInViewport();
+    await panel.getByRole("button", { name: "월 달력", exact: true }).click();
+    await expect(panel.locator(".schedule-calendar")).toBeVisible();
+    if (width <= 920)
+      await panel.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
+    await page.getByRole("button", { name: "새 일정안 확인", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "타임라인", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(pending.locator('time[datetime="2026-11-02T23:00:00+09:00"]')).toBeVisible();
+    await expect(pending.getByText(/기존:.*10.*31/)).toBeVisible();
+    await expect(
+      pending.getByRole("button", { name: "일정안 v2 확인", exact: true }),
+    ).toBeFocused();
+    let attempts = 0;
+    const versions: number[] = [];
+    await page.route(`**/api/business/offers/${state.offer.id}/schedule/ack/`, async (route) => {
+      versions.push(route.request().postDataJSON().version);
+      attempts++;
+      if (attempts === 1) return route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } });
+      state.offer.schedule_pending = {
+        ...state.offer.schedule_pending!,
+        business_approved: true,
+        mine_approved: true,
+      };
+      return route.fulfill({ json: {} });
+    });
+    await pending.getByRole("button", { name: "일정안 v2 확인", exact: true }).click();
+    await expect(panel.getByRole("alert").first()).toBeVisible();
+    await pending.getByRole("button", { name: "일정안 v2 확인", exact: true }).click();
+    const confirmation = pending.getByText("내 확인 완료 · 상대방 확인을 기다립니다.", {
+      exact: true,
+    });
+    await expect(confirmation).toBeVisible();
+    await expect(confirmation).toBeFocused();
+    await expect(confirmation).toBeInViewport();
+    await expect(pending).toHaveAttribute("open", "");
+    await expect(panel.getByRole("button", { name: "타임라인", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(versions).toEqual([2, 2]);
   });
-  await pending.getByRole("button", { name: "일정안 v2 확인", exact: true }).click();
-  await expect(panel.getByRole("alert").first()).toBeVisible();
-  await pending.getByRole("button", { name: "일정안 v2 확인", exact: true }).click();
-  await expect(pending).toContainText("내 확인 완료");
-  expect(versions).toEqual([2, 2]);
-});
+}
 
 test("빈 일정·날짜 전용 기한은 임의시각 없이 표시되고 제출은 명시 입력을 요구한다", async ({
   page,

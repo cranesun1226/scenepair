@@ -116,13 +116,45 @@ export function AnchoredPopover({
       )
         onDismiss();
     };
-    const escape = (event: KeyboardEvent) => {
+    const keyboard = (event: KeyboardEvent) => {
+      const trigger = anchor.current?.querySelector("button") || anchor.current;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         onDismiss();
-        (anchor.current?.querySelector("button") || anchor.current)?.focus({ preventScroll: true });
+        trigger?.focus({ preventScroll: true });
+        return;
       }
+      if (
+        role !== "menu" ||
+        (!anchor.current?.contains(event.target as Node) &&
+          !body.current?.contains(event.target as Node))
+      )
+        return;
+      if (event.key === "Tab") {
+        // Portal의 문서 끝 위치 대신 메뉴를 연 버튼에서 원래 Tab 순서를 이어 간다.
+        // 기본 Tab 이동은 브라우저와 상위 드로어의 포커스 경계에 맡긴다.
+        onDismiss();
+        trigger?.focus({ preventScroll: true });
+        return;
+      }
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const items = Array.from(
+        body.current?.querySelectorAll<HTMLElement>(
+          '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])',
+        ) || [],
+      ).filter((item) => item.getClientRects().length > 0);
+      const current = items.indexOf(document.activeElement as HTMLElement);
+      const next =
+        event.key === "Home" || (current < 0 && event.key === "ArrowDown")
+          ? 0
+          : event.key === "End" || (current < 0 && event.key === "ArrowUp")
+            ? items.length - 1
+            : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      items[next]?.focus({ preventScroll: true });
+      items[next]?.scrollIntoView({ block: "nearest" });
     };
     place();
     const observer = createResizeObserver(place);
@@ -135,7 +167,7 @@ export function AnchoredPopover({
     window.visualViewport?.addEventListener("scroll", place);
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
-    document.addEventListener("keydown", escape, true);
+    document.addEventListener("keydown", keyboard, true);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", place);
@@ -144,9 +176,9 @@ export function AnchoredPopover({
       window.visualViewport?.removeEventListener("scroll", place);
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("focusin", outside);
-      document.removeEventListener("keydown", escape, true);
+      document.removeEventListener("keydown", keyboard, true);
     };
-  }, [anchor, width, onDismiss]);
+  }, [anchor, width, onDismiss, role]);
   return createPortal(
     <div
       ref={body}

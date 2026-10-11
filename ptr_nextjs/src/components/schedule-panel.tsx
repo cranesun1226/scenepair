@@ -189,6 +189,7 @@ export function SchedulePanel({
   csrf,
   onChanged,
   onError,
+  revealRequest = 0,
 }: {
   offer: Offer;
   side: "business" | "creator";
@@ -196,12 +197,13 @@ export function SchedulePanel({
   csrf: string;
   onChanged: () => Promise<void>;
   onError: (value: string) => void;
+  revealRequest?: number;
 }) {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [proposing, setProposing] = useState(false);
   const [baseVersion, setBaseVersion] = useState(0);
-  const [mode, setMode] = useState("agenda");
+  const [view, setView] = useState({ mode: "agenda", request: revealRequest });
   const [formError, setFormError] = useState("");
   const [ackError, setAckError] = useState("");
   const [dateError, setDateError] = useState("");
@@ -209,6 +211,12 @@ export function SchedulePanel({
   const [note, setNote] = useState("");
   const [dateOnlySource, setDateOnlySource] = useState<Record<string, string>>({});
   const [accessReset, setAccessReset] = useState(false);
+  const [reviewedPlan, setReviewedPlan] = useState("");
+  const pendingPanelRef = useRef<HTMLDetailsElement>(null);
+  const approvalButton = useRef<HTMLButtonElement>(null);
+  const approvalOrigin = useRef<HTMLButtonElement | null>(null);
+  const approvalFeedback = useRef<HTMLParagraphElement>(null);
+  const revealedRequest = useRef(0);
   useEffect(() => {
     const clear = () => setAccessReset(true);
     window.addEventListener("porturun:access-reset", clear);
@@ -227,6 +235,44 @@ export function SchedulePanel({
     !offer.closed_at &&
     offer.member_ready &&
     ["SELECTED", "CONFIRMED"].includes(offer.status);
+  const needsApproval = Boolean(pending && !pending.mine_approved && canPropose);
+  const pendingKey = pending ? `${offer.id}:${pending.version}` : "";
+  const reviewing = needsApproval || Boolean(pendingKey && reviewedPlan === pendingKey);
+  const mode = reviewing && view.request !== revealRequest ? "agenda" : view.mode;
+  const setMode = (mode: string) => setView({ mode, request: revealRequest });
+  useEffect(() => {
+    if (!revealRequest || revealedRequest.current === revealRequest) return;
+    if (!needsApproval) return;
+    if (pendingPanelRef.current) pendingPanelRef.current.open = true;
+    const frame = requestAnimationFrame(() => {
+      const button = approvalButton.current;
+      if (!button?.isConnected) return;
+      revealedRequest.current = revealRequest;
+      button.focus({ preventScroll: true });
+      const host = button.closest<HTMLElement>(".chat-tool-body");
+      if (!host) return;
+      const target = button.getBoundingClientRect();
+      const bounds = host.getBoundingClientRect();
+      if (target.top < bounds.top || target.bottom > bounds.bottom)
+        host.scrollTop += target.bottom - bounds.bottom + 16;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealRequest, needsApproval, mode]);
+  useEffect(() => {
+    if (!pending?.mine_approved || !reviewing || !approvalOrigin.current) return;
+    const frame = requestAnimationFrame(() => {
+      const origin = approvalOrigin.current;
+      const feedback = approvalFeedback.current;
+      if (!feedback) return;
+      approvalOrigin.current = null;
+      if (
+        document.activeElement === origin ||
+        (document.activeElement === document.body && !origin?.isConnected)
+      )
+        feedback.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pending?.mine_approved, pendingKey, reviewing]);
   async function reloadAfterError(error: unknown) {
     if (error instanceof ApiError && error.code === "VALIDATION_ERROR")
       await onChanged().catch(() => {});
@@ -234,6 +280,8 @@ export function SchedulePanel({
   async function approve() {
     if (!pending || inFlight.current || !canPropose || pending.mine_approved) return;
     inFlight.current = true;
+    setReviewedPlan(pendingKey);
+    approvalOrigin.current = approvalButton.current;
     setBusy(true);
     onError("");
     setAckError("");
@@ -334,9 +382,42 @@ export function SchedulePanel({
     setDateError("");
     setProposing(true);
   }
+  const pendingPanel = pending ? (
+    <details ref={pendingPanelRef} className="schedule-proposal" open={reviewing || !effective}>
+      <summary>확인 대기안 v{pending.version}</summary>
+      <p className="small-muted">기존 확정 일정은 양측 확인 전까지 유지됩니다.</p>
+      {pending.note ? <p>{pending.note}</p> : null}
+      <p className="small-muted">
+        광고주 {pending.business_approved ? "확인 완료" : "확인 대기"} · 인플루언서{" "}
+        {pending.creator_approved ? "확인 완료" : "확인 대기"}
+      </p>
+      {mode === "agenda" ? <ScheduleAgenda plan={pending} previous={effective} pending /> : null}
+      {ackError ? (
+        <p className="notice" role="alert">
+          {ackError}
+        </p>
+      ) : null}
+      {pending.mine_approved ? (
+        <p ref={approvalFeedback} className="small-muted" role="status" tabIndex={-1}>
+          내 확인 완료 · 상대방 확인을 기다립니다.
+        </p>
+      ) : (
+        <button
+          ref={approvalButton}
+          type="button"
+          className="button primary"
+          disabled={busy || !canPropose}
+          onClick={() => void approve()}
+        >
+          일정안 v{pending.version} 확인
+        </button>
+      )}
+    </details>
+  ) : null;
   return (
     <section className="workspace-context-section collaboration-schedule">
       <p className="small-muted">한국 시간(KST) · 양측 확인 후 기한이 확정됩니다.</p>
+      {reviewing ? pendingPanel : null}
       <div className="schedule-view-toggle" data-form-navigation aria-label="일정 보기">
         <button type="button" aria-pressed={mode === "agenda"} onClick={() => setMode("agenda")}>
           타임라인
@@ -359,37 +440,7 @@ export function SchedulePanel({
       ) : (
         <p className="small-muted">아직 확정된 일정이 없습니다.</p>
       )}
-      {pending ? (
-        <details className="schedule-proposal" open={!effective}>
-          <summary>확인 대기안 v{pending.version}</summary>
-          <p className="small-muted">기존 확정 일정은 양측 확인 전까지 유지됩니다.</p>
-          {pending.note ? <p>{pending.note}</p> : null}
-          <p className="small-muted">
-            광고주 {pending.business_approved ? "확인 완료" : "확인 대기"} · 인플루언서{" "}
-            {pending.creator_approved ? "확인 완료" : "확인 대기"}
-          </p>
-          {mode === "agenda" ? (
-            <ScheduleAgenda plan={pending} previous={effective} pending />
-          ) : null}
-          {ackError ? (
-            <p className="notice" role="alert">
-              {ackError}
-            </p>
-          ) : null}
-          {pending.mine_approved ? (
-            <p className="small-muted">내 확인 완료 · 상대방 확인을 기다립니다.</p>
-          ) : (
-            <button
-              type="button"
-              className="button primary"
-              disabled={busy || !canPropose}
-              onClick={() => void approve()}
-            >
-              일정안 v{pending.version} 확인
-            </button>
-          )}
-        </details>
-      ) : null}
+      {!reviewing ? pendingPanel : null}
       {!effective && !pending ? (
         <p className="small-muted">단계별 기한을 제안해 함께 확인하세요.</p>
       ) : null}

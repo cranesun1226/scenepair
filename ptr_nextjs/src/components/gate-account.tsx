@@ -80,10 +80,6 @@ export function GateAccountActions({
               if (open) item.current?.focus({ preventScroll: true });
               else setOpen(true);
             }
-            if (event.key === "Tab" && open) {
-              setOpen(false);
-              trigger.current?.focus({ preventScroll: true });
-            }
           }}
         >
           <button
@@ -117,6 +113,7 @@ export function GateAccountActions({
                 ref={item}
                 type="button"
                 role="menuitem"
+                tabIndex={-1}
                 disabled={busy || withdrawing}
                 onClick={() => {
                   trigger.current?.focus({ preventScroll: true });

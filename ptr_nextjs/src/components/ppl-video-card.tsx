@@ -6,6 +6,7 @@ import { directoryExternalOpened } from "@/lib/directory-analytics";
 import { safeExternalUrl, youtubeThumbnail } from "@/lib/external-links";
 import type { PplVideo } from "@/lib/matching-api";
 import { AdvertiserSourceLinks } from "./advertiser-source-links";
+import { Modal } from "./ui";
 
 /**
  * 썸네일은 광고주 상세를 여는 면이고, 원본 영상은 "YouTube ↗" 링크로 따로 연다.
@@ -78,6 +79,7 @@ export function PplVideoCard({
 }) {
   const list = useRef<HTMLUListElement>(null);
   const relations = useRef<HTMLDetailsElement>(null);
+  const [showInformation, setShowInformation] = useState(false);
   const advertisers = item.advertisers?.length
     ? item.advertisers
     : [
@@ -90,47 +92,79 @@ export function PplVideoCard({
         },
       ];
   const selected = advertisers.some((row) => row.id === selectedAdvertiserId);
-  const advertiserList = (
-    <ul ref={list} className="home-card-advertisers" aria-label="영상 속 광고주">
-      {advertisers.map((row) => (
-        <li key={row.id} data-selected={row.id === selectedAdvertiserId || undefined}>
+  function advertiserSummary(row: (typeof advertisers)[number]) {
+    return (
+      <li key={row.id} data-selected={row.id === selectedAdvertiserId || undefined}>
+        <button
+          type="button"
+          className="home-card-brand"
+          onClick={(event) => onSelect(row.id, event.currentTarget)}
+        >
+          <span>{row.name}</span>
+          <span className="sr-only"> 상세 보기</span>
+          {compact ? (
+            <span className="home-card-brand-arrow" aria-hidden="true">
+              →
+            </span>
+          ) : null}
+        </button>
+        {compact ? (
+          row.products.length || row.promoted_names.some((name) => name !== row.name) ? (
+            <p className="home-card-product">
+              {Array.from(
+                new Set([
+                  ...row.products,
+                  ...row.promoted_names.filter((name) => name !== row.name),
+                ]),
+              ).join(" · ")}
+            </p>
+          ) : null
+        ) : (
+          <>
+            {row.promoted_names.filter((name) => name !== row.name).length ? (
+              <p className="home-card-product">
+                {row.promoted_names.filter((name) => name !== row.name).join(" · ")}
+              </p>
+            ) : null}
+            {row.products.length ? (
+              <p className="home-card-product">{row.products.join(" · ")}</p>
+            ) : null}
+          </>
+        )}
+        {!compact ? advertiserEvidence(row) : null}
+        {proposeLabel ? (
           <button
             type="button"
-            className="home-card-brand"
+            className="button quiet home-card-propose"
+            aria-label={`${row.name} ${proposeLabel}`}
             onClick={(event) => onSelect(row.id, event.currentTarget)}
           >
-            <span>{row.name}</span>
-            <span className="sr-only"> 상세 보기</span>
+            {proposeLabel}
           </button>
-          {row.promoted_names.filter((name) => name !== row.name).length ? (
-            <p className="home-card-product">
-              {row.promoted_names.filter((name) => name !== row.name).join(" · ")}
-            </p>
-          ) : null}
-          {row.products.length ? (
-            <p className="home-card-product">{row.products.join(" · ")}</p>
-          ) : null}
-          {row.keywords.length ? (
-            <ul className="keyword-chips" aria-label="홍보 대상 키워드">
-              {row.keywords.map((keyword) => (
-                <li key={keyword}>{keyword}</li>
-              ))}
-            </ul>
-          ) : null}
-          <AdvertiserSourceLinks links={row.source_links} />
-          {proposeLabel ? (
-            <button
-              type="button"
-              className="button quiet home-card-propose"
-              aria-label={`${row.name} ${proposeLabel}`}
-              onClick={(event) => onSelect(row.id, event.currentTarget)}
-            >
-              {proposeLabel}
-            </button>
-          ) : null}
-        </li>
-      ))}
-    </ul>
+        ) : null}
+      </li>
+    );
+  }
+  function advertiserEvidence(row: (typeof advertisers)[number]) {
+    return (
+      <>
+        {row.keywords.length ? (
+          <ul className="keyword-chips" aria-label="홍보 대상 키워드">
+            {row.keywords.map((keyword) => (
+              <li key={keyword}>{keyword}</li>
+            ))}
+          </ul>
+        ) : null}
+        <AdvertiserSourceLinks links={row.source_links} />
+      </>
+    );
+  }
+  const hasInformation = advertisers.some(
+    (row) =>
+      row.products.length ||
+      row.promoted_names.some((name) => name !== row.name) ||
+      row.keywords.length ||
+      row.source_links.some((link) => safeExternalUrl(link.url)),
   );
   return (
     <li
@@ -164,33 +198,55 @@ export function PplVideoCard({
           .filter(Boolean)
           .join(" · ")}
       </p>
-      {compact ? (
-        <div className="home-card-brand-summary" aria-label="영상 속 광고주">
-          {advertisers.slice(0, 2).map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              className="home-card-brand"
-              onClick={(event) => onSelect(row.id, event.currentTarget)}
-            >
-              <span>{row.name}</span>
-              <span className="sr-only"> 상세 보기</span>
-            </button>
-          ))}
-          {advertisers.length > 2 ? <span>+{advertisers.length - 2}곳</span> : null}
-        </div>
-      ) : null}
       {!compact && advertisers.length > 1 ? (
         <p className="home-card-meta">영상 속 광고주 {advertisers.length}곳</p>
       ) : null}
-      {compact ? (
-        <details ref={relations} className="home-card-relations">
-          <summary>광고주·제품 보기 ({advertisers.length}곳)</summary>
-          {advertiserList}
+      <ul
+        ref={list}
+        className={compact ? "home-card-brand-summary" : "home-card-advertisers"}
+        aria-label="영상 속 광고주"
+      >
+        {(compact ? advertisers.slice(0, 2) : advertisers).map(advertiserSummary)}
+      </ul>
+      {compact && advertisers.length > 2 ? (
+        <details ref={relations} className="home-card-relations home-card-more-advertisers">
+          <summary>다른 광고주 {advertisers.length - 2}곳 보기</summary>
+          <ul className="home-card-brand-summary" aria-label="다른 광고주" tabIndex={0}>
+            {advertisers.slice(2).map(advertiserSummary)}
+          </ul>
         </details>
-      ) : (
-        advertiserList
-      )}
+      ) : null}
+      {compact && hasInformation ? (
+        <button
+          type="button"
+          className="inline-action home-card-information"
+          aria-haspopup="dialog"
+          onClick={() => setShowInformation(true)}
+        >
+          광고 정보·출처
+        </button>
+      ) : null}
+      {showInformation ? (
+        <Modal title="광고 정보·출처" onClose={() => setShowInformation(false)} dirty={false}>
+          <p className="home-card-information-title">{item.title || "YouTube 영상"}</p>
+          <ul className="home-card-advertisers" aria-label="영상 속 광고 정보">
+            {advertisers.map((row) => (
+              <li key={row.id}>
+                <strong>{row.name}</strong>
+                {row.promoted_names.filter((name) => name !== row.name).length ? (
+                  <p className="home-card-product">
+                    {row.promoted_names.filter((name) => name !== row.name).join(" · ")}
+                  </p>
+                ) : null}
+                {row.products.length ? (
+                  <p className="home-card-product">{row.products.join(" · ")}</p>
+                ) : null}
+                {advertiserEvidence(row)}
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      ) : null}
     </li>
   );
 }

@@ -302,11 +302,15 @@ test("advertiser search details and proposal preserve the result context without
   await expect(back).toHaveCount(0);
   await row.getByRole("button", { name: "제안하기", exact: true }).click();
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
-  await expect(proposal.getByRole("button", { name: "제안하기", exact: true })).toBeVisible();
+  await expect(
+    proposal.getByRole("button", { name: /운영팀에 제안 접수|광고주에게 제안 보내기/ }),
+  ).toBeVisible();
   await expect(proposal.getByRole("checkbox")).toBeEnabled();
   await proposal.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(proposal).toHaveCount(0);
   await row.getByRole("button", { name: "제안하기", exact: true }).click();
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
-  await expect(proposal.getByRole("button", { name: "제안하기", exact: true })).toBeVisible();
+  await expect(
+    proposal.getByRole("button", { name: /운영팀에 제안 접수|광고주에게 제안 보내기/ }),
+  ).toBeVisible();
 });

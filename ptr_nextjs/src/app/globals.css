@@ -3963,6 +3963,10 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--muted);
   font-size: 14px;
 }
+.comparison-period p {
+  margin: 4px 0;
+  line-height: 1.5;
+}
 .trend-chart {
   max-height: 250px;
 }

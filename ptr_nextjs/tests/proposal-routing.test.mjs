@@ -79,9 +79,9 @@ test("실제 역제안 폼은 운영 접수 동의와 버튼을 표시하고 가
   const external = renderToStaticMarkup(
     createElement(ProposalForm, { ...base, accountLinked: false, deliveryAvailable: false }),
   );
-  assert.match(external, /가입 계정 미연결/);
+  assert.match(external, /현재 협업 의사는 확인되지/);
   assert.match(external, /Porturun이 제안 내용과 공개 채널 정보를 검토/);
-  assert.match(external, />제안하기<\/button>/);
+  assert.match(external, />운영팀에 제안 접수<\/button>/);
   assert.match(external, /제안 수신: Porturun 운영팀/);
   assert.match(external, /제안 채널.*QA 제안 채널/);
   assert.match(external, /type="checkbox"/);
@@ -90,7 +90,7 @@ test("실제 역제안 폼은 운영 접수 동의와 버튼을 표시하고 가
   );
   assert.doesNotMatch(member, /가입 계정 미연결/);
   assert.match(member, /제안 내용과 공개 채널 정보를 이 기업에 전달하는 데 동의합니다/);
-  assert.match(member, />제안하기<\/button>/);
+  assert.match(member, />광고주에게 제안 보내기<\/button>/);
   assert.match(member, /제안 수신: 선택한 기업의 연결된 광고주 계정/);
   const business = renderToStaticMarkup(
     createElement(ProposalForm, { ...base, side: "business", accountLinked: false }),
