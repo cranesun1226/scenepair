@@ -53,4 +53,4 @@ for argument in "$@"; do
 done
 [[ "$has_project" = 1 ]] || set -- "$@" --project=desktop
 cd ptr_nextjs
-pnpm test:e2e --output "$workspace/browser-results" "$@"
+pnpm test:e2e --output "${E2E_ARTIFACT_DIRECTORY:-$workspace/browser-results}" "$@"

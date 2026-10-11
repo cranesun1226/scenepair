@@ -6,10 +6,12 @@ export default defineConfig({
   outputDir: process.env.E2E_ARTIFACT_DIRECTORY || artifactDirectory,
   fullyParallel: false,
   workers: 1,
-  timeout: 90_000,
+  timeout: 30_000,
   expect: { timeout: 10_000 },
   reporter: "list",
   use: {
+    actionTimeout: 10_000,
+    navigationTimeout: 30_000,
     headless: true,
     reducedMotion: "reduce",
     screenshot: "only-on-failure",
