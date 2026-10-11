@@ -178,6 +178,7 @@ export function OfferContextPanel({
           csrf={csrf}
           onChanged={onChanged}
           onError={setError}
+          revealRequest={initialTab === "schedule" ? request : 0}
         />
       </details>
       <details ref={terms} className="management-section" open={initialTab === "terms"}>

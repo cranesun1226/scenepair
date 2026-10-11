@@ -688,6 +688,14 @@ function ChatOverview({
   const total = queue?.count ?? Object.values(view.counts).reduce((sum, n) => sum + n, 0);
   const labels = { mine: "내 할 일", unread: "새 소식", waiting: "응답 대기" };
   const discover = side === "business" ? onDiscover : onMarket;
+  const searching = Boolean(query.trim());
+  const filteredStage = attention === "all" && !archived && section !== "all";
+  const hasWaiting = (view.attentionCounts.waiting || 0) > 0;
+  function showAll() {
+    setArchived(false);
+    setAttention("all");
+    setSection("all");
+  }
   usePanelPerformance(
     side === "business" ? "advertiser" : "influencer",
     "workspace",
@@ -747,11 +755,8 @@ function ChatOverview({
         <button
           type="button"
           className="button quiet"
-          onClick={() => {
-            setArchived(false);
-            setAttention("all");
-          }}
-          aria-pressed={attention === "all"}
+          onClick={showAll}
+          aria-pressed={attention === "all" && !archived}
         >
           전체 협업 보기
         </button>
@@ -769,20 +774,13 @@ function ChatOverview({
             보관함
           </button>
         ) : null}
-        {query && attention !== "all" ? (
-          <button
-            type="button"
-            className="inline-action"
-            onClick={() => {
-              setArchived(false);
-              setAttention("all");
-            }}
-          >
+        {searching && (attention !== "all" || filteredStage || archived) ? (
+          <button type="button" className="inline-action" onClick={showAll}>
             전체 협업에서 찾기
           </button>
         ) : null}
       </div>
-      {attention === "all" ? (
+      {attention === "all" && !archived ? (
         <div className="chat-home-stages" role="group" aria-label="협업 단계">
           {(["all", "before", "active", "history"] as const).map((key) => (
             <button
@@ -830,7 +828,7 @@ function ChatOverview({
         {view.ready && !view.error && rows.length === 0 ? (
           <div className="chat-overview-no-results">
             <p>
-              {query
+              {searching
                 ? "검색 결과가 없습니다."
                 : attention === "mine"
                   ? "지금 처리할 일이 없어요"
@@ -840,18 +838,30 @@ function ChatOverview({
                       ? "기다리는 응답이 없습니다."
                       : archived
                         ? "보관한 대화가 없습니다."
-                        : "아직 협업이 없습니다."}
+                        : filteredStage
+                          ? `${SECTION_TITLES[section]} 단계의 협업이 없습니다.`
+                          : "아직 협업이 없습니다."}
             </p>
-            {!query && attention === "mine" ? (
+            {!searching && attention === "mine" && hasWaiting ? (
               <button
                 type="button"
-                className="button quiet"
+                className="button primary"
                 onClick={() => setAttention("waiting")}
               >
                 응답 대기 보기
               </button>
             ) : null}
-            {!query && attention === "all" && !archived && discover ? (
+            {searching ? (
+              <button type="button" className="button quiet" onClick={() => setQuery("")}>
+                검색어 지우기
+              </button>
+            ) : filteredStage ? (
+              <button type="button" className="button quiet" onClick={showAll}>
+                단계 필터 해제
+              </button>
+            ) : !archived &&
+              discover &&
+              (attention === "all" || (attention === "mine" && !hasWaiting)) ? (
               <button type="button" className="button primary" onClick={discover}>
                 새 협업 찾기
               </button>
