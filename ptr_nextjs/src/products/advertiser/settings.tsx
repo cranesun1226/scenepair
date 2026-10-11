@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { SectionHeader } from "@/components/ui";
 import {
   AccountActions,
@@ -14,6 +14,9 @@ export function AdvertiserSettings(props: AccountSettingsProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const passwordId = useId();
   async function changePassword(event: FormEvent) {
     event.preventDefault();
     if (saving || props.busy) return;
@@ -27,6 +30,8 @@ export function AdvertiserSettings(props: AccountSettingsProps) {
       });
       setCurrent("");
       setPassword("");
+      setShowCurrent(false);
+      setShowPassword(false);
       setSuccess("비밀번호를 변경했습니다.");
     } catch (error) {
       setError((error as Error).message);
@@ -61,29 +66,65 @@ export function AdvertiserSettings(props: AccountSettingsProps) {
       </section>
       <section className="settings-group">
         <h3>비밀번호</h3>
-        <form onSubmit={(event) => void changePassword(event)}>
-          <label>
-            현재 비밀번호
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={current}
-              onChange={(event) => setCurrent(event.target.value)}
-              required
-              disabled={controls.busy}
-            />
-          </label>
-          <label>
-            새 비밀번호
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              disabled={controls.busy}
-            />
-          </label>
+        <form
+          className="matching-form ph-no-capture"
+          onSubmit={(event) => void changePassword(event)}
+        >
+          <div className="matching-label">
+            <label htmlFor={`${passwordId}-current`}>현재 비밀번호</label>
+            <div className="enrollment-password">
+              <input
+                id={`${passwordId}-current`}
+                type={showCurrent ? "text" : "password"}
+                autoComplete="current-password"
+                value={current}
+                onChange={(event) => setCurrent(event.target.value)}
+                required
+                disabled={controls.busy}
+              />
+              <button
+                className="enrollment-link"
+                type="button"
+                disabled={controls.busy}
+                aria-pressed={showCurrent}
+                aria-label={showCurrent ? "현재 비밀번호 숨기기" : "현재 비밀번호 보기"}
+                onClick={() => setShowCurrent(!showCurrent)}
+              >
+                {showCurrent ? "숨기기" : "보기"}
+              </button>
+            </div>
+          </div>
+          <div className="matching-label">
+            <label htmlFor={`${passwordId}-new`}>새 비밀번호</label>
+            <div className="enrollment-password">
+              <input
+                id={`${passwordId}-new`}
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={128}
+                aria-describedby={`${passwordId}-hint`}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                disabled={controls.busy}
+              />
+              <button
+                className="enrollment-link"
+                type="button"
+                disabled={controls.busy}
+                aria-pressed={showPassword}
+                aria-label={showPassword ? "새 비밀번호 숨기기" : "새 비밀번호 보기"}
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? "숨기기" : "보기"}
+              </button>
+            </div>
+            <p className="small-muted" id={`${passwordId}-hint`}>
+              8자 이상으로, 흔한 조합이나 숫자로만 된 비밀번호는 피해 주세요. 이름·이메일과 비슷한
+              비밀번호는 사용할 수 없습니다.
+            </p>
+          </div>
           {error ? <p role="alert">{error}</p> : null}
           {success ? <p role="status">{success}</p> : null}
           <button className="button quiet" disabled={controls.busy}>
