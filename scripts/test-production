@@ -43,7 +43,7 @@ master = Path('/proc/1/task/1/children').read_text().split()[0]
 assert len(Path(f'/proc/{master}/task/{master}/children').read_text().split()) == 4
 assert connection.settings_dict['OPTIONS']['pool']['max_size'] == 6
 with connection.cursor() as cursor:
-    for setting, expected in [('shared_buffers', '512MB'), ('work_mem', '8MB'), ('effective_io_concurrency', '100')]:
+    for setting, expected in [('shared_buffers', '512MB'), ('work_mem', '8MB'), ('effective_io_concurrency', '100'), ('random_page_cost', '4')]:
         cursor.execute('SHOW ' + setting)
         assert cursor.fetchone()[0] == expected
 print('4cpu-8gb runtime profile verified')
@@ -213,7 +213,7 @@ def main():
                 POSTGRES_MAINTENANCE_WORK_MEM="128MB",
                 POSTGRES_AUTOVACUUM_WORK_MEM="64MB",
                 POSTGRES_EFFECTIVE_IO_CONCURRENCY="100",
-                POSTGRES_RANDOM_PAGE_COST="1.1",
+                POSTGRES_RANDOM_PAGE_COST="4",
                 POSTGRES_SHM_SIZE="256m",
             )
         envfile.write_text(
