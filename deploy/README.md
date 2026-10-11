@@ -5,7 +5,7 @@
 ## 배포
 
 1. 실제 활성 SHA·슬롯·설정과 백업을 확인한다. 컨테이너의 `com.docker.compose.project.working_dir`로 현재 릴리스 위치를 찾는다. 원격 호스트는 `porturun-production`, 설정은 `/etc/porturun/production.env`다.
-2. [변경별 검사](../docs/development.md#검증)를 직전 운영 SHA 기준으로 실행한다. 승인된 PR은 검사한 head를 지정해 `gh pr merge <번호> --merge --match-head-commit <전체 SHA>`로 병합한다.
+2. [변경별 검사](../README.md#검증)를 직전 운영 SHA 기준으로 실행한다. 승인된 PR은 검사한 head를 지정해 `gh pr merge <번호> --merge --match-head-commit <전체 SHA>`로 병합한다.
 3. 병합된 `main`의 전체 SHA와 깨끗한 작업 트리로 릴리스를 준비하고 실행한다.
 
 ```sh
