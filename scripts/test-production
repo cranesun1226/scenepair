@@ -239,6 +239,7 @@ def main():
             for slot in ("blue", "green", None):
                 selected = {
                     **env,
+                    "PRODUCTION_NETWORK": env["DEPLOY_PROJECT"] + "_default",
                     "DEPLOY_SLOT": slot or "blue",
                     "BACKEND_HOST": "django-" + (slot or "blue"),
                     "FRONTEND_HOST": "next-" + (slot or "blue"),

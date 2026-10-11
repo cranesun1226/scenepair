@@ -767,6 +767,48 @@ class DeploymentSmokeTests(unittest.TestCase):
                     )
                     self.assertFalse(any("rollback" in command for command in calls))
 
+    def test_cleanup_keeps_the_isolated_network_and_runs_after_failure(self):
+        import contextlib
+        import io
+        import runpy
+        from unittest.mock import Mock
+
+        main = runpy.run_path(str(PRODUCTION.with_name("test-production")))["main"]
+        for failure in (False, True):
+            exercise = Mock(
+                side_effect=subprocess.CalledProcessError(42, ["synthetic"])
+                if failure
+                else None
+            )
+            evidence = Mock(finish=lambda status: status)
+            with (
+                self.subTest(failure=failure),
+                patch.dict(
+                    main.__globals__,
+                    exercise=exercise,
+                    CheckEvidence=Mock(return_value=evidence),
+                ),
+                patch.dict(
+                    os.environ,
+                    PORTURUN_TEST_LOCK_HELD="1",
+                    PORTURUN_TEST_LOCK_SCOPE="global",
+                ),
+                patch("sys.argv", ["test-production"]),
+                patch("subprocess.check_output", return_value=b"a" * 40),
+                patch("subprocess.run", return_value=Mock(returncode=0)) as docker,
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(main(), 42 if failure else 0)
+            self.assertEqual(docker.call_count, 3)
+            for call in docker.call_args_list:
+                env = call.kwargs["env"]
+                self.assertTrue(env["DEPLOY_PROJECT"].startswith("porturun-smoke-"))
+                self.assertEqual(
+                    env["PRODUCTION_NETWORK"], env["DEPLOY_PROJECT"] + "_default"
+                )
+                self.assertIn("--volumes", call.args[0])
+
     def test_predecessor_is_the_supplied_source_and_rollbacks_run_twice(self):
         import io
         import runpy
