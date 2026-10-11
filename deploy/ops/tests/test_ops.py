@@ -407,27 +407,40 @@ class AdminSecurityMonitorTests(unittest.TestCase):
 class BillingMonitorTests(unittest.TestCase):
     healthy = MonitorTests.healthy
 
-    def test_running_probe_is_bounded_and_strips_unknown_fields(self):
+    def test_combined_probe_is_bounded_and_strips_unknown_fields(self):
         item = {"Id": "synthetic-app", "State": {"Running": True}}
-        expected = self.healthy(10000)["billing_health"]
-        with patch("host.run", return_value=json.dumps({**expected, "secret": "never-upload"}).encode()) as run:
-            self.assertEqual(host.billing_health(item), expected)
-        self.assertEqual(run.call_args.args[-1], "billing_health_check")
-        self.assertEqual(run.call_args.kwargs["timeout"], 10)
+        good = self.healthy(10000)
+        payload = {"policy": "operations-health-v1", "admin_security": good["admin_security"],
+                   "billing_health": {**good["billing_health"], "secret": "never-upload"},
+                   "private": "never-upload"}
+        with patch("host.run", return_value=json.dumps(payload).encode()) as run:
+            result = host.operations_health(item)
+        self.assertEqual(result["billing_health"], good["billing_health"])
+        self.assertEqual(result["admin_security"], good["admin_security"])
+        self.assertEqual(result["status"], "ok")
+        self.assertNotIn("never-upload", json.dumps(result))
+        self.assertIn("55s", run.call_args.args)
+        self.assertEqual(run.call_args.kwargs["timeout"], 65)
 
-    def test_invalid_missing_failed_and_stopped_probes_remain_unknown(self):
+    def test_invalid_failed_and_stopped_probes_remain_unknown(self):
         item = {"Id": "synthetic-app", "State": {"Running": True}}
-        good = self.healthy(10000)["billing_health"]
-        for value in (None, [], {}, {**good, "policy": "unknown"},
-                      {**good, "review_wallets": True}, {**good, "review_orders": -1},
-                      {**good, "old_pending_refunds": "1"}):
+        good = self.healthy(10000)
+        for value in (None, [], {}, {"policy": "unknown"}):
             with self.subTest(value=value), patch("host.run", return_value=json.dumps(value).encode()):
-                self.assertEqual(host.billing_health(item), {})
-            self.assertEqual(monitor.billing_issues(value), ["billing_status_missing"])
-        with patch("host.run", side_effect=subprocess.TimeoutExpired("synthetic", 10)):
-            self.assertEqual(host.billing_health(item), {})
+                result = host.operations_health(item)
+                self.assertEqual(result["billing_health"], {})
+                self.assertEqual(result["status"], "invalid")
+        payload = {"policy": "operations-health-v1", "admin_security": good["admin_security"],
+                   "billing_health": {**good["billing_health"], "review_orders": True}}
+        with patch("host.run", return_value=json.dumps(payload).encode()):
+            result = host.operations_health(item)
+        self.assertEqual(result["admin_security"], good["admin_security"])
+        self.assertEqual(result["billing_health"], {})
+        for error in (subprocess.TimeoutExpired("synthetic", 65), subprocess.CalledProcessError(124, "synthetic")):
+            with patch("host.run", side_effect=error):
+                self.assertEqual(host.operations_health(item)["status"], "timeout")
         with patch("host.run") as run:
-            self.assertEqual(host.billing_health({"State": {"Running": False}}), {})
+            self.assertEqual(host.operations_health({"State": {"Running": False}})["status"], "unavailable")
             run.assert_not_called()
 
     def test_each_financial_problem_has_a_fixed_alert_without_record_details(self):
@@ -490,3 +503,30 @@ class RestoreReadinessTests(unittest.TestCase):
             with patch("host.run", side_effect=command), patch("host.subprocess.run", side_effect=probe), patch("host.time.sleep"):
                 host.restore_check(dump)
         self.assertEqual(len(polls), 2)
+
+
+class CapacityMonitorTests(unittest.TestCase):
+    def test_cpu_limit_and_slow_probe_are_reported_with_normal_business_checks(self):
+        state = MonitorTests().healthy(10000)
+        state.update(cpu={"load_per_cpu": 1.5, "steal_pct": 80, "busy_pct": 20},
+                     operations_probe={"status": "ok", "duration_ms": 39000})
+        self.assertEqual(monitor.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000),
+                         ["cpu_capacity_limited", "cpu_overloaded", "operations_health_slow"])
+
+    def test_timeout_does_not_masquerade_as_business_problem_or_leak_data(self):
+        state = MonitorTests().healthy(10000)
+        state["operations_probe"] = {"status": "timeout", "duration_ms": 65000}
+        state["admin_security"] = {}
+        result = monitor.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000)
+        self.assertIn("operations_health_timeout", result)
+        self.assertIn("admin_security_status_missing", result)
+        self.assertNotIn("billing_review_required", result)
+
+    def test_cpu_samples_skip_bootstrap_and_detect_cpu_steal_without_waiting(self):
+        with tempfile.TemporaryDirectory() as directory, patch("host.os.getloadavg", return_value=(8, 6, 4)), patch("host.os.cpu_count", return_value=4), patch("host.time.time", side_effect=[100, 400]), patch("host.Path.read_text", side_effect=["cpu 10 0 10 100 0 0 0 0\n", FileNotFoundError(), "cpu 20 0 20 120 0 0 0 60\n", json.dumps({"at": 100, "total": 120, "idle": 100, "steal": 0})]):
+            first = host.cpu_status(directory)
+            second = host.cpu_status(directory)
+        self.assertNotIn("steal_pct", first)
+        self.assertEqual(second["steal_pct"], 60)
+        self.assertEqual(second["busy_pct"], 20)
+        self.assertEqual(second["load_per_cpu"], 1.5)

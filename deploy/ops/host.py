@@ -59,38 +59,61 @@ def worker_progress(item):
     return {"completed_at": stamp, "created_at": created}
 
 
-def admin_security(item):
+def operations_health(item):
+    """One Django startup; the in-container deadline also kills timed-out probes."""
+    started = time.monotonic()
+    result = {"admin_security": {}, "billing_health": {}, "status": "unavailable"}
     if not running(item):
-        return {}
+        return result
     try:
         value = json.loads(run("docker", "exec", "--user", "app", item["Id"],
-                               "python", "manage.py", "admin_security_check", timeout=10))
-        keys = ("active_staff", "mfa_ready", "emergency_ready", "failed_alerts", "overdue_alerts")
-        if not all(type(value.get(key)) is int and value[key] >= 0 for key in keys):
-            return {}
-        if type(value.get("alerts_configured")) is not bool:
-            return {}
-        return {key: value[key] for key in (*keys, "alerts_configured")}
-    except (subprocess.SubprocessError, ValueError, AttributeError):
-        return {}
+                              "timeout", "--signal=TERM", "--kill-after=5s", "55s",
+                              "python", "manage.py", "operations_health_check", timeout=65))
+        if not isinstance(value, dict) or value.get("policy") != "operations-health-v1":
+            raise ValueError("Invalid operations policy")
+        security = value.get("admin_security")
+        security_keys = ("active_staff", "mfa_ready", "emergency_ready", "failed_alerts", "overdue_alerts")
+        if isinstance(security, dict) and all(type(security.get(k)) is int and security[k] >= 0 for k in security_keys) and type(security.get("alerts_configured")) is bool:
+            result["admin_security"] = {k: security[k] for k in (*security_keys, "alerts_configured")}
+        billing = value.get("billing_health")
+        billing_keys = ("review_wallets", "review_orders", "review_refunds", "old_confirming_orders",
+                        "old_pending_refunds", "old_manual_refunds", "overdue_order_checks",
+                        "overdue_refund_checks", "old_webhooks")
+        if isinstance(billing, dict) and billing.get("policy") == "billing-health-v1" and all(type(billing.get(k)) is int and billing[k] >= 0 for k in billing_keys):
+            result["billing_health"] = {"policy": "billing-health-v1", **{k: billing[k] for k in billing_keys}}
+        result["status"] = "ok" if result["admin_security"] and result["billing_health"] else "invalid"
+    except subprocess.TimeoutExpired:
+        result["status"] = "timeout"
+    except subprocess.CalledProcessError as error:
+        result["status"] = "timeout" if error.returncode in (124, 137) else "error"
+    except (subprocess.SubprocessError, ValueError, AttributeError, TypeError):
+        result["status"] = "invalid"
+    result["duration_ms"] = round((time.monotonic() - started) * 1000)
+    return result
 
 
-def billing_health(item):
-    if not running(item):
-        return {}
+def cpu_status(state_dir):
+    """Five-minute CPU averages, with no blocking sample or identifying data."""
+    values = [int(v) for v in Path("/proc/stat").read_text().splitlines()[0].split()[1:9]]
+    total, idle, steal = sum(values), values[3] + values[4], values[7]
+    now = int(time.time())
+    sample = {"at": now, "total": total, "idle": idle, "steal": steal}
+    path = Path(state_dir) / "cpu.json"
     try:
-        value = json.loads(run("docker", "exec", "--user", "app", item["Id"],
-                               "python", "manage.py", "billing_health_check", timeout=10))
-        keys = ("review_wallets", "review_orders", "review_refunds", "old_confirming_orders",
-                "old_pending_refunds", "old_manual_refunds", "overdue_order_checks",
-                "overdue_refund_checks", "old_webhooks")
-        if value.get("policy") != "billing-health-v1" or not all(
-                type(value.get(key)) is int and value[key] >= 0 for key in keys):
-            return {}
-        # 식별자·오류 원문 등 알 수 없는 출력은 heartbeat에 전달하지 않는다.
-        return {"policy": "billing-health-v1", **{key: value[key] for key in keys}}
-    except (subprocess.SubprocessError, ValueError, AttributeError):
-        return {}
+        prior = json.loads(path.read_text())
+    except (OSError, ValueError):
+        prior = {}
+    if not isinstance(prior, dict) or not all(type(prior.get(k)) is int and prior[k] >= 0 for k in ("at", "total", "idle", "steal")):
+        prior = {}
+    result = {"load_per_cpu": round(os.getloadavg()[1] / (os.cpu_count() or 1), 2)}
+    elapsed = total - prior.get("total", total)
+    if elapsed > 0 and 0 < now - prior.get("at", now) <= 15 * 60:
+        result["steal_pct"] = round(max(0, steal - prior["steal"]) * 100 / elapsed, 1)
+        result["busy_pct"] = round(max(0, elapsed - (idle - prior["idle"]) - (steal - prior["steal"])) * 100 / elapsed, 1)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(sample))
+    temporary.replace(path)
+    return result
 
 
 def s3_client(region):
@@ -245,10 +268,13 @@ def heartbeat(config, client):
                 ("youtube-worker", "matching-worker")}
     memory = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
     disk = shutil.disk_usage(config["state_dir"])
+    health = operations_health(service(apps, "django"))
     put_json(client, config["bucket"], "status/host.json", {
         "at": int(time.time()), "services": checks, "worker_progress": progress,
-        "admin_security": admin_security(service(apps, "django")),
-        "billing_health": billing_health(service(apps, "django")),
+        "admin_security": health["admin_security"],
+        "billing_health": health["billing_health"],
+        "operations_probe": {k: health[k] for k in ("status", "duration_ms") if k in health},
+        "cpu": cpu_status(config["state_dir"]),
         "memory_available_pct": round(int(memory["MemAvailable"].split()[0]) * 100 /
                                       int(memory["MemTotal"].split()[0]), 1),
         "disk_free_pct": round(disk.free * 100 / disk.total, 1),

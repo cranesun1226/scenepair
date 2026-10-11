@@ -347,7 +347,7 @@ public_check() {
     SITE_HOST="$site_host" INFLUENCER_HOST="$influencer_host" ADVERTISER_HOST="$advertiser_host" \
         CHECK_HTTPS_PORT="$port" CHECK_RELEASE_TAG="$expected_tag" \
         CHECK_SKIP_RELEASE_HEADER="${SKIP_RELEASE_HEADER:-0}" \
-        CHECK_RESOLVE_IP="$( [[ "$DEPLOY_PROJECT" = porturun-smoke-* ]] && printf 127.0.0.1 || true )" \
+        CHECK_RESOLVE_IP="${CHECK_RESOLVE_IP:-$( [[ "$DEPLOY_PROJECT" = porturun-smoke-* ]] && printf 127.0.0.1 || true )}" \
         CHECK_INSECURE_TLS="$( [[ "${SMOKE_INSECURE_TLS:-0}" = 1 && "$DEPLOY_PROJECT" = porturun-smoke-* ]] && printf 1 || printf 0 )" \
         scripts/time-step production.public-check scripts/check-public
 }

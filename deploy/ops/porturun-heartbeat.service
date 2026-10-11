@@ -10,7 +10,7 @@ UMask=0077
 EnvironmentFile=/etc/porturun/operations-aws.env
 Environment=HOME=/var/lib/porturun-operations AWS_EC2_METADATA_DISABLED=true
 ExecStart=/opt/porturun-operations/.venv/bin/python /opt/porturun-operations/host.py heartbeat
-TimeoutStartSec=120
+TimeoutStartSec=180
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true

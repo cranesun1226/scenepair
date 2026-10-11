@@ -33,6 +33,7 @@ FUNCTIONS = (
     "write_maintenance",
     "fail_closed_recovery",
     "reload_caddy",
+    "public_check",
     "rollback_on_error",
 )
 
@@ -180,6 +181,28 @@ def actual_functions():
 
 
 class RecoveryRoutingTests(unittest.TestCase):
+    def test_public_check_uses_explicit_migration_origin_and_smoke_default(self):
+        for project, origin, expected in (
+            ("porturun-production", "203.0.113.7", "203.0.113.7"),
+            ("porturun-production", "", ""),
+            ("porturun-smoke-example", "", "127.0.0.1"),
+        ):
+            with self.subTest(project=project, origin=origin):
+                result = subprocess.run(
+                    ["bash", "-c", actual_functions() + r"""
+set -euo pipefail
+RELEASE_TAG=synthetic
+site_host=example.com
+influencer_host=influencer.example.com
+advertiser_host=advertiser.example.com
+scripts/time-step() { printf '%s' "$CHECK_RESOLVE_IP"; }
+public_check
+"""],
+                    env={**os.environ, "DEPLOY_PROJECT": project, "CHECK_RESOLVE_IP": origin},
+                    text=True, capture_output=True, check=True,
+                )
+                self.assertEqual(result.stdout, expected)
+
     def test_deploy_runs_each_gate_once_and_stops_before_backup_or_start_on_failure(
         self,
     ):
