@@ -23,7 +23,6 @@ import { AdvertiserDetail } from "./advertiser-detail";
 import { ContextPanel } from "./chat-detail-panel";
 import { PplVideoCard } from "./ppl-video-card";
 import { HomeMarketAnalysis } from "./home-market-analysis";
-import { InfoTip } from "./ui";
 import { usePanelPerformance } from "./use-panel-performance";
 
 type Props = {
@@ -265,12 +264,7 @@ export function CreatorHome({
     <section className="creator-home" aria-label="홈">
       <header className="home-header">
         <div className="home-title-row">
-          <h2>유튜브 PPL</h2>
-          <InfoTip label="집계 기준">
-            YouTube에서 유료 광고 표시가 있는 한국어 영상 중 포투런이 확인한 결과예요. 유튜브의 모든
-            광고 영상은 아니에요.
-            {data?.updated_at ? ` ${updatedLabel(data.updated_at)}에 집계를 갱신했어요.` : ""}
-          </InfoTip>
+          <h2>유료광고 트렌드</h2>
           <button type="button" className="button quiet home-market" onClick={onMarket}>
             광고주 탐색 <span aria-hidden="true">→</span>
           </button>
@@ -284,7 +278,7 @@ export function CreatorHome({
               : `갱신이 늦어지고 있어요 · 마지막 ${updatedLabel(data!.updated_at!)}`}
           </p>
         ) : null}
-        <p className="home-intro">어떤 브랜드가 어떤 채널에 등장하는지 살펴보세요.</p>
+        <p className="home-intro">어떤 광고주가 어떤 채널에 등장하는지 살펴보세요.</p>
       </header>
 
       <form

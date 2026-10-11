@@ -87,12 +87,12 @@ async function homeFixture(page: Page) {
   return { brand, data };
 }
 
-test("인플루언서는 홈에서 시작하고 유튜브 PPL에서 제안까지 이어간다", async ({ page }) => {
+test("인플루언서는 홈에서 시작하고 유료광고 트렌드에서 제안까지 이어간다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   const { brand } = await homeFixture(page);
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
-  await expect(home.getByRole("heading", { name: "유튜브 PPL", exact: true })).toBeVisible();
+  await expect(home.getByRole("heading", { name: "유료광고 트렌드", exact: true })).toBeVisible();
   await expect(home).not.toContainText("최근 24시간");
   await expect(home.getByRole("button", { name: "광고주 탐색", exact: true })).toBeVisible();
   await expectCurrentTab(page, "홈");
@@ -225,7 +225,7 @@ test("홈 집계가 실패해도 다시 불러올 수 있다", async ({ page }) 
   fail = false;
   await home.getByRole("button", { name: "다시 불러오기" }).click();
   await expect(home.getByRole("alert")).toHaveCount(0);
-  await expect(home.getByRole("heading", { name: "유튜브 PPL", exact: true })).toBeVisible();
+  await expect(home.getByRole("heading", { name: "유료광고 트렌드", exact: true })).toBeVisible();
 });
 
 test("영상 검색 실패는 빈 결과와 구분하고 재시도하면 결과를 표시한다", async ({ page }) => {
