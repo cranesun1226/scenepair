@@ -13,33 +13,28 @@ test.beforeEach(async ({ page }) => {
   await page.route(/\/room\/read\/$/, (route) => route.fulfill({ json: {} }));
 });
 
-test("첫 협업 조건 저장 후에는 작성 보호창 없이 광고주 탐색으로 이동한다", async ({
-  page,
-}, info) => {
+test("첫 협업 조건 저장 후에는 작성 보호창 없이 홈으로 이동한다", async ({ page }, info) => {
   const browser = info.project.name === "console-webkit" ? "webkit" : "chrome";
   await page.setViewportSize(phones[0]);
   await creatorLogin(page, `qa-local-creator-onboarding-${browser}`);
   await expect(
     page.getByRole("heading", { name: "PPL 형식별 단가를 정해 주세요", exact: true }),
   ).toBeVisible();
-  let sessionReads = 0,
-    channelReads = 0;
+  let sessionReads = 0;
   page.on("request", (request) => {
     if (request.method() !== "GET") return;
     const path = new URL(request.url()).pathname;
     if (path === "/api/auth/me/") sessionReads++;
-    if (path === "/api/channels/") channelReads++;
   });
-  const save = page.getByRole("button", { name: "저장하고 광고주 둘러보기", exact: true });
+  const save = page.getByRole("button", { name: "저장하고 홈으로", exact: true });
   await save.tap();
   await expect(page.locator(".enrollment [role=alert]")).toContainText("1개 이상");
   await page.getByRole("checkbox", { name: "기획 PPL", exact: true }).check();
   await page.locator(".ppl-price-input input").fill("800000");
   await save.tap();
-  await expect(page.locator(".creator-market .advertiser-row").first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "홈", exact: true })).toBeVisible();
   expect(sessionReads).toBe(1);
-  expect(channelReads).toBe(1);
-  expect(new URL(page.url()).searchParams.get("tab")).toBe("market");
+  expect(new URL(page.url()).searchParams.get("tab")).toBeNull();
   await expect(
     page.getByRole("dialog", { name: "저장하지 않은 변경사항", exact: true }),
   ).toHaveCount(0);

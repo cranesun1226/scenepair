@@ -916,7 +916,7 @@ export function CreatorApp({
   }));
   async function refreshSession() {
     setSession(await api<Session>("auth/me/"));
-    afterFormSaved(() => setTab("market"));
+    afterFormSaved(() => setTab("home"));
   }
   const completeSignup = useCallback(async () => {
     const me = await api<Session>("auth/me/");
