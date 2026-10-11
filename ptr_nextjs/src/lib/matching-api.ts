@@ -6,7 +6,7 @@ import {
   responseErrorCode,
   type Report,
 } from "./creator-api";
-import { readApi } from "./api-read.ts";
+import { invalidateApiCache, readApi, type ApiReadCache } from "./api-read.ts";
 
 import type { LegalState } from "./legal";
 export type Business = {
@@ -368,6 +368,7 @@ export async function matchingApi<T>(
   csrf?: string,
   data?: unknown,
   signal?: AbortSignal,
+  readCache?: ApiReadCache,
 ): Promise<T> {
   const form = data instanceof FormData;
   const response = csrf
@@ -384,7 +385,7 @@ export async function matchingApi<T>(
     : undefined;
   const result = response
     ? { response, payload: await response.json().catch(() => null) }
-    : await readApi(`/api/${path}`, signal);
+    : await readApi(`/api/${path}`, signal, readCache);
   const payload: unknown = result.payload;
   if (!result.response.ok || !payload || typeof payload !== "object") {
     const code = responseErrorCode(payload);
@@ -409,6 +410,7 @@ export async function matchingApi<T>(
     ["business/auth/logout/", "business/account/withdraw/", "account/withdraw/"].includes(path)
   )
     resetProtectedState();
+  else if (csrf) invalidateApiCache();
   return payload as T;
 }
 
@@ -548,3 +550,15 @@ export type CollaborationTerms = {
   rights: string;
   revisions: number;
 };
+
+export type CreatorHomeFeed = Pick<CreatorHomeData, "updated_at" | "window_days"> & {
+  feed: { items: PplVideo[]; new_24h?: number };
+  total?: number;
+  has_more?: boolean;
+  /** Previous server releases returned the complete home response for either section. */
+  market?: HomeMarket;
+};
+export type CreatorHomeInsights = Pick<
+  CreatorHomeData,
+  "market" | "brands" | "new_brands" | "keywords"
+>;

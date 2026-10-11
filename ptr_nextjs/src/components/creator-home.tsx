@@ -3,11 +3,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { number, type Channel } from "@/lib/creator-api";
 import {
-  matchingApi,
   type Advertiser,
-  type CreatorHomeData,
+  type CreatorHomeFeed,
+  type CreatorHomeInsights,
   type PplVideo,
 } from "@/lib/matching-api";
+import {
+  HOME_FEED_PATH,
+  HOME_INSIGHTS_PATH,
+  INSIGHTS_CACHE_AGE,
+  homeVideosPath,
+  peekDiscovery,
+  prefetchDiscovery,
+  readDiscovery,
+} from "@/lib/discovery-data";
+import { useDiscoveryData } from "./use-discovery-data";
 import type { RoomItem } from "@/lib/chat-summary";
 import { AdvertiserDetail } from "./advertiser-detail";
 import { ContextPanel } from "./chat-detail-panel";
@@ -69,15 +79,25 @@ export function CreatorHome({
   onConfigureChannel,
   onConnectChannel,
 }: Props) {
-  const [data, setData] = useState<CreatorHomeData | null>(null);
-  const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const { data, error } = useDiscoveryData<CreatorHomeFeed>(HOME_FEED_PATH, csrf, retry);
+  // Aggregate analysis starts after the first useful video response, outside its critical path.
+  const { data: insights, error: insightsError } = useDiscoveryData<CreatorHomeInsights>(
+    data ? HOME_INSIGHTS_PATH : null,
+    csrf,
+    retry,
+    INSIGHTS_CACHE_AGE,
+  );
   const [selected, setSelected] = useState(readSelected);
   const [filter, setFilter] = useState(() => readFilters());
   const [query, setQuery] = useState(filter.q);
   const [offset, setOffset] = useState(0);
-  const [results, setResults] = useState<{ videos: PplVideo[]; total: number } | null>(null);
-  const [videosLoading, setVideosLoading] = useState(!!filter.q || !!filter.topic);
+  const [results, setResults] = useState<{ videos: PplVideo[]; total?: number } | null>(() =>
+    filter.q || filter.topic
+      ? (peekDiscovery(homeVideosPath(filter.q, filter.topic), csrf) ?? null)
+      : null,
+  );
+  const [videosLoading, setVideosLoading] = useState((!!filter.q || !!filter.topic) && !results);
   const [videosError, setVideosError] = useState("");
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [queryHint, setQueryHint] = useState("");
@@ -90,11 +110,18 @@ export function CreatorHome({
     feedTitle.current?.focus({ preventScroll: true });
     feedTitle.current?.scrollIntoView({ block: "nearest" });
   }, [filter, analysisOpen]);
-  const [detail, setDetail] = useState<Advertiser | null>(null);
-  const [detailError, setDetailError] = useState("");
+  const { data: detailData, error: detailError } = useDiscoveryData<{ advertiser: Advertiser }>(
+    selected ? `matching/advertisers/${selected}/` : null,
+    csrf,
+    retry,
+  );
+  const detail = detailData?.advertiser;
   const [openedFrom, setOpenedFrom] = useState<HTMLElement | null>(null);
   const previousSelection = useRef(selected);
-  const [stale, setStale] = useState(false);
+  const [viewedAt] = useState(Date.now);
+  const stale =
+    !!data?.updated_at &&
+    viewedAt - new Date(data.updated_at).getTime() > STALE_HOURS * 60 * 60 * 1000;
   useLayoutEffect(() => {
     // PC 레일은 닫혀도 유지된다. 뒤로 가기가 선택을 지운 뒤 원래 카드로 초점을 돌린다.
     if (previousSelection.current && !selected && openedFrom?.isConnected)
@@ -102,30 +129,9 @@ export function CreatorHome({
     previousSelection.current = selected;
   }, [selected, openedFrom]);
   useEffect(() => {
-    const controller = new AbortController();
-    void matchingApi<CreatorHomeData>("matching/home/", undefined, undefined, controller.signal)
-      .then((next) => {
-        if (!controller.signal.aborted) {
-          setData(next);
-          setError("");
-          // 응답을 받은 시점 기준으로 갱신 지연을 판단한다.
-          setStale(
-            !!next.updated_at &&
-              Date.now() - new Date(next.updated_at).getTime() > STALE_HOURS * 60 * 60 * 1000,
-          );
-        }
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setError(e.message);
-      });
-    return () => controller.abort();
-  }, [csrf, retry]);
-  useEffect(() => {
     const sync = () => {
       const nextSelected = readSelected();
       if (nextSelected !== selected) {
-        setDetail(null);
-        setDetailError("");
         setSelected(nextSelected);
       }
       const next = readFilters();
@@ -133,47 +139,24 @@ export function CreatorHome({
         setFilter(next);
         setQuery(next.q);
         setOffset(0);
-        setResults(null);
+        const cached = peekDiscovery<{ videos: PplVideo[]; total: number }>(
+          homeVideosPath(next.q, next.topic),
+          csrf,
+        );
+        setResults(cached ?? null);
         setVideosError("");
-        setVideosLoading(!!next.q || !!next.topic);
+        setVideosLoading((!!next.q || !!next.topic) && !cached);
       }
     };
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, [filter, selected]);
-  useEffect(() => {
-    if (!selected) return;
-    const controller = new AbortController();
-    void matchingApi<{ advertiser: Advertiser }>(
-      `matching/advertisers/${selected}/`,
-      undefined,
-      undefined,
-      controller.signal,
-    )
-      .then(({ advertiser }) => {
-        if (!controller.signal.aborted) {
-          setDetail(advertiser);
-          setDetailError("");
-        }
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted) setDetailError(e.message);
-      });
-    return () => controller.abort();
-  }, [selected, csrf, retry]);
+  }, [filter, selected, csrf]);
   useEffect(() => {
     if (!filter.q && !filter.topic && !offset) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({
-      q: filter.q,
-      topic: filter.topic,
-      limit: "9",
-      offset: String(offset),
-    });
-    void matchingApi<{ videos: PplVideo[]; total: number }>(
-      `matching/videos/?${params}`,
-      undefined,
-      undefined,
+    void readDiscovery<{ videos: PplVideo[]; total: number }>(
+      homeVideosPath(filter.q, filter.topic, offset),
+      csrf,
       controller.signal,
     )
       .then((next) => {
@@ -181,7 +164,7 @@ export function CreatorHome({
         setResults((previous) => ({
           videos: offset
             ? [
-                ...(previous?.videos || data?.feed.items || []).filter(
+                ...(previous?.videos || []).filter(
                   (item) => !next.videos.some((row) => row.url === item.url),
                 ),
                 ...next.videos,
@@ -198,8 +181,18 @@ export function CreatorHome({
           setVideosLoading(false);
         }
       });
-    return () => controller.abort();
-  }, [filter, offset, csrf, retry, data]);
+    const clear = () => {
+      controller.abort();
+      setResults(null);
+      setVideosError("접근 권한을 확인한 뒤 다시 불러와 주세요.");
+      setVideosLoading(false);
+    };
+    window.addEventListener("porturun:access-reset", clear);
+    return () => {
+      controller.abort();
+      window.removeEventListener("porturun:access-reset", clear);
+    };
+  }, [filter, offset, csrf, retry]);
   usePanelPerformance("influencer", "home", !!data || !!error);
 
   function select(id: string, origin: HTMLElement) {
@@ -210,8 +203,6 @@ export function CreatorHome({
     if (window.history.state?.homeDetails)
       window.history.replaceState(window.history.state, "", url);
     else window.history.pushState({ ...window.history.state, homeDetails: true }, "", url);
-    setDetail(null);
-    setDetailError("");
     setSelected(id);
   }
   function close() {
@@ -239,20 +230,29 @@ export function CreatorHome({
     setFilter({ q, topic });
     setQuery(q);
     setOffset(0);
-    setResults(null);
+    const cached = peekDiscovery<{ videos: PplVideo[]; total: number }>(
+      homeVideosPath(q, topic),
+      csrf,
+    );
+    setResults(q || topic ? (cached ?? null) : null);
     setVideosError("");
-    setVideosLoading(!!q || !!topic);
+    setVideosLoading((!!q || !!topic) && !cached);
     setAnalysisOpen(false);
   }
   const items = results?.videos || (!filter.q && !filter.topic ? data?.feed.items || [] : []);
   const total =
-    results?.total ?? (!filter.q && !filter.topic ? (data?.market?.videos ?? items.length) : 0);
+    results?.total ??
+    (!filter.q && !filter.topic
+      ? (data?.total ?? insights?.market?.videos ?? data?.market?.videos)
+      : undefined);
+  const hasMore =
+    total !== undefined ? items.length < total : !filter.q && !filter.topic && !!data?.has_more;
   const analysis = (idPrefix: string) => (
     <HomeMarketAnalysis
       idPrefix={idPrefix}
-      market={data?.market}
-      loading={!data && !error}
-      error={error}
+      market={insights?.market}
+      loading={!insights && !insightsError}
+      error={insightsError}
       onRetry={() => setRetry((value) => value + 1)}
       onSelect={select}
       onTopic={(topic) => applyFilter("", topic)}
@@ -325,27 +325,37 @@ export function CreatorHome({
         ) : null}
       </form>
 
-      {data?.market?.topics.length ? (
-        <div className="home-topic-filters" role="group" aria-label="영상 주제">
+      <div
+        className="home-topic-filters"
+        role="group"
+        aria-label="영상 주제"
+        aria-busy={!insights && !insightsError}
+      >
+        <button
+          type="button"
+          aria-pressed={!filter.topic && !filter.q}
+          onClick={() => applyFilter("", "")}
+        >
+          전체
+        </button>
+        {!insights?.market?.topics.length ? (
+          <span className="small-muted" style={{ alignSelf: "center", whiteSpace: "nowrap" }}>
+            주제로 찾아보기
+          </span>
+        ) : null}
+        {insights?.market?.topics.slice(0, 8).map((row) => (
           <button
+            key={row.keyword}
             type="button"
-            aria-pressed={!filter.topic && !filter.q}
-            onClick={() => applyFilter("", "")}
+            aria-pressed={filter.topic === row.keyword}
+            onClick={() => applyFilter("", row.keyword)}
+            onPointerEnter={() => prefetchDiscovery(homeVideosPath("", row.keyword), csrf)}
+            onFocus={() => prefetchDiscovery(homeVideosPath("", row.keyword), csrf)}
           >
-            전체
+            {row.keyword}
           </button>
-          {data.market.topics.slice(0, 8).map((row) => (
-            <button
-              key={row.keyword}
-              type="button"
-              aria-pressed={filter.topic === row.keyword}
-              onClick={() => applyFilter("", row.keyword)}
-            >
-              {row.keyword}
-            </button>
-          ))}
-        </div>
-      ) : null}
+        ))}
+      </div>
       <div className="home-mobile-analysis">
         <button
           className="button quiet"
@@ -375,7 +385,7 @@ export function CreatorHome({
                 ? `${filter.topic} PPL 영상`
                 : "최근 PPL 영상"}
           </h3>
-          {results || (!videosError && data?.market) ? (
+          {!videosError && (videosLoading || total !== undefined) ? (
             <span role="status">{videosLoading ? "불러오는 중…" : `${number(total)}편`}</span>
           ) : null}
           {filter.q || filter.topic ? (
@@ -398,7 +408,7 @@ export function CreatorHome({
             </button>
           </p>
         ) : null}
-        {(!data && !error) || (videosLoading && !items.length) ? (
+        {!items.length && ((!data && !error) || videosLoading) ? (
           <div className="home-feed" aria-hidden="true">
             {Array.from({ length: 6 }, (_, index) => (
               <div className="home-card home-card--compact home-card--placeholder" key={index}>
@@ -415,24 +425,32 @@ export function CreatorHome({
           </p>
         ) : (
           <ul className="home-feed">
-            {items.map((item) => (
+            {items.map((item, index) => (
               <PplVideoCard
                 key={item.video_id || item.url}
                 item={item}
                 selectedAdvertiserId={selected}
                 onSelect={select}
                 compact
+                priority={index < 3}
               />
             ))}
           </ul>
         )}
-        {items.length < total && !videosError ? (
+        {hasMore && !videosError ? (
           <button
             className="button quiet home-load-more"
             type="button"
             disabled={videosLoading}
+            onPointerEnter={() =>
+              prefetchDiscovery(homeVideosPath(filter.q, filter.topic, items.length), csrf)
+            }
+            onFocus={() =>
+              prefetchDiscovery(homeVideosPath(filter.q, filter.topic, items.length), csrf)
+            }
             onClick={() => {
               setVideosLoading(true);
+              setResults({ videos: items, total });
               setOffset(items.length);
             }}
           >

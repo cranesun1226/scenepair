@@ -6,23 +6,24 @@ from django.utils import timezone
 
 from automation.automatic_contract import keyword_key
 
-from .advertisers import evidence_data
+from .ppl import canonical_evidence
 from .search import keyword_spelling
-from .video_identity import canonical_video_id
 
 
 def topic_video_ids(evidence, topic):
     key = keyword_key(topic)
     return {
         video_id
-        for item in evidence
-        if (video_id := canonical_video_id(item.url))
-        and any(keyword_key(word) == key for word in evidence_data(item).get("keywords", []))
+        for video_id, keywords in canonical_evidence(evidence)
+        .filter(metadata_current=True, automatic_context__isnull=False)
+        .order_by()
+        .values_list("_video_id", "automatic_context__keywords")
+        if video_id and any(keyword_key(word) == key for word in keywords)
     }
 
 
-def market_data(evidence):
-    from .home import advertiser_brief
+def market_data(evidence, *, user):
+    from .home import visible_briefs
 
     now = timezone.now()
     brands = {}
@@ -31,18 +32,35 @@ def market_data(evidence):
     topics = defaultdict(set)
     spellings = defaultdict(set)
     keyword_videos = set()
-    for item in evidence:
-        video_id = canonical_video_id(item.url)
+    # 원문·조사 payload와 모델 인스턴스를 전부 만들지 않고 집계용 열만 읽는다.
+    for (
+        video_id,
+        entry_id,
+        published_on,
+        metadata_current,
+        keywords,
+        channel_id,
+        channel_available,
+        channel_expires_at,
+    ) in canonical_evidence(evidence).values_list(
+        "_video_id",
+        "entry_id",
+        "visible_published_on",
+        "metadata_current",
+        "automatic_context__keywords",
+        "candidate__research_snapshot__channel_id",
+        "candidate__research_snapshot__available",
+        "candidate__research_snapshot__expires_at",
+    ):
         if not video_id:
             continue
-        data = evidence_data(item)
         videos.add(video_id)
-        if data["published_on"]:
-            dated.setdefault(video_id, data["published_on"])
+        if published_on:
+            dated.setdefault(video_id, published_on)
         brand = brands.setdefault(
-            item.entry_id,
+            entry_id,
             {
-                "advertiser": advertiser_brief(item.entry),
+                "entry_id": entry_id,
                 "videos": set(),
                 "channels": set(),
                 "unknown": set(),
@@ -50,14 +68,10 @@ def market_data(evidence):
             },
         )
         brand["videos"].add(video_id)
-        snapshot = getattr(item.candidate, "research_snapshot", None) if item.candidate_id else None
         # 이름 변경·동명이인 채널을 잘못 합치지 않는다. 만료된 원문도 집계하지 않는다.
         channel_id = (
-            snapshot.channel_id
-            if snapshot
-            and snapshot.available
-            and snapshot.expires_at > now
-            and item.metadata_current
+            channel_id
+            if channel_available and channel_expires_at > now and metadata_current
             else ""
         )
         if channel_id:
@@ -65,7 +79,7 @@ def market_data(evidence):
             brand["known"].add(video_id)
         else:
             brand["unknown"].add(video_id)
-        for word in data.get("keywords", []):
+        for word in keywords if metadata_current and isinstance(keywords, list) else []:
             key = keyword_key(word)
             if not key:
                 continue
@@ -74,7 +88,7 @@ def market_data(evidence):
             keyword_videos.add(video_id)
     rows = [
         {
-            "advertiser": row["advertiser"],
+            "entry_id": row["entry_id"],
             "videos": len(row["videos"]),
             "channels": len(row["channels"]),
             "unknown_channel_videos": len(row["unknown"] - row["known"]),
@@ -82,11 +96,23 @@ def market_data(evidence):
         for row in brands.values()
     ]
     by_channels = sorted(
-        rows, key=lambda row: (-row["channels"], -row["videos"], row["advertiser"]["id"])
-    )
+        rows, key=lambda row: (-row["channels"], -row["videos"], str(row["entry_id"]))
+    )[:5]
     by_videos = sorted(
-        rows, key=lambda row: (-row["videos"], -row["channels"], row["advertiser"]["id"])
-    )
+        rows, key=lambda row: (-row["videos"], -row["channels"], str(row["entry_id"]))
+    )[:5]
+    briefs = visible_briefs(user, {row["entry_id"] for row in by_channels + by_videos})
+
+    def public_rows(ranked):
+        return [
+            {
+                "advertiser": briefs[row["entry_id"]],
+                **{key: value for key, value in row.items() if key != "entry_id"},
+            }
+            for row in ranked
+            if row["entry_id"] in briefs
+        ]
+
     months = defaultdict(set)
     for video_id, day in dated.items():
         months[day.strftime("%Y-%m")].add(video_id)
@@ -109,8 +135,8 @@ def market_data(evidence):
         "published_to": max(dated.values()) if dated else None,
         "undated_videos": len(videos - dated.keys()),
         "keyword_videos": len(keyword_videos),
-        "brands": by_channels[:5],
-        "brands_by_videos": by_videos[:5],
+        "brands": public_rows(by_channels),
+        "brands_by_videos": public_rows(by_videos),
         "topics": keywords,
         "activity": [
             {"month": month, "videos": len(found)} for month, found in sorted(months.items())

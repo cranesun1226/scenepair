@@ -1,4 +1,4 @@
-import { clearApiReads, readApi, retryAfter } from "./api-read.ts";
+import { clearApiReads, invalidateApiCache, readApi, retryAfter } from "./api-read.ts";
 
 export type Row = Record<string, string | number | null>;
 export type Report = {
@@ -239,6 +239,7 @@ export async function api<T>(
     throw new ApiError(code, undefined, undefined, result.response);
   }
   if (csrf && ["auth/logout/", "account/withdraw/"].includes(path)) resetProtectedState();
+  else if (csrf) invalidateApiCache();
   return payload as T;
 }
 export function number(value: string | number | null | undefined, digits = 0) {

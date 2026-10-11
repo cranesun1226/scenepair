@@ -81,7 +81,9 @@ async function homeFixture(page: Page) {
     topics: [{ keyword: "합성 선크림", videos: 1 }],
     activity: [{ month: today.slice(0, 7), videos: 1 }],
   };
-  await page.route("**/api/matching/home/", (route) => route.fulfill({ json: data }));
+  await page.route("**/api/matching/home/**", (route) =>
+    route.fulfill({ json: { ...data, total: data.market?.videos ?? data.feed.items.length } }),
+  );
   return { brand, data };
 }
 
@@ -163,7 +165,9 @@ test("홈 상단은 제목만 두고 빈 검색은 안내한다", async ({ page 
   const { data } = await homeFixture(page);
   data.feed.new_24h = 0;
   data.feed.items[0].checked_on = "2026-10-01";
-  await page.route("**/api/matching/home/", (route) => route.fulfill({ json: data }));
+  await page.route("**/api/matching/home/**", (route) =>
+    route.fulfill({ json: { ...data, total: data.market?.videos ?? data.feed.items.length } }),
+  );
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
   await expect(home).not.toContainText("마지막 확인");
@@ -212,7 +216,7 @@ test("존재하지 않는 대화 주소에서도 메뉴로 홈에 돌아간다",
 test("홈 집계가 실패해도 다시 불러올 수 있다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   let fail = true;
-  await page.route("**/api/matching/home/", (route) =>
+  await page.route("**/api/matching/home/**", (route) =>
     fail ? route.fulfill({ status: 503, json: { error: "UNAVAILABLE" } }) : route.fallback(),
   );
   await page.goto(`${creatorUrl}/console`);
@@ -344,7 +348,9 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
     keywords: [],
     source_links: [],
   });
-  await page.route("**/api/matching/home/", (route) => route.fulfill({ json: data }));
+  await page.route("**/api/matching/home/**", (route) =>
+    route.fulfill({ json: { ...data, total: data.market?.videos ?? data.feed.items.length } }),
+  );
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
   const card = home.locator('.home-card[data-video-id="ABCDEFGHIJK"]');
@@ -441,4 +447,200 @@ test("브랜드 분석의 정렬과 선택 버튼 초점은 상세 복귀에서 
   await expect(page.getByRole("dialog", { name: "저장하지 않은 변경사항" })).toHaveCount(0);
   await expect(sort).toHaveValue("videos");
   await expect(origin).toBeFocused();
+});
+
+test("분석이 늦어도 영상을 먼저 표시하고 홈 재방문은 요청 없이 복원한다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  // Stop the login document before counting the measured navigation's requests.
+  await page.goto("about:blank");
+  const { data } = await homeFixture(page);
+  data.market!.videos = 2;
+  await page.route("**/api/matching/home/?section=feed", (route) =>
+    route.fulfill({
+      json: {
+        updated_at: data.updated_at,
+        window_days: data.window_days,
+        feed: { items: data.feed.items },
+        has_more: true,
+      },
+    }),
+  );
+  let releaseInsights!: () => void;
+  const insightsReady = new Promise<void>((resolve) => {
+    releaseInsights = resolve;
+  });
+  let feedRequests = 0;
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/matching/home/" && url.searchParams.get("section") === "feed")
+      feedRequests++;
+  });
+  await page.route("**/api/matching/home/?section=insights", async (route) => {
+    await insightsReady;
+    await route.fallback();
+  });
+  await page.goto(`${creatorUrl}/console`);
+  const home = page.getByRole("region", { name: "홈" });
+  let firstVideoTop: number | undefined;
+  try {
+    await expect(home.locator(".home-card-title")).toHaveText("합성 홈 PPL 영상");
+    const topics = home.getByRole("group", { name: "영상 주제" });
+    await expect(topics.getByRole("button", { name: "전체", exact: true })).toBeVisible();
+    await expect(topics.getByRole("button", { name: "합성 선크림", exact: true })).toHaveCount(0);
+    firstVideoTop = (await home.locator(".home-card-media").first().boundingBox())!.y;
+    const feed = home.getByRole("region", { name: "최근 PPL 영상" });
+    await expect(feed.getByRole("status")).toHaveCount(0);
+    await expect(feed.getByRole("button", { name: "PPL 영상 더 보기", exact: true })).toBeVisible();
+    expect(feedRequests).toBe(1);
+  } finally {
+    releaseInsights();
+  }
+  await expect(
+    home
+      .getByRole("group", { name: "영상 주제" })
+      .getByRole("button", { name: "합성 선크림", exact: true }),
+  ).toBeVisible();
+  expect(
+    Math.abs((await home.locator(".home-card-media").first().boundingBox())!.y - firstVideoTop!),
+  ).toBeLessThanOrEqual(1);
+  await (await navigationButton(page, "탐색")).click();
+  await expect(page.getByRole("heading", { name: "광고주 탐색", exact: true })).toBeVisible();
+  const returnHome = await navigationButton(page, "홈");
+  const firstHomeFrame = page.evaluate(
+    () =>
+      new Promise<{ videos: number; placeholders: number; elapsedMs: number }>((resolve) => {
+        const started = performance.now();
+        const sample = () => {
+          const home = Array.from(document.querySelectorAll(".creator-home")).find(
+            (element) => element.getClientRects().length > 0,
+          );
+          if (home) {
+            resolve({
+              videos: home.querySelectorAll(".home-card-title").length,
+              placeholders: home.querySelectorAll(".home-card--placeholder").length,
+              elapsedMs: performance.now() - started,
+            });
+          } else requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }),
+  );
+  await returnHome.click();
+  const restoredFrame = await firstHomeFrame;
+  expect(restoredFrame.videos).toBe(1);
+  expect(restoredFrame.placeholders).toBe(0);
+  test.info().annotations.push({
+    type: "home-return-first-frame",
+    description: `${Math.round(restoredFrame.elapsedMs)}ms; populated first frame`,
+  });
+  await expect(home.locator(".home-card-title")).toHaveText("합성 홈 PPL 영상");
+  expect(feedRequests).toBe(1);
+});
+
+test("접근 거절 뒤 보기 전환은 숨겨진 탐색 결과를 다시 노출하지 않는다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  const { brand } = await homeFixture(page);
+  let blockAdvertisers = false;
+  let releaseAdvertisers!: () => void;
+  const advertiserResponse = new Promise<void>((resolve) => {
+    releaseAdvertisers = resolve;
+  });
+  await page.route(/\/api\/matching\/advertisers\/\?/, async (route) => {
+    if (blockAdvertisers) await advertiserResponse;
+    await route.fulfill({ json: { advertisers: [brand], total: 1 } });
+  });
+  let releaseDenial!: () => void;
+  const deniedResponse = new Promise<void>((resolve) => {
+    releaseDenial = resolve;
+  });
+  await page.route(/\/api\/matching\/videos\/\?/, async (route) => {
+    await deniedResponse;
+    await route.fulfill({ status: 403, json: { error: "ACCESS_DENIED" } });
+  });
+  await page.goto(`${creatorUrl}/console/discover`);
+  const market = page.getByRole("region", { name: "탐색", exact: true });
+  await expect(market.locator(".advertiser-row")).toHaveCount(1);
+  // Keyboard activation avoids speculative hover reads before the advertiser hook becomes inactive.
+  await market.getByRole("radio", { name: "PPL 영상", exact: true }).press("Enter");
+  await expect(market.getByRole("radio", { name: "PPL 영상", exact: true })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  releaseDenial();
+  await expect(market.getByRole("alert")).toBeVisible();
+  blockAdvertisers = true;
+  await market.getByRole("radio", { name: "광고주", exact: true }).press("Enter");
+  try {
+    await expect(market.getByRole("radio", { name: "광고주", exact: true })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(market.locator(".advertiser-row")).toHaveCount(0);
+  } finally {
+    releaseAdvertisers();
+  }
+  await expect(market.locator(".advertiser-row")).toHaveCount(1);
+});
+
+test("이전 광고주 링크가 없어도 정상 탐색과 제안은 사용할 수 있다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  const { brand } = await homeFixture(page);
+  await page.route("**/api/matching/companies/424242/", (route) =>
+    route.fulfill({ status: 404, json: { error: "NOT_FOUND" } }),
+  );
+  await page.route(/\/api\/matching\/advertisers\/\?/, (route) =>
+    route.fulfill({ json: { advertisers: [brand], total: 1 } }),
+  );
+  await page.goto(`${creatorUrl}/console/discover?opportunity=company:424242`);
+  const market = page.getByRole("region", { name: "탐색", exact: true });
+  const dismiss = market.getByRole("button", { name: "이전 광고주 링크 안내 닫기", exact: true });
+  await expect(dismiss).toBeVisible();
+  await expect(
+    market.locator(".advertiser-row").getByRole("button", { name: "제안하기", exact: true }),
+  ).toBeEnabled();
+  await dismiss.click();
+  await expect(dismiss).toHaveCount(0);
+  await expect(
+    market.locator(".advertiser-row").getByRole("button", { name: "제안하기", exact: true }),
+  ).toBeEnabled();
+});
+
+test("홈의 유휴 시간에 준비된 탐색은 첫 화면부터 광고주를 표시한다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  await page.goto("about:blank");
+  const { brand } = await homeFixture(page);
+  let requests = 0;
+  await page.route(/\/api\/matching\/advertisers\/\?/, (route) => {
+    requests++;
+    return route.fulfill({ json: { advertisers: [brand], total: 1 } });
+  });
+  const warmed = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/matching/advertisers/",
+  );
+  await page.goto(`${creatorUrl}/console`);
+  await expect(page.getByRole("region", { name: "홈" }).locator(".home-card-title")).toHaveText(
+    "합성 홈 PPL 영상",
+  );
+  await (await warmed).finished();
+  const discover = await navigationButton(page, "탐색");
+  const firstDiscoveryFrame = page.evaluate(
+    () =>
+      new Promise<{ rows: number; placeholders: number }>((resolve) => {
+        const sample = () => {
+          const market = Array.from(document.querySelectorAll(".advertiser-discovery")).find(
+            (element) => element.getClientRects().length > 0,
+          );
+          if (market)
+            resolve({
+              rows: market.querySelectorAll(".advertiser-row").length,
+              placeholders: market.querySelectorAll(".advertiser-skeleton").length,
+            });
+          else requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }),
+  );
+  await discover.click();
+  expect(await firstDiscoveryFrame).toEqual({ rows: 1, placeholders: 0 });
+  expect(requests).toBe(1);
 });

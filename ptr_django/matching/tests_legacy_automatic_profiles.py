@@ -298,6 +298,7 @@ class LegacyAutomaticProfileTests(TestCase):
                         )
                 valid = state in {"missing_snapshot", "current"}
                 self.assertEqual(visible_advertisers().filter(pk=entry.pk).exists(), valid)
+                self.assertEqual(visible_advertisers(entry_ids=[entry.pk]).exists(), valid)
                 self.assertEqual(
                     CompanyAdvertisingEvidence.objects.filter(
                         visible_ppl_q(prefix=""),
