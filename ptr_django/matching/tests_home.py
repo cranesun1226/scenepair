@@ -738,12 +738,63 @@ class HomeTests(TestCase):
         market = self.client.get("/api/matching/home/?section=insights").json()["market"]
         self.assertEqual(len(market["brands"]), 5)
         self.assertEqual((market["videos"], market["advertisers"], market["channels"]), (7, 7, 3))
+        for sort in ["channels", "videos"]:
+            self.assertEqual(
+                self.client.get("/api/matching/home/rankings/", {"sort": sort}).json(),
+                market["rankings"][sort],
+            )
         # 만료된 ID는 전체 집계에서도 빠지고 수동 공개 이력의 영상 수는 유지된다.
         VideoSnapshot.objects.filter(channel_id="summary-channel-0").update(
             expires_at=timezone.now() - timedelta(seconds=1)
         )
         market = self.client.get("/api/matching/home/?section=insights").json()["market"]
         self.assertEqual((market["videos"], market["advertisers"], market["channels"]), (7, 7, 2))
+        for sort in ["channels", "videos"]:
+            self.assertEqual(
+                self.client.get("/api/matching/home/rankings/", {"sort": sort}).json(),
+                market["rankings"][sort],
+            )
+
+    def test_rankings_page_matches_summary_and_skips_classification(self):
+        from .home import feed_evidence, home_entries
+        from .home_market import market_data
+
+        for index in range(23):
+            self.company(f"페이지 광고주 {index}", [(f"RANKPAGE{index:03}", "채널", self.today)])
+        self.company("숨긴 광고주", [("HIDDEN00001", "채널", self.today)], False)
+        self.company("영상 없는 광고주")
+        # 첫 20개는 기존 집계에 포함되고 이전 클라이언트용 TOP 5 계약도 유지한다.
+        market = market_data(feed_evidence(home_entries(self.user)), user=self.user)
+        self.assertEqual(len(market["brands"]), 5)
+        for sort in ["channels", "videos"]:
+            initial = market["rankings"][sort]
+            self.assertEqual(
+                (len(initial["items"]), initial["total"], initial["next_offset"]), (20, 23, 20)
+            )
+            with patch(
+                "matching.home_market.category_counts", side_effect=AssertionError("분류 호출")
+            ):
+                first = self.client.get("/api/matching/home/rankings/", {"sort": sort}).json()
+                second = self.client.get(
+                    "/api/matching/home/rankings/", {"sort": sort, "offset": 20}
+                ).json()
+            self.assertEqual(first, initial)
+            self.assertEqual(
+                (len(second["items"]), second["total"], second["next_offset"]), (3, 23, None)
+            )
+            first_ids = {row["advertiser"]["id"] for row in first["items"]}
+            self.assertFalse(first_ids & {row["advertiser"]["id"] for row in second["items"]})
+            self.assertTrue(all(row["unknown_channel_videos"] == 1 for row in first["items"]))
+        empty = self.client.get("/api/matching/home/rankings/", {"offset": 100}).json()
+        self.assertEqual(empty, {"items": [], "total": 23, "next_offset": None})
+        self.assertEqual(
+            self.client.get("/api/matching/home/rankings/", {"sort": "bad"}).status_code, 400
+        )
+        self.assertEqual(
+            self.client.get("/api/matching/home/rankings/", {"offset": "bad"}).status_code, 400
+        )
+        self.client.logout()
+        self.assertEqual(self.client.get("/api/matching/home/rankings/").status_code, 401)
 
     def test_topic_results_match_normalized_counts_and_keep_other_brands(self):
         _, automatic = self.observed_company()

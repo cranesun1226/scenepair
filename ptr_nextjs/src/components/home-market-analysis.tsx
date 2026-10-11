@@ -1,10 +1,20 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { number } from "@/lib/creator-api";
-import type { HomeMarket } from "@/lib/matching-api";
+import { INSIGHTS_CACHE_AGE, readDiscovery } from "@/lib/discovery-data";
+import type { HomeMarket, HomeRankingPage } from "@/lib/matching-api";
+
+type Sort = "channels" | "videos";
+type RankingState = {
+  market?: HomeMarket;
+  csrf: string;
+  pages: Partial<Record<Sort, HomeRankingPage>>;
+  expanded: Partial<Record<Sort, boolean>>;
+};
 
 type Props = {
+  csrf: string;
   idPrefix: string;
   market?: HomeMarket;
   loading: boolean;
@@ -16,6 +26,7 @@ type Props = {
 };
 
 export function HomeMarketAnalysis({
+  csrf,
   idPrefix,
   market,
   loading,
@@ -25,7 +36,63 @@ export function HomeMarketAnalysis({
   onTopic,
   activeTopic,
 }: Props) {
-  const [sort, setSort] = useState<"channels" | "videos">("channels");
+  const [sort, setSort] = useState<Sort>("channels");
+  const [ranking, setRanking] = useState<RankingState>({ market, csrf, pages: {}, expanded: {} });
+  const [pending, setPending] = useState<Sort | null>(null);
+  const [rankingError, setRankingError] = useState<Partial<Record<Sort, string>>>({});
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), [market, csrf]);
+  // A refreshed summary or another session starts a fresh list. Old responses cannot append to it.
+  if (ranking.market !== market || ranking.csrf !== csrf) {
+    setRanking({ market, csrf, pages: {}, expanded: {} });
+    setRankingError({});
+    setPending(null);
+  }
+  const initialPage = market?.rankings?.[sort];
+  const currentPage = ranking.pages[sort] ?? initialPage;
+  const expanded = !!ranking.expanded[sort];
+  async function expandRanking() {
+    if (!expanded) {
+      setRanking((value) => ({ ...value, expanded: { ...value.expanded, [sort]: true } }));
+      return;
+    }
+    if (currentPage?.next_offset == null || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(sort);
+    setRankingError((value) => ({ ...value, [sort]: "" }));
+    try {
+      const page = await readDiscovery<HomeRankingPage>(
+        `matching/home/rankings/?sort=${sort}&offset=${currentPage.next_offset}`,
+        csrf,
+        controller.signal,
+        INSIGHTS_CACHE_AGE,
+      );
+      setRanking((value) => {
+        if (value.market !== market || value.csrf !== csrf) return value;
+        const loaded = new Map(currentPage.items.map((row) => [row.advertiser.id, row]));
+        for (const row of page.items) loaded.set(row.advertiser.id, row);
+        return {
+          ...value,
+          pages: { ...value.pages, [sort]: { ...page, items: [...loaded.values()] } },
+        };
+      });
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setRankingError((value) => ({
+          ...value,
+          [sort]: error instanceof Error ? error.message : "순위를 불러오지 못했어요.",
+        }));
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setPending(null);
+      }
+    }
+  }
+  function collapseRanking() {
+    setRanking((value) => ({ ...value, expanded: { ...value.expanded, [sort]: false } }));
+  }
   const [fieldsExpanded, setFieldsExpanded] = useState(false);
   if (error)
     return (
@@ -44,7 +111,11 @@ export function HomeMarketAnalysis({
       </div>
     );
   if (!market) return <p className="home-status">분석 집계가 준비되면 이곳에 표시돼요.</p>;
-  const advertisers = sort === "channels" ? market.brands : market.brands_by_videos;
+  const loadedAdvertisers =
+    currentPage?.items ?? (sort === "channels" ? market.brands : market.brands_by_videos);
+  const advertisers = expanded ? loadedAdvertisers : loadedAdvertisers.slice(0, 5);
+  const canExpand = loadedAdvertisers.length > 5 || currentPage?.next_offset != null;
+  const canLoadMore = expanded && currentPage?.next_offset != null;
   const rankingMax = Math.max(1, ...advertisers.map((row) => row[sort]));
   const fields = market.categories
     ? market.categories
@@ -120,7 +191,11 @@ export function HomeMarketAnalysis({
           </button>
         </div>
         {advertisers.length ? (
-          <ol className="home-advertiser-ranking">
+          <ol
+            className="home-advertiser-ranking"
+            id={`${idPrefix}-ranking`}
+            aria-busy={pending === sort}
+          >
             {advertisers.map((row, index) => (
               <li key={row.advertiser.id}>
                 <button
@@ -151,6 +226,43 @@ export function HomeMarketAnalysis({
         ) : (
           <p className="home-empty">공개된 유료광고 이력이 아직 없어요.</p>
         )}
+        {rankingError[sort] ? (
+          <p role="alert" className="home-status">
+            {rankingError[sort]}
+          </p>
+        ) : null}
+        {canExpand ? (
+          <div className="home-ranking-actions">
+            {canLoadMore ? (
+              <button
+                key="more"
+                type="button"
+                className="home-fields-expand"
+                aria-controls={`${idPrefix}-ranking`}
+                disabled={pending !== null}
+                onClick={expandRanking}
+              >
+                {pending === sort
+                  ? "불러오는 중…"
+                  : rankingError[sort]
+                    ? "다시 불러오기"
+                    : "광고주 더보기"}
+                <span aria-hidden="true">+</span>
+              </button>
+            ) : null}
+            <button
+              key="fold"
+              type="button"
+              className="home-fields-expand"
+              aria-expanded={expanded}
+              aria-controls={`${idPrefix}-ranking`}
+              onClick={expanded ? collapseRanking : expandRanking}
+            >
+              {expanded ? "광고주 접기" : "광고주 더보기"}
+              <span aria-hidden="true">{expanded ? "−" : "+"}</span>
+            </button>
+          </div>
+        ) : null}
       </section>
 
       <section className="home-analysis-section" aria-labelledby={`${idPrefix}-fields-title`}>

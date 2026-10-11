@@ -728,6 +728,10 @@ test("광고주 데이터 요약과 분야 그래프가 실제 영상 탐색으�
     ["insurance", "보험"],
     ["shopping", "쇼핑"],
   ].map(([id, label], index) => ({ id, label, default: true, videos: index + 1, channels: 1 }));
+  let homeRequests = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/matching/home/")) homeRequests++;
+  });
   let selectedTopic = "";
   await page.route(/\/api\/matching\/videos\/\?/, (route) => {
     selectedTopic = new URL(route.request().url()).searchParams.get("topic") || "";
@@ -745,6 +749,7 @@ test("광고주 데이터 요약과 분야 그래프가 실제 영상 탐색으�
   const fields = analysis.getByRole("region", { name: "분야별 유료광고" });
   await expect(fields.getByRole("button", { name: "쇼핑 8편", exact: true })).toBeVisible();
   await expect(fields.getByRole("button", { name: "뷰티 1편", exact: true })).toHaveCount(0);
+  const initialRequests = homeRequests;
   await fields.getByRole("button", { name: "분야 더보기", exact: true }).press("Enter");
   await expect(fields.getByRole("button", { name: "분야 접기", exact: true })).toHaveAttribute(
     "aria-expanded",
@@ -753,6 +758,7 @@ test("광고주 데이터 요약과 분야 그래프가 실제 영상 탐색으�
   await fields.getByRole("button", { name: "분야 접기", exact: true }).click();
   await expect(fields.getByRole("button", { name: "뷰티 1편", exact: true })).toHaveCount(0);
   await fields.getByRole("button", { name: "분야 더보기", exact: true }).click();
+  expect(homeRequests).toBe(initialRequests);
   await fields.getByRole("button", { name: "뷰티 1편", exact: true }).press("Enter");
   await expect(page).toHaveURL(/home_topic=category%3Abeauty/);
   expect(new URL(page.url()).searchParams.has("home_q")).toBe(false);
@@ -773,6 +779,78 @@ test("광고주 데이터 요약과 분야 그래프가 실제 영상 탐색으�
   expect(await analysis.evaluate((element) => getComputedStyle(element).animationName)).toBe(
     "none",
   );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+  ).toBeLessThanOrEqual(1);
+});
+
+test("광고주 순위를 반복해서 접고 펼쳐도 받은 페이지를 재사용한다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  const { data } = await homeFixture(page);
+  const items = Array.from({ length: 45 }, (_, index) => ({
+    advertiser: {
+      ...data.market!.brands[0].advertiser,
+      id: `rank-${index}`,
+      name: `순위 광고주 ${index + 1}`,
+    },
+    videos: 50 - index,
+    channels: 45 - index,
+    unknown_channel_videos: 0,
+  }));
+  const ordered = { channels: items, videos: [...items].reverse() };
+  data.market!.rankings = {
+    channels: { items: ordered.channels.slice(0, 20), total: 45, next_offset: 20 },
+    videos: { items: ordered.videos.slice(0, 20), total: 45, next_offset: 20 },
+  };
+  const requests: string[] = [];
+  await page.route(/\/api\/matching\/home\/rankings\//, async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const sort = params.get("sort") as "channels" | "videos";
+    const offset = Number(params.get("offset"));
+    requests.push(`${sort}:${offset}`);
+    await route.fulfill({
+      json: {
+        items: ordered[sort].slice(offset, offset + 20),
+        total: 45,
+        next_offset: offset + 20 < 45 ? offset + 20 : null,
+      },
+    });
+  });
+  await page.goto(`${creatorUrl}/console`);
+  if (page.viewportSize()!.width < 921)
+    await page.getByRole("button", { name: "광고주 분석 보기", exact: true }).click();
+  const rank = page.locator(".home-analysis:visible").getByRole("region", { name: "광고주 순위" });
+  const rows = rank.locator("ol > li");
+  await expect(rows).toHaveCount(5);
+  await rank.getByRole("button", { name: "광고주 더보기", exact: true }).press("Enter");
+  await expect(rows).toHaveCount(20);
+  expect(requests).toEqual([]);
+  await rank.getByRole("button", { name: "광고주 더보기", exact: true }).click();
+  await expect(rows).toHaveCount(40);
+  for (let repeat = 0; repeat < 2; repeat++) {
+    await rank.getByRole("button", { name: "광고주 접기", exact: true }).click();
+    await expect(rows).toHaveCount(5);
+    await expect(rank.getByRole("button", { name: "광고주 더보기", exact: true })).toBeFocused();
+    await rank.getByRole("button", { name: "광고주 더보기", exact: true }).click();
+    await expect(rows).toHaveCount(40);
+  }
+  expect(requests).toEqual(["channels:20"]);
+  await rank.getByRole("button", { name: "광고주 더보기", exact: true }).click();
+  await expect(rows).toHaveCount(45);
+  await expect(rank.getByRole("button", { name: "광고주 더보기", exact: true })).toHaveCount(0);
+  await rank.getByRole("button", { name: "광고주 접기", exact: true }).click();
+  await rank.getByRole("button", { name: "광고주 더보기", exact: true }).click();
+  await expect(rows).toHaveCount(45);
+  await rank.getByRole("button", { name: "영상 수", exact: true }).click();
+  await expect(rows).toHaveCount(5);
+  await rank.getByRole("button", { name: "광고주 더보기", exact: true }).click();
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toContainText("순위 광고주 45");
+  await rank.getByRole("button", { name: "광고주 더보기", exact: true }).click();
+  await expect(rows).toHaveCount(40);
+  await rank.getByRole("button", { name: "채널 수", exact: true }).click();
+  await expect(rows).toHaveCount(45);
+  expect(requests).toEqual(["channels:20", "channels:40", "videos:20"]);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
   ).toBeLessThanOrEqual(1);

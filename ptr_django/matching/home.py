@@ -5,6 +5,7 @@
 
 from datetime import timedelta
 
+from django.core.exceptions import ValidationError
 from django.db.models import Case, Count, DateTimeField, F, Max, Min, Q, When
 from django.db.models.functions import Cast, Coalesce
 from django.http import JsonResponse
@@ -16,7 +17,7 @@ from creators.views import require_verified_creator
 
 from .advertisers import evidence_data, logo_url, visible_advertisers, visible_ppl_q
 from .api import surface_api
-from .home_market import market_data, topic_video_ids
+from .home_market import market_data, ranking_page, topic_video_ids
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
 from .ppl import canonical_evidence, video_count, video_page_ids
 from .search import evidence_match_q, search_terms, title_visible_q, weekly_keywords
@@ -346,6 +347,20 @@ def home_data(user, section=""):
 def home_view(request):
     require_verified_creator(request.user)
     return JsonResponse(home_data(request.user, request.GET.get("section", "")))
+
+
+@surface_api("creator")
+@require_GET
+def home_rankings_view(request):
+    from .discovery import parse_page
+
+    require_verified_creator(request.user)
+    sort = request.GET.get("sort", "channels")
+    if sort not in {"channels", "videos"}:
+        raise ValidationError("광고주 순위 기준을 확인해 주세요.")
+    _, offset = parse_page(request.GET)
+    evidence = feed_evidence(home_entries(request.user))
+    return JsonResponse(ranking_page(evidence, user=request.user, sort=sort, offset=offset))
 
 
 @surface_api("creator")

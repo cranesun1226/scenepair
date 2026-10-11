@@ -11,6 +11,7 @@ urlpatterns = [
     path("workspace/", workspace_view("creator")),
     path("offers/<uuid:offer_id>/", offer_detail_view("creator")),
     path("home/", home.home_view),
+    path("home/rankings/", home.home_rankings_view),
     path("videos/", home.video_search_view),
     path("advertisers/", advertisers.list_view),
     path("advertisers/<uuid:advertiser_id>/", advertisers.detail_view),

@@ -249,6 +249,7 @@ export function CreatorHome({
     total !== undefined ? items.length < total : !filter.q && !filter.topic && !!data?.has_more;
   const analysis = (idPrefix: string) => (
     <HomeMarketAnalysis
+      csrf={csrf}
       idPrefix={idPrefix}
       market={insights?.market}
       loading={!insights && !insightsError}
