@@ -376,6 +376,18 @@ def plan(root=ROOT, base=None):
                 tests.add(Path(path).name)
         if tests:
             selected_commands[modes.index("tools")].extend(sorted(tests))
+    if any(
+        p
+        in {
+            "ptr_django/compliance/content.json",
+            "ptr_nextjs/src/lib/legal-content.json",
+            "scripts/sync-legal-content",
+        }
+        for p in effective
+    ):
+        selected_commands.insert(
+            0, ["python3", "scripts/sync-legal-content", "--check"]
+        )
     runtime_frontend = any(
         p.startswith("ptr_nextjs/") and runtime_input(p) for p in code_paths
     )

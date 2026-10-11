@@ -145,6 +145,19 @@ class ValidationPolicyTests(unittest.TestCase):
             self.assertFalse(selected["e2e"])
             self.assertEqual(selected["e2e_specs"], ["core-flow.spec.ts"])
 
+    def test_contract_source_checks_the_generated_copy_without_full_regression(self):
+        with repository({"README.md": "baseline"}) as (root, base):
+            path = root / "ptr_django/compliance/content.json"
+            path.parent.mkdir(parents=True)
+            path.write_text("{}")
+            selected = plan(root, base)
+            self.assertEqual(
+                selected["commands"][0],
+                ["python3", "scripts/sync-legal-content", "--check"],
+            )
+            self.assertEqual(selected["check"], "backend")
+            self.assertEqual(selected["smoke"], "none")
+
     def test_branch_dirty_rename_untracked_and_invalid_base(self):
         with repository(
             {"ptr_django/matching/models.py": "VALUE = 1\n", ".gitignore": ".env\n"}
