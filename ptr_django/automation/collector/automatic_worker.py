@@ -15,6 +15,7 @@ from automation.collector.automatic_analysis import (
     evaluate_steps,
     relation_retention_days,
 )
+from automation.collector.automatic_backlog import inherit_analysis
 from automation.collector.automatic_batch import BatchQueue
 from automation.collector.automatic_discovery import discover, extend_window, resumable_reason
 from automation.collector.automatic_intake import collect_known_uploads
@@ -163,6 +164,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     if run.get("automatic_version", 1) not in {1, 2, 3, RUN_VERSION}:
         raise LLMError("policy_changed")
     _upgrade_queue(store, run)
+    inherit_analysis(store, run, CACHE_VERSION, budget.check)
     if options["min_views"] == 0 and not cache.get("below-views-requeued:v4"):
         for (payload,) in store.connection.execute("SELECT payload FROM videos"):
             record = json.loads(payload)
@@ -323,8 +325,16 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             result["reason"] = "below_views"
         else:
             try:
+                youtube_pause = cache.get("youtube-pause:other") or {}
+                comment_circuit = cache.get("youtube-circuit:commentThreads") or {}
+                blocked = youtube_pause.get("reason", "")
+                if (
+                    comment_circuit.get("retry_at")
+                    and datetime.fromisoformat(comment_circuit["retry_at"]) > utcnow()
+                ):
+                    blocked = blocked or "circuit_open"
                 sources, errors, source_retry_at = cached_comments(
-                    record, cache, lambda: creator_comments(record, client)
+                    record, cache, lambda: creator_comments(record, client), blocked
                 )
                 if "videoNotFound" in errors:
                     store.save_job(
@@ -562,16 +572,17 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             if utcnow() >= next_schedule:
                 extend_window(store, run, options, cache)
                 next_schedule = utcnow() + timedelta(hours=1)
-            # 주기적 원문 확보 전에 응답을 모두 기록한다. HTTP 작업자와 SQLite writer를 늘리지 않는다.
+            # 확보는 한 단계씩 교대한다. 진행 중인 LLM HTTP는 수집 완료를 기다리지 않는다.
             if utcnow() >= next_intake:
-                if pending:
-                    wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
-                    continue
                 intake_reason = collect_known_uploads(
-                    store, run, client, budget, cache, options["days"], uploads_step
+                    store, run, client, budget, cache, options["days"], uploads_step, 1
                 )
                 discovery_reason = intake_reason or discovery_reason
-                next_intake = utcnow() + timedelta(minutes=15)
+                next_intake = utcnow() + (
+                    timedelta(minutes=15)
+                    if intake_reason or not run.get("uploads_intake", {}).get("pending_channels")
+                    else timedelta(seconds=5)
+                )
             steps_before = budget.stats.get("discovery_steps", 0)
             if concurrency == 1 or utcnow() >= next_discovery:
                 schedule_refresh(store, run, remote, job, cache)

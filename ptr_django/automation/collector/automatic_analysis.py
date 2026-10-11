@@ -64,12 +64,16 @@ def valid_sources(record, sources):
     ]
 
 
-def cached_comments(record, cache, fetch):
+def cached_comments(record, cache, fetch, blocked_reason=""):
     key = "comments:" + record["video_id"]
     previous = cache.get(key) or {}
     previous_sources = valid_sources(record, previous.get("sources", []))
     if previous and datetime.fromisoformat(previous["next_at"]) > utcnow():
         return previous_sources, previous.get("errors", []), previous["next_at"]
+    if blocked_reason:
+        # YouTube가 막혀도 확보한 원문으로 판정한다. 기존 댓글/시각을 지우거나 갱신하지 않는다.
+        sources = previous_sources or valid_sources(record, record.get("supplemental_sources", []))
+        return sources, [blocked_reason], (utcnow() + timedelta(hours=1)).isoformat()
     sources, errors = fetch()
     sources = valid_sources(record, sources)
     if set(errors) & TRANSIENT_SOURCES and previous_sources:
