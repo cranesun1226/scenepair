@@ -141,7 +141,6 @@ TOOL_FILES = {
     "scripts/check_evidence.py",
     "scripts/test-lock.py",
     "scripts/time-step",
-    "scripts/validation-plan",
     "scripts/validation_policy.py",
     "scripts/verify-release",
     "ptr_nextjs/scripts/source-impact.mjs",
@@ -192,7 +191,13 @@ def shared_test_module(root, path):
     """Imported fixtures/base classes require application-wide discovery."""
     module = ".".join(Path(path).with_suffix("").parts[1:])
     for consumer in (root / "ptr_django").rglob("*.py"):
-        if consumer == root / path:
+        if (
+            any(
+                part.startswith(".") or part == "__pycache__"
+                for part in consumer.relative_to(root).parts
+            )
+            or consumer == root / path
+        ):
             continue
         try:
             tree = ast.parse(consumer.read_text())
@@ -218,162 +223,69 @@ def shared_test_module(root, path):
     return False
 
 
-def sensitive(path):
-    testing = test_file(path)
-    parts = Path(path).parts
-    if "migrations" in parts or Path(path).name in ("models.py", "settings.py"):
-        return True
-    if (
-        path.startswith("ptr_django/")
-        and not testing
-        and (
-            Path(path).name
-            in (
-                "admin.py",
-                "admin_mixins.py",
-                "admin_route.py",
-                "middleware.py",
-                "urls.py",
-                "business_auth.py",
-                "role_split.py",
-            )
-            or path
-            in (
-                "ptr_django/matching/workspace_api.py",
-                "ptr_django/matching/middleware.py",
-                "ptr_django/config/surfaces.py",
-                "ptr_django/matching/views.py",
-                "ptr_django/matching/api.py",
-                "ptr_django/matching/inquiries.py",
-                "ptr_django/matching/directory_admin.py",
-                "ptr_django/matching/operations_admin.py",
-            )
-        )
-    ):
-        return True
-    if path.startswith(
-        (
-            "ptr_django/accounts/",
-            "ptr_django/billing/",
-            "ptr_django/compliance/",
-            "ptr_django/creators/",
-        )
-    ):
-        return not testing
-    if path.startswith(("deploy/product/", ".env", "scripts/production")) or path in (
-        "scripts/smoke-runner.py",
-        "scripts/test-production",
-        "compose.release.yml",
-        "compose.production.yml",
-        "docker-compose.yml",
-    ):
-        return True
-    if path.startswith("ptr_django/") and any(
-        word in path
-        for word in (
-            "schema",
-            "permission",
-            "auth",
-            "official_source",
-            "advertiser_collection_check",
-        )
-    ):
-        return not testing
-    return path.startswith("ptr_nextjs/src/") and any(
-        word in path
-        for word in (
-            "auth",
-            "/api/",
-            "middleware",
-            "surface-host",
-            "session",
-            "csrf",
-            "proxy",
-            "payment",
-        )
+def schema_input(path):
+    return path.startswith("ptr_django/") and (
+        "migrations" in Path(path).parts or Path(path).name == "models.py"
     )
-
-
-# Inspect current and prior source as well as names: removing an access check is
-# still a security change, and future modules need not be named "auth".
-SECURITY_MARKERS = re.compile(
-    r"\b(?:PermissionDenied|has_perm|is_authenticated|is_superuser|is_staff|"
-    r"require_[a-z_]*(?:access|permission|verified|auth)[a-z_]*|"
-    r"[A-Z_]*(?:SESSION|CSRF)_COOKIE[A-Z_]*)\b|request\.user|"
-    r"(?i:csrf|session_cookie|entry_cookie)|\bselect_for_update\b|transaction\.atomic|cache\.add"
-)
-
-
-def source_security_boundary(root, base, paths):
-    for name in paths:
-        path = Path(name)
-        if (
-            not name.startswith("ptr_django/")
-            or name.startswith("ptr_django/automation/collector/")
-            or path.suffix != ".py"
-            or test_file(name)
-        ):
-            continue
-        current = root / path
-        if current.is_file() and SECURITY_MARKERS.search(
-            current.read_text(errors="replace")
-        ):
-            return True
-        try:
-            previous = git(root, "show", base + ":" + name)
-        except subprocess.CalledProcessError:
-            continue  # A new file has no previous source.
-        if SECURITY_MARKERS.search(previous):
-            return True
-    return False
 
 
 def choose(paths):
-    if not paths or all(p.endswith(".md") for p in paths):
-        return "docs", "none", "문서 변경"
-    if any(sensitive(p) for p in paths):
-        return "full", "full", "DB·인증·권한·금융·배포 호환성 경계 변경"
     code = [p for p in paths if not p.endswith(".md")]
-    if all(tooling(p) and not e2e_input(p) for p in code):
-        return "tools", "none", "개발·검사 도구 변경"
-    if all(
-        p.startswith("deploy/ops/") or p == "scripts/install-operations" for p in code
-    ):
-        return "operations", "none", "운영 보조 도구 변경"
-    known = (
-        "ptr_django/",
-        "ptr_nextjs/",
-        "scripts/",
-        "deploy/",
-        "justfile",
-        ".githooks/",
-        ".gitignore",
-        "compose.e2e.yml",
+    if not code:
+        return "docs", "none", "문서·주석·포맷 변경"
+    modes = set()
+    for path in code:
+        if e2e_input(path):
+            modes.add("frontend")
+        elif path.startswith("ptr_django/automation/collector/"):
+            modes.add("automation")
+        elif path.startswith("ptr_django/"):
+            modes.add("backend")
+        elif tooling(path):
+            modes.add("tools")
+        elif path.startswith("ptr_nextjs/"):
+            modes.add("frontend")
+        elif path.startswith("deploy/ops/") or path == "scripts/install-operations":
+            modes.add("operations")
+        elif path.startswith(("deploy/", "scripts/")):
+            modes.add("tools")
+        elif path.startswith((".env", "compose.")) or path == "docker-compose.yml":
+            modes.update(("backend", "frontend", "tools"))
+        else:
+            return "full", "none", "공유 입력 변경: 전체 회귀 범위를 확인하세요"
+    return (
+        (next(iter(modes)) if len(modes) == 1 else "mixed"),
+        "none",
+        "변경 영역의 정적·단위 검사",
     )
-    if not all(p.startswith(known) for p in code):
-        return "full", "full", "분류되지 않은 변경: 전체 서비스 검사와 확장 복구 검사"
-    if all(p.startswith("ptr_django/automation/collector/") for p in code):
-        return "automation", "none", "수집 보조 도구만 변경"
-    if all(
-        p.startswith("ptr_nextjs/") and not tooling(p) or p in E2E_HARNESS for p in code
-    ):
-        runtime = any(runtime_input(p) for p in code)
-        return "frontend", "release" if runtime else "none", "프런트엔드 변경"
-    if any(p.startswith("ptr_django/automation/") for p in code):
-        return "full", "release", "Django와 수집기가 공유하는 보조 도구 변경"
-    if all(p.startswith("ptr_django/") for p in code):
-        runtime = any(runtime_input(p) for p in code)
-        return "backend", "release" if runtime else "none", "백엔드 변경"
-    if all(
-        p.startswith(("ptr_nextjs/", "ptr_django/", "deploy/ops/"))
-        or tooling(p)
-        or e2e_input(p)
-        or p == "scripts/install-operations"
-        for p in code
-    ):
-        smoke = "release" if any(runtime_input(p) for p in code) else "none"
-        return "mixed", smoke, "영향받는 영역만 검사"
-    return "full", "release", "일반 서비스·검사 도구 변경"
+
+
+def affected_modes(paths):
+    modes = []
+    for path in paths:
+        mode = choose([path])[0]
+        for item in ["backend", "frontend", "tools"] if mode == "mixed" else [mode]:
+            if item != "docs" and item not in modes:
+                modes.append(item)
+    if "operations" in modes and "tools" in modes:
+        modes.remove("tools")
+    return modes
+
+
+TOOL_TESTS = {
+    "scripts/check": "test-check-tools.py",
+    "scripts/check_environment.py": "test-check-tools.py",
+    "scripts/check_evidence.py": "test-check-tools.py",
+    "scripts/time-step": "test-check-tools.py",
+    "scripts/test-e2e": "test-check-tools.py",
+    "scripts/e2e-runner.py": "test-check-tools.py",
+    "scripts/production": "test-production-routing.py",
+    "scripts/test-production": "test-production-routing.py",
+    "scripts/test-lock.py": "test-test-lock.py",
+    "scripts/validation_policy.py": "test-validation-policy.py",
+    "ptr_nextjs/scripts/source-impact.mjs": "test-validation-policy.py",
+    "scripts/verify-release": "test-verification-runner.py",
+}
 
 
 def plan(root=ROOT, base=None):
@@ -383,12 +295,6 @@ def plan(root=ROOT, base=None):
     unchanged = unchanged_source_paths(root, baseline, paths)
     effective = [p for p in paths if p not in unchanged]
     check, smoke, reason = choose(effective)
-    if smoke != "full" and source_security_boundary(root, baseline, effective):
-        check, smoke, reason = (
-            "full",
-            "full",
-            "인증·권한·세션을 다루는 백엔드 모듈 변경",
-        )
     commands = {
         "docs": ["python3", "scripts/check-docs.py"],
         "automation": ["scripts/check", "automation"],
@@ -399,26 +305,7 @@ def plan(root=ROOT, base=None):
         "operations": ["scripts/check", "operations"],
     }
     code_paths = [p for p in effective if not p.endswith(".md")]
-    if check == "mixed":
-        modes = []
-        if any(p.startswith("ptr_django/") for p in code_paths):
-            modes.append("backend")
-        if any(
-            p.startswith("ptr_nextjs/") and not tooling(p) or e2e_input(p)
-            for p in code_paths
-        ):
-            modes.append("frontend")
-        if any(tooling(p) and not e2e_input(p) for p in code_paths):
-            modes.append("tools")
-        if any(
-            p.startswith("deploy/ops/") or p == "scripts/install-operations"
-            for p in code_paths
-        ):
-            modes.append("operations")
-            if "tools" in modes:
-                modes.remove("tools")
-    else:
-        modes = [check]
+    modes = affected_modes(code_paths) if check == "mixed" else [check]
     selected_commands = [commands[mode][:] for mode in modes]
     if "backend" in modes:
         command = selected_commands[modes.index("backend")]
@@ -428,29 +315,67 @@ def plan(root=ROOT, base=None):
             if p.startswith("ptr_django/") and not p.endswith(".md")
         ]
         areas = sorted({Path(p).parts[1] for p in code})
-        shared_worker = any("/management/commands/" in p for p in code)
         shared_tests = any(test_file(p) and shared_test_module(root, p) for p in code)
-        if (
-            not shared_worker
-            and not shared_tests
-            and set(areas).issubset(
-                {"accounts", "billing", "compliance", "creators", "matching"}
-            )
+        schema = any(schema_input(p) for p in code)
+        if not shared_tests and set(areas).issubset(
+            {"accounts", "billing", "compliance", "creators", "matching", "automation"}
         ):
-            tests_only = all(test_module(root, p) for p in code)
-            if tests_only:
+            if all(test_module(root, p) for p in code):
                 command.extend(
                     ".".join(Path(p).with_suffix("").parts[1:]) for p in code
                 )
-            else:
-                command.extend(areas)
-                # Changed test code can inherit transaction cases indirectly.
-                # Retain both groups whenever any test input changed.
-                if not any(test_file(p) for p in code):
-                    command.append("--regular-only")
-        # Shared commands and test fixtures have cross-app regressions.
-    if check == "full" and smoke != "none":
-        selected_commands[0].append("--build-in-smoke")
+            elif not schema:
+                # Authentication and money also have collaboration integration tests.
+                command.extend(
+                    sorted(
+                        set(areas)
+                        | (
+                            {"matching"}
+                            if set(areas) & {"accounts", "billing"}
+                            else set()
+                        )
+                    )
+                )
+        if schema:
+            command.append("--include-migrations")
+            command.append("--schema")
+        files = [
+            p.removeprefix("ptr_django/")
+            for p in code
+            if (root / p).is_file() and p.endswith(".py")
+        ]
+        if files:
+            command.extend(["--files", *files])
+    if "frontend" in modes:
+        code = [p for p in code_paths if p.startswith("ptr_nextjs/")]
+        shared = any(
+            Path(p).name
+            in {
+                "package.json",
+                "pnpm-lock.yaml",
+                "eslint.config.mjs",
+                "tsconfig.json",
+                ".prettierrc.json",
+            }
+            for p in code
+        )
+        files = [p.removeprefix("ptr_nextjs/") for p in code if (root / p).is_file()]
+        if files and not shared:
+            selected_commands[modes.index("frontend")].extend(["--files", *files])
+    if "tools" in modes:
+        tests = set()
+        for path in code_paths:
+            name = TOOL_TESTS.get(path)
+            if name:
+                tests.add(name)
+            elif (
+                path.startswith("scripts/test-")
+                and path.endswith(".py")
+                and (root / path).is_file()
+            ):
+                tests.add(Path(path).name)
+        if tests:
+            selected_commands[modes.index("tools")].extend(sorted(tests))
     runtime_frontend = any(
         p.startswith("ptr_nextjs/") and runtime_input(p) for p in code_paths
     )
@@ -466,13 +391,13 @@ def plan(root=ROOT, base=None):
         {
             p.removeprefix("ptr_nextjs/e2e/")
             for p in browser_inputs
-            if p.endswith(".spec.ts")
+            if p.endswith(".spec.ts") and (root / p).is_file()
         }
     )
     if runtime_frontend and not browser_harness:
         specs = sorted(set(specs + ["core-flow.spec.ts"]))
     return {
-        "policy_version": 2,
+        "policy_version": 3,
         "base": baseline,
         "source": state,
         "changed_file_count": len(paths),
@@ -482,7 +407,8 @@ def plan(root=ROOT, base=None):
         "smoke": smoke,
         "reason": reason,
         "commands": selected_commands,
-        "e2e": runtime_frontend or bool(browser_inputs),
-        "e2e_specs": [] if browser_harness else specs,
+        "e2e": False,
+        "e2e_specs": (["core-flow.spec.ts"] if browser_harness else specs),
+        "schema_changed": any(schema_input(p) for p in effective),
         "previous_sha": baseline if smoke != "none" else None,
     }

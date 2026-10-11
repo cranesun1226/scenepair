@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import secrets
+import shlex
 import signal
 import subprocess
 import sys
@@ -31,9 +32,15 @@ MODES = (
 )
 
 
-def tool_checks(run):
-    run("docs.links", [sys.executable, "scripts/check-docs.py"])
-    for path in sorted((ROOT / "scripts").glob("test-*.py")):
+def tool_checks(run, labels=(), docs=True):
+    if docs:
+        run("docs.links", [sys.executable, "scripts/check-docs.py"])
+    paths = (
+        [ROOT / "scripts" / name for name in labels]
+        if labels
+        else sorted((ROOT / "scripts").glob("test-*.py"))
+    )
+    for path in paths:
         if path.name != "test-lock.py":
             run(
                 "checks." + path.stem.removeprefix("test-"), [sys.executable, str(path)]
@@ -79,7 +86,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=MODES)
     parser.add_argument(
-        "labels", nargs="*", help="Django test labels (backend mode only)"
+        "labels", nargs="*", help="Django labels or tool test filenames"
     )
     parser.add_argument(
         "--build-in-smoke",
@@ -91,15 +98,55 @@ def main():
         action="store_true",
         help="planned ordinary backend changes: schema/concurrency boundaries are unchanged",
     )
+    parser.add_argument(
+        "--files",
+        nargs="+",
+        default=[],
+        help="changed paths relative to the checked application",
+    )
+    parser.add_argument(
+        "--include-migrations",
+        action="store_true",
+        help="include historical DB migration regression tests",
+    )
+    parser.add_argument(
+        "--schema", action="store_true", help="check for missing model migrations"
+    )
     args = parser.parse_args()
     if args.regular_only and args.mode != "backend":
         parser.error("--regular-only is only supported with backend")
     if args.build_in_smoke and args.mode != "full":
         parser.error("--build-in-smoke is only supported with full")
-    if args.labels and args.mode != "backend":
-        parser.error("Test labels are supported only in backend mode")
+    if args.labels and args.mode not in ("backend", "tools"):
+        parser.error("Test labels require backend or tools mode")
+    if args.mode == "tools" and any(
+        Path(name).name != name
+        or not name.startswith("test-")
+        or not name.endswith(".py")
+        or not (ROOT / "scripts" / name).is_file()
+        or name == "test-lock.py"
+        for name in args.labels
+    ):
+        parser.error("Tool labels must be existing test-*.py filenames")
+    if args.files and args.mode not in (
+        "backend",
+        "backend-lint",
+        "frontend-fast",
+        "frontend",
+    ):
+        parser.error("--files requires a backend or frontend mode")
+    application = ROOT / (
+        "ptr_nextjs" if args.mode.startswith("frontend") else "ptr_django"
+    )
+    if any(
+        Path(name).is_absolute()
+        or ".." in Path(name).parts
+        or not (application / name).is_file()
+        for name in args.files
+    ):
+        parser.error("--files must contain existing application-relative files")
     try:
-        processes = int(os.environ.get("CHECK_TEST_PROCESSES", "1"))
+        processes = int(os.environ.get("CHECK_TEST_PROCESSES", "4"))
         if not 1 <= processes <= 8:
             raise ValueError
     except ValueError:
@@ -189,7 +236,7 @@ def main():
     result = 0
     try:
         if args.mode == "tools":
-            tool_checks(run)
+            tool_checks(run, args.labels)
         if args.mode in ("full", "fast"):
             run("docs.links", [sys.executable, "scripts/check-docs.py"])
             run(
@@ -239,19 +286,19 @@ def main():
             shell(
                 "backend.lint",
                 "django-check",
-                ["ruff check .", "ruff format --check ."],
-            )
-        elif backend:
-            shell(
-                "backend.static",
-                "django-check",
                 [
-                    "python manage.py check",
-                    "python manage.py makemigrations --check --dry-run",
-                    "ruff check .",
-                    "ruff format --check .",
+                    "ruff check " + " ".join(map(shlex.quote, args.files or ["."])),
+                    "ruff format --check "
+                    + " ".join(map(shlex.quote, args.files or ["."])),
                 ],
             )
+        elif backend:
+            targets = " ".join(map(shlex.quote, args.files or ["."]))
+            commands = ["python manage.py check"]
+            if args.schema or args.mode in ("full", "fast", "backend-static"):
+                commands.append("python manage.py makemigrations --check --dry-run")
+            commands.extend(["ruff check " + targets, "ruff format --check " + targets])
+            shell("backend.static", "django-check", commands)
         if args.mode in ("full", "backend"):
             command = [
                 "python",
@@ -264,6 +311,12 @@ def main():
                 "--testrunner",
                 "config.test_runner.GroupedDiscoverRunner",
             ]
+            if (
+                args.mode != "full"
+                and not args.include_migrations
+                and not any("migrat" in label for label in args.labels)
+            ):
+                command.extend(["--exclude-tag", "migration"])
             if args.regular_only:
                 container(
                     "backend.test",
@@ -312,6 +365,8 @@ def main():
             command = ["node", "scripts/check.mjs"]
             if args.mode in ("full", "frontend") and not args.build_in_smoke:
                 command.append("--build")
+            if args.files:
+                command.extend(["--files", *args.files])
             # Type generation and compilation can reuse results in the same container.
             run(
                 "frontend.check",
@@ -346,7 +401,7 @@ def main():
                 ],
             )
         if operations:
-            tool_checks(run)
+            tool_checks(run, docs=args.mode != "full")
             container("operations.test", "operations-check", [])
     except subprocess.CalledProcessError as error:
         result = error.returncode if error.returncode > 0 else 128 - error.returncode

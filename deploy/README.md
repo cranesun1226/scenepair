@@ -12,18 +12,18 @@
 export DEPLOY_ENV_FILE=/etc/porturun/production.env
 export BACKUP_DIR=/var/backups/porturun
 export RELEASE_TAG="$(git rev-parse HEAD)"
-scripts/production check
 scripts/production deploy
-scripts/production verify
 ```
 
-배포는 이미지 빌드·사전 검사·온라인 백업·마이그레이션·HTTPS 확인·경로 전환·worker 교체를 수행한다. 배포마다 공개 응답·실제 이미지 SHA·worker 단일 실행과 백업 완료를 확인한다. 수집기는 컨테이너 건강 상태 외에 작업 인수·체크포인트 갱신도 확인한다.
+배포는 이미지 빌드·사전 검사·온라인 백업·마이그레이션·HTTPS 확인·경로 전환·worker 교체를 수행한다. 배포마다 공개 응답·실제 이미지 SHA·worker 단일 실행과 백업 완료를 확인한다. 수집기는 컨테이너 건강 상태 외에 작업 인수·체크포인트 갱신도 확인한다. `deploy`가 이 검사를 수행하므로 성공 직후 `check`·`verify`를 반복하지 않는다. `verify`는 상태를 다시 확인할 때 사용한다.
 
 환경 파일은 기존 비밀값을 유지하며 필요한 키만 갱신하고 권한 600으로 보관한다. 공개 URL은 `PUBLIC_SITE_URL=INFLUENCER_SITE_URL=https://porturun.com`, `ADVERTISER_SITE_URL=https://advertiser.porturun.com`이다. 환경 변경은 정상 재배포로 반영한다. 암호화·서명 키 교체는 저장된 데이터와 별도로 계획한다.
 
 ## 복구
 
 앱 문제는 `scripts/production status`로 상태를 확인한 뒤 호환되는 이전 슬롯에 `scripts/production rollback`한다. DB는 자동으로 되돌리지 않는다. 인증·금융·공식 검수·로고·수집기 호환성은 배포 스크립트의 검사 결과를 따른다.
+
+DB·배포 호환성을 변경하면 `just verify --compatibility --base <실제 직전 운영 SHA>`로 이전 코드의 배포·현재 마이그레이션·왕복 롤백·백업 복원을 확인한다. 일반 기능 변경은 관련 테스트를 사용한다.
 
 DB 확장·전환·제거는 `expand`, `deploy transition`, `deploy contract`와 [advertiser_schema.py](../ptr_django/matching/management/commands/advertiser_schema.py)가 관리한다. 이전 슬롯의 읽기·쓰기가 호환되게 확장부터 적용한다. contract는 실제 이관·복원·양 슬롯 호환성을 확인한 뒤 실행한다.
 

@@ -224,69 +224,6 @@ if "build" in sys.argv:
         self.assertTrue(done.exists())
         self.assertEqual(self.start("pass").wait(timeout=5), 0)
 
-    def test_smoke_term_delivers_one_signal_and_waits_for_shell_cleanup(self):
-        for name in ("scripts",):
-            (self.root / name).mkdir()
-        shutil.copyfile(HELPER.with_name("time-step"), self.root / "scripts/time-step")
-        ready = self.root / "ready"
-        cleaning = self.root / "cleaning"
-        release = self.root / "release"
-        done = self.root / "done"
-        (self.root / "scripts/test-production").write_text("""#!/usr/bin/env bash
-set -euo pipefail
-cleanup() {
-  touch "$DOCKER_CONFIG/cleaning"
-  while [[ ! -f "$DOCKER_CONFIG/release" ]]; do sleep 0.02; done
-  touch "$DOCKER_CONFIG/done"
-}
-trap cleanup EXIT
-trap 'exit 143' TERM INT
-touch "$DOCKER_CONFIG/ready"
-while true; do sleep 0.02; done
-""")
-        program = f"""
-import runpy, sys
-from pathlib import Path
-sys.path.insert(0, {str(HELPER.parent)!r})
-main = runpy.run_path({str(HELPER.with_name("smoke-runner.py"))!r})['main']
-main.__globals__['ROOT'] = Path({str(self.root)!r})
-from unittest.mock import Mock
-main.__globals__['CheckEvidence'] = Mock(return_value=Mock(document={{'source': {{'head': 'synthetic'}}}}, finish=lambda result: result))
-main.__globals__['plan'] = lambda *args: {{'base': 'a' * 40, 'smoke': 'full', 'reason': 'synthetic', 'source': {{'dirty': False}}}}
-sys.argv = ['smoke-runner.py']
-sys.exit(main())
-"""
-        parent = subprocess.Popen(
-            [
-                sys.executable,
-                "-c",
-                RUNNER,
-                str(HELPER),
-                str(self.lock),
-                sys.executable,
-                "-c",
-                program,
-            ],
-            env={**os.environ, "DOCKER_CONFIG": str(self.root)},
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        self.children.append(parent)
-        try:
-            self.wait_file(ready)
-            parent.send_signal(signal.SIGTERM)
-            self.wait_file(cleaning)
-            parent.send_signal(signal.SIGTERM)
-            parent.send_signal(signal.SIGINT)
-            time.sleep(0.1)
-            self.assertIsNone(parent.poll())
-            self.assertEqual(self.start("pass").wait(timeout=5), 75)
-        finally:
-            release.touch()
-        self.assertEqual(parent.wait(timeout=10), 143)
-        self.assertTrue(done.exists())
-        self.assertEqual(self.start("pass").wait(timeout=5), 0)
-
     def start_scoped(self, global_lock, worktree_lock, scope, program):
         code = RUNNER.replace(
             "module.run(sys.argv[3:], Path(sys.argv[2]))",

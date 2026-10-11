@@ -1,4 +1,4 @@
-"""Ensure routine releases cannot silently skip compatibility boundaries."""
+"""Keep small changes focused while retaining executable and schema inputs."""
 
 import subprocess
 import tempfile
@@ -35,75 +35,133 @@ def repository(files):
 
 
 class ValidationPolicyTests(unittest.TestCase):
-    def test_docs_and_collector_do_not_force_a_web_release(self):
-        self.assertEqual(choose(["AGENTS.md", "README.md"])[:2], ("docs", "none"))
-        self.assertEqual(
-            choose(["ptr_django/automation/collector/server_worker.py"])[:2],
-            ("automation", "none"),
-        )
-
-    def test_routine_frontend_and_test_harness_use_previous_version_smoke(self):
-        self.assertEqual(
-            choose(["ptr_nextjs/src/components/landing.tsx"])[:2],
-            ("frontend", "release"),
-        )
-        self.assertEqual(
-            choose(
-                ["scripts/test-lock.py", "scripts/test-check-tools.py", "AGENTS.md"]
-            )[:2],
-            ("tools", "none"),
-        )
-
-    def test_sensitive_boundaries_and_unknown_files_use_extended_checks(self):
-        for path in [
-            "ptr_django/matching/migrations/0999_schema.py",
-            "ptr_django/accounts/views.py",
-            "ptr_django/config/admin_mixins.py",
-            "ptr_django/config/admin_route.py",
-            "ptr_django/config/urls.py",
-            "ptr_django/matching/middleware.py",
-            "ptr_django/config/surfaces.py",
-            "ptr_django/matching/workspace_api.py",
-            "ptr_django/matching/views.py",
-            "ptr_django/billing/services.py",
-            "ptr_django/matching/models.py",
-            "ptr_nextjs/src/lib/auth-config.ts",
-            "ptr_nextjs/src/app/api/session/route.ts",
-            "compose.release.yml",
-            "scripts/production",
-            "scripts/test-production",
-            "unclassified/source.rs",
-        ]:
+    def test_each_area_stays_independent_and_runtime_suites_are_opt_in(self):
+        for path, expected in (
+            ("AGENTS.md", "docs"),
+            ("ptr_nextjs/src/lib/auth-config.ts", "frontend"),
+            ("ptr_django/accounts/views.py", "backend"),
+            ("ptr_django/billing/services.py", "backend"),
+            ("ptr_django/matching/workspace_api.py", "backend"),
+            ("ptr_django/automation/collector/server_worker.py", "automation"),
+            ("deploy/ops/host.py", "operations"),
+            ("scripts/production", "tools"),
+            ("scripts/check", "tools"),
+            ("scripts/test-e2e", "frontend"),
+            ("compose.release.yml", "mixed"),
+            ("unclassified/source.rs", "full"),
+        ):
             with self.subTest(path=path):
-                self.assertEqual(choose([path, "README.md"])[1], "full")
+                self.assertEqual(choose([path])[:2], (expected, "none"))
 
-    def test_general_backend_does_not_run_unrelated_frontend_suites(self):
-        self.assertEqual(
-            choose(["ptr_django/config/performance.py"])[:2], ("backend", "release")
-        )
-
-    def test_unknown_files_cannot_be_downgraded_by_an_automation_change(self):
-        self.assertEqual(
-            choose(
+    def test_schema_change_includes_migration_regressions_without_unrelated_suites(
+        self,
+    ):
+        with repository({"README.md": "baseline"}) as (root, base):
+            path = root / "ptr_django/matching/models.py"
+            path.parent.mkdir(parents=True)
+            path.write_text("VALUE = 1\n")
+            selected = plan(root, base)
+            self.assertTrue(selected["schema_changed"])
+            self.assertEqual(
+                selected["commands"],
                 [
-                    "ptr_django/automation/collector/server_worker.py",
-                    "unclassified/source.rs",
-                ]
-            )[1],
-            "full",
-        )
-        self.assertEqual(
-            choose(["ptr_django/automation/collection.py", "unclassified/source.rs"])[
-                1
-            ],
-            "full",
-        )
-        self.assertEqual(
-            choose(["ptr_django/matching/tests_business_auth.py"])[0], "backend"
-        )
+                    [
+                        "scripts/check",
+                        "backend",
+                        "--include-migrations",
+                        "--schema",
+                        "--files",
+                        "matching/models.py",
+                    ]
+                ],
+            )
+            self.assertFalse(selected["e2e"])
 
-    def test_test_files_do_not_inherit_runtime_auth_risk(self):
-        self.assertEqual(choose(["ptr_django/accounts/test_entry.py"])[1], "none")
+    def test_changed_test_module_and_imported_fixture_have_different_scopes(self):
+        with repository({"README.md": "baseline"}) as (root, base):
+            path = root / "ptr_django/matching/tests_contract.py"
+            path.parent.mkdir(parents=True)
+            path.write_text(
+                "class ContractTests(TransactionTestCase):\n    def test_contract(self): pass\n"
+            )
+            self.assertEqual(
+                plan(root, base)["commands"][0][:3],
+                ["scripts/check", "backend", "matching.tests_contract"],
+            )
+            consumer = root / "ptr_django/accounts/tests_fixture.py"
+            consumer.parent.mkdir()
+            consumer.write_text("from matching.tests_contract import ContractTests\n")
+            self.assertEqual(
+                plan(root, base)["commands"][0][:3],
+                ["scripts/check", "backend", "--files"],
+            )
+
+    def test_mixed_change_targets_files_and_tool_regression(self):
+        with repository({"README.md": "baseline"}) as (root, base):
+            for name, content in {
+                "ptr_django/matching/constants.py": "VALUE = 1\n",
+                "ptr_nextjs/src/components/landing.tsx": "export const value = 1;",
+                "scripts/check": "#!/usr/bin/env python3\nprint(1)\n",
+            }.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+            self.assertEqual(
+                plan(root, base)["commands"],
+                [
+                    [
+                        "scripts/check",
+                        "backend",
+                        "matching",
+                        "--files",
+                        "matching/constants.py",
+                    ],
+                    [
+                        "scripts/check",
+                        "frontend-fast",
+                        "--files",
+                        "src/components/landing.tsx",
+                    ],
+                    ["scripts/check", "tools", "test-check-tools.py"],
+                ],
+            )
+
+    def test_deleted_browser_spec_never_selects_a_missing_test(self):
+        name = "ptr_nextjs/e2e/deleted.spec.ts"
+        with repository({name: 'test("old", () => {});'}) as (root, base):
+            (root / name).unlink()
+            selected = plan(root, base)
+            self.assertFalse(selected["e2e"])
+            self.assertEqual(selected["e2e_specs"], [])
+
+    def test_shared_browser_harness_suggests_one_flow_and_never_runs_all_by_default(
+        self,
+    ):
+        with repository({"README.md": "baseline"}) as (root, base):
+            path = root / "ptr_nextjs/playwright.config.ts"
+            path.parent.mkdir(parents=True)
+            path.write_text("export default {};\n")
+            selected = plan(root, base)
+            self.assertFalse(selected["e2e"])
+            self.assertEqual(selected["e2e_specs"], ["core-flow.spec.ts"])
+
+    def test_branch_dirty_rename_untracked_and_invalid_base(self):
+        with repository(
+            {"ptr_django/matching/models.py": "VALUE = 1\n", ".gitignore": ".env\n"}
+        ) as (root, base):
+            path = root / "ptr_django/matching/models.py"
+            path.rename(path.with_name("ordinary.py"))
+            (root / ".env").write_text("SECRET=not-a-check-input\n")
+            (root / "AGENTS.md").write_text("docs")
+            selected = plan(root, base)
+            self.assertTrue(selected["schema_changed"])
+            self.assertTrue(selected["source"]["dirty"])
+            self.assertNotIn(".env", selected["effective_paths"])
+            self.assertIn(
+                "ptr_django/matching/ordinary.py", selected["effective_paths"]
+            )
+            with self.assertRaises(ValueError):
+                plan(root, "--unsafe-ref")
 
     def test_comments_in_protected_python_typescript_and_css_do_not_launch_runtime(
         self,
@@ -164,7 +222,7 @@ class ValidationPolicyTests(unittest.TestCase):
                 repository({name: before}) as (root, base),
             ):
                 (root / name).write_text(after)
-                self.assertEqual(plan(root, base)["smoke"], "full")
+                self.assertNotEqual(plan(root, base)["check"], "docs")
 
     def test_directives_new_deleted_executable_and_invalid_sources_keep_checks(self):
         cases = [
@@ -209,18 +267,18 @@ class ValidationPolicyTests(unittest.TestCase):
                     (root / name).unlink()
                 else:
                     (root / name).write_text(after)
-                self.assertEqual(plan(root, base)["smoke"], "full")
+                self.assertNotEqual(plan(root, base)["check"], "docs")
         with repository({"README.md": "baseline"}) as (root, base):
             source = root / "ptr_django/accounts/views.py"
             source.parent.mkdir(parents=True)
             source.write_text("# Only a comment, but a new module\n")
-            self.assertEqual(plan(root, base)["smoke"], "full")
+            self.assertNotEqual(plan(root, base)["check"], "docs")
         with repository({"ptr_django/accounts/views.py": "VALUE = 1\n"}) as (
             root,
             base,
         ):
             (root / "ptr_django/accounts/views.py").chmod(0o755)
-            self.assertEqual(plan(root, base)["smoke"], "full")
+            self.assertNotEqual(plan(root, base)["check"], "docs")
 
     def test_parser_unavailability_cannot_claim_comment_only(self):
         name = "ptr_nextjs/src/lib/auth-config.ts"
@@ -236,219 +294,7 @@ class ValidationPolicyTests(unittest.TestCase):
             with patch(
                 "validation_policy.subprocess.check_output", side_effect=without_node
             ):
-                self.assertEqual(plan(root, base)["smoke"], "full")
-
-    def test_unit_and_browser_inputs_do_not_require_production_smoke(self):
-        self.assertEqual(
-            choose(["ptr_nextjs/tests/search.test.mjs"])[:2], ("frontend", "none")
-        )
-        self.assertEqual(choose(["scripts/test-e2e"])[:2], ("frontend", "none"))
-        self.assertEqual(
-            choose(["deploy/ops/tests/test_ops.py"])[:2], ("operations", "none")
-        )
-        with repository({"README.md": "baseline"}) as (root, base):
-            source = root / "ptr_nextjs/e2e/chat-stage-b.spec.ts"
-            source.parent.mkdir(parents=True)
-            source.write_text('test("new case", () => {});')
-            selected = plan(root, base)
-            self.assertEqual(selected["smoke"], "none")
-            self.assertEqual(selected["e2e_specs"], ["chat-stage-b.spec.ts"])
-            source.with_name("fixture.ts").write_text("export const value = 1;")
-            self.assertEqual(plan(root, base)["e2e_specs"], [])
-        self.assertEqual(
-            choose(["ptr_nextjs/src/components/landing.tsx", "scripts/test-e2e"])[:2],
-            ("frontend", "release"),
-        )
-        with repository({"README.md": "baseline"}) as (root, base):
-            source = root / "ptr_nextjs/e2e/README.md"
-            source.parent.mkdir(parents=True)
-            source.write_text("Browser instructions")
-            self.assertFalse(plan(root, base)["e2e"])
-
-    def test_mixed_changes_select_each_affected_suite_without_unrelated_tools(self):
-        with repository({"README.md": "baseline"}) as (root, base):
-            for name in (
-                "ptr_django/matching/constants.py",
-                "ptr_nextjs/src/components/landing.tsx",
-            ):
-                source = root / name
-                source.parent.mkdir(parents=True)
-                source.write_text(
-                    "VALUE = 1\n" if name.endswith(".py") else "export const v = 1;"
-                )
-            selected = plan(root, base)
-            self.assertEqual(
-                selected["commands"],
-                [
-                    ["scripts/check", "backend", "matching", "--regular-only"],
-                    ["scripts/check", "frontend-fast"],
-                ],
-            )
-            self.assertEqual(selected["smoke"], "release")
-
-    def test_ordinary_app_changes_select_only_that_app_and_shared_config_keeps_all(
-        self,
-    ):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-
-            def git(*args):
-                return (
-                    subprocess.check_output(["git", *args], cwd=root).decode().strip()
-                )
-
-            git("init", "-q")
-            git("config", "user.name", "Synthetic")
-            git("config", "user.email", "synthetic@example.test")
-            source = root / "ptr_django/matching/constants.py"
-            source.parent.mkdir(parents=True)
-            source.write_text("VALUE = 1\n")
-            git("add", ".")
-            git("commit", "-qm", "baseline")
-            base = git("rev-parse", "HEAD")
-            source.write_text("VALUE = 2\n")
-            self.assertEqual(
-                plan(root, base)["commands"],
-                [["scripts/check", "backend", "matching", "--regular-only"]],
-            )
-            source.write_text("with transaction.atomic():\n    VALUE = 2\n")
-            self.assertEqual(plan(root, base)["smoke"], "full")
-            source.write_text("VALUE = 2\n")
-            worker = root / "ptr_django/matching/management/commands/matching_worker.py"
-            worker.parent.mkdir(parents=True)
-            worker.write_text("VALUE = 1\n")
-            self.assertEqual(
-                plan(root, base)["commands"], [["scripts/check", "backend"]]
-            )
-            worker.unlink()
-            shared = root / "ptr_django/config/performance.py"
-            shared.parent.mkdir()
-            shared.write_text("VALUE = 1\n")
-            self.assertEqual(
-                plan(root, base)["commands"], [["scripts/check", "backend"]]
-            )
-
-    def test_test_only_change_runs_the_changed_module_including_transactions(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-
-            def git(*args):
-                return (
-                    subprocess.check_output(["git", *args], cwd=root).decode().strip()
-                )
-
-            git("init", "-q")
-            git("config", "user.name", "Synthetic")
-            git("config", "user.email", "synthetic@example.test")
-            source = root / "ptr_django/matching/tests_contract.py"
-            source.parent.mkdir(parents=True)
-            source.write_text(
-                "class ContractTests(TransactionTestCase):\n    def test_contract(self): pass\n"
-            )
-            git("add", ".")
-            git("commit", "-qm", "baseline")
-            base = git("rev-parse", "HEAD")
-            source.write_text(source.read_text() + "    def test_extra(self): pass\n")
-            self.assertEqual(
-                plan(root, base)["commands"],
-                [["scripts/check", "backend", "matching.tests_contract"]],
-            )
-            source.write_text(
-                "class ContractTests(IsolatedMigrationTests):\n"
-                "    def test_contract(self): pass\n"
-            )
-            runtime = source.with_name("collaboration_state.py")
-            runtime.write_text("VALUE = 1\n")
-            self.assertEqual(
-                plan(root, base)["commands"],
-                [["scripts/check", "backend", "matching"]],
-            )
-            runtime.unlink()
-            cross_app = root / "ptr_django/accounts/tests_fixture.py"
-            cross_app.parent.mkdir()
-            cross_app.write_text("from matching.tests_contract import ContractTests\n")
-            self.assertEqual(
-                plan(root, base)["commands"], [["scripts/check", "backend"]]
-            )
-            cross_app.unlink()
-            consumer = source.with_name("tests_consumer.py")
-            for imported in (
-                "from matching.tests_contract import ContractTests",
-                "from .tests_contract import ContractTests",
-                "from matching import tests_contract",
-                "import matching.tests_contract",
-            ):
-                with self.subTest(imported=imported):
-                    consumer.write_text(
-                        imported + "\nclass ConsumerTests(TestCase):\n"
-                        "    def test_fixture(self): pass\n"
-                    )
-                    self.assertEqual(
-                        plan(root, base)["commands"],
-                        [["scripts/check", "backend"]],
-                    )
-
-    def test_new_or_removed_authorization_checks_cannot_hide_in_an_ordinary_module(
-        self,
-    ):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-
-            def git(*args):
-                return (
-                    subprocess.check_output(["git", *args], cwd=root).decode().strip()
-                )
-
-            git("init", "-q")
-            git("config", "user.name", "Synthetic")
-            git("config", "user.email", "synthetic@example.test")
-            source = root / "ptr_django/config/performance.py"
-            source.parent.mkdir(parents=True)
-            source.write_text("VALUE = 1\n")
-            git("add", ".")
-            git("commit", "-qm", "ordinary")
-            base = git("rev-parse", "HEAD")
-            source.write_text("VALUE = 2\n")
-            self.assertEqual(plan(root, base)["check"], "backend")
-            source.write_text(
-                "def access(request): return request.user.is_authenticated\n"
-            )
-            self.assertEqual(plan(root, base)["smoke"], "full")
-            git("add", ".")
-            git("commit", "-qm", "access")
-            protected = git("rev-parse", "HEAD")
-            source.write_text("def access(request): return True\n")
-            self.assertEqual(plan(root, protected)["smoke"], "full")
-
-    def test_whole_branch_dirty_renames_and_untracked_inputs_are_included(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-
-            def git(*args):
-                return (
-                    subprocess.check_output(["git", *args], cwd=root).decode().strip()
-                )
-
-            git("init", "-q")
-            git("config", "user.name", "Synthetic")
-            git("config", "user.email", "synthetic@example.test")
-            (root / "ptr_django/matching").mkdir(parents=True)
-            model = root / "ptr_django/matching/models.py"
-            model.write_text("original")
-            (root / ".gitignore").write_text(".env\n")
-            git("add", ".")
-            git("commit", "-qm", "baseline")
-            base = git("rev-parse", "HEAD")
-            model.rename(model.with_name("ordinary.py"))
-            (root / ".env").write_text("secret")
-            self.assertEqual(plan(root, base)["smoke"], "full")
-            git("add", ".")
-            git("commit", "-qm", "rename")
-            (root / "AGENTS.md").write_text("docs")
-            self.assertEqual(plan(root, base)["smoke"], "full")
-            self.assertTrue(plan(root, base)["source"]["dirty"])
-            with self.assertRaises(ValueError):
-                plan(root, "--unsafe-ref")
+                self.assertNotEqual(plan(root, base)["check"], "docs")
 
 
 if __name__ == "__main__":

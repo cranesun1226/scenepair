@@ -144,17 +144,17 @@ check-ppl-policy:
 check-fast:
     scripts/check fast
 
-check:
+check *args:
+    scripts/verify-release {{args}}
+
+check-full:
     scripts/check full
 
-
-# 비교 기준부터 현재 변경까지 검사 범위를 읽기만 한다.
 validation-plan *args:
-    scripts/validation-plan {{args}}
+    scripts/verify-release --plan {{args}}
 
 verify *args:
-    scripts/verify-release --checks-only {{args}}
+    scripts/verify-release {{args}}
 
-# 선택된 검사를 잠금 대기 후 한 번 순차 실행한다.
 verify-release *args:
     scripts/verify-release {{args}}

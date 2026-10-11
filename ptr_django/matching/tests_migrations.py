@@ -9,10 +9,11 @@ from unittest import skipUnless
 from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, tag
 from django.utils import timezone
 
 
+@tag("migration")
 class IsolatedMigrationTests(TransactionTestCase):
     """최신 테스트 스키마를 역마이그레이션하지 않고 빈 전용 스키마에서 검증한다."""
 
