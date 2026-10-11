@@ -1573,6 +1573,22 @@
   padding: 6px 16px;
   border-bottom: 1px solid var(--line);
 }
+.chat-record-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.chat-record-search .field {
+  margin: 0;
+}
+.chat-record-search > .button {
+  align-self: end;
+}
+.chat-record-search > .small-muted {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 .chat-record-results {
   list-style: none;
   padding: 0;
@@ -1585,6 +1601,9 @@
   padding: 12px 0;
   display: grid;
   gap: 8px;
+}
+.chat-record-results .button {
+  justify-self: start;
 }
 .chat-quote {
   display: grid;

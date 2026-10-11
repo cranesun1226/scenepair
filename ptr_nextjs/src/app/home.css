@@ -640,9 +640,6 @@
   width: 100%;
 }
 @media (min-width: 921px) {
-  .console--with-context:has(.creator-home) {
-    grid-template-columns: 248px minmax(0, 1fr) clamp(280px, 30vw, 420px);
-  }
   .creator-home .home-mobile-analysis {
     display: none;
   }

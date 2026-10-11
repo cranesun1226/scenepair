@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useImperativeHandle, type Ref } from "react";
 import { matchingApi, type RoomFile, type RoomMessage } from "@/lib/matching-api";
 import { ApiError, timestamp, resetProtectedState } from "@/lib/creator-api";
-import { Modal, EmptyState } from "./ui";
+import { Modal, EmptyState, Tabs, TabPanel } from "./ui";
 import { ExternalResourceLink } from "./external-resource-link";
 
 export type RecordActions = { jump: (id: number) => void };
@@ -188,6 +188,101 @@ export function ChatRecords({
     setCursor(null);
     setBusy(false);
   }
+  const results = (
+    <>
+      {error ? (
+        <p role="alert">
+          {error}{" "}
+          <button className="inline-action" onClick={() => mode && void load(mode)}>
+            다시 시도
+          </button>
+        </p>
+      ) : null}
+      {busy ? <p role="status">불러오는 중…</p> : null}
+      {!busy && !error && searched && !items.length ? (
+        <EmptyState
+          compact
+          title={
+            mode === "search"
+              ? "검색 결과가 없습니다"
+              : mode === "files"
+                ? "아직 첨부 파일이 없습니다"
+                : "아직 공유한 링크가 없습니다"
+          }
+          description={
+            mode === "search"
+              ? "검색어를 짧게 입력하거나 다른 단어로 찾아보세요."
+              : mode === "files"
+                ? "대화에 첨부한 파일을 여기에서 모아 볼 수 있어요."
+                : "대화와 제출물에 공유한 링크를 여기에서 모아 볼 수 있어요."
+          }
+        />
+      ) : null}
+      <ul className="chat-record-results">
+        {items.map((item, index) => (
+          <li key={index}>
+            {"kind" in item ? (
+              <>
+                <small>
+                  {SIDES[item.side]} · {timestamp(item.created_at)}
+                </small>
+                <p>{item.text}</p>
+                <button className="button quiet" disabled={busy} onClick={() => void jump(item.id)}>
+                  대화에서 보기
+                </button>
+              </>
+            ) : (
+              <>
+                <small>
+                  {SIDES[item.side]} · {timestamp(item.created_at)} ·{" "}
+                  {item.source === "submission" ? "제출물" : "대화"}
+                </small>
+                {item.file ? (
+                  <a className="room-file" href={fileHref(item.file.id)}>
+                    {item.file.filename}
+                  </a>
+                ) : item.url ? (
+                  <ExternalResourceLink url={item.url} label={item.label || "링크"} />
+                ) : null}
+                {item.message_id ? (
+                  <button
+                    className="button quiet"
+                    disabled={busy}
+                    onClick={() => void jump(item.message_id!)}
+                  >
+                    대화에서 보기
+                  </button>
+                ) : item.submission_id && onSubmission ? (
+                  <button
+                    className="button quiet"
+                    onClick={() => {
+                      close();
+                      onSubmission(item.submission_id!);
+                    }}
+                  >
+                    제출 기록 보기
+                  </button>
+                ) : null}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {cursor ? (
+        <button
+          className="button quiet"
+          disabled={busy}
+          onClick={() => mode && void load(mode, cursor)}
+        >
+          {mode === "search"
+            ? "검색 결과 더 보기"
+            : mode === "files"
+              ? "파일 더 보기"
+              : "링크 더 보기"}
+        </button>
+      ) : null}
+    </>
+  );
   return (
     <div className="chat-record-tools ph-no-capture">
       <button
@@ -239,9 +334,10 @@ export function ChatRecords({
         >
           {mode === "search" ? (
             <form
+              className="matching-form chat-record-search"
               onSubmit={(event) => {
                 event.preventDefault();
-                void load("search");
+                if (query.trim() && !busy) void load("search");
               }}
             >
               <label className="field">
@@ -249,6 +345,7 @@ export function ChatRecords({
                 <input
                   type="search"
                   maxLength={120}
+                  placeholder="대화에서 찾을 단어를 입력하세요"
                   value={query}
                   onChange={(event) => {
                     request.current?.abort();
@@ -266,103 +363,30 @@ export function ChatRecords({
               <p className="small-muted">계약·검수 기록은 협업 정보에서 확인하세요.</p>
             </form>
           ) : (
-            <div role="tablist" aria-label="자료 종류">
-              {(["files", "links"] as const).map((kind) => (
-                <button
-                  key={kind}
-                  className="button quiet"
-                  role="tab"
-                  aria-selected={mode === kind}
-                  onClick={() => {
-                    setMode(kind);
-                    setItems([]);
-                    setCursor(null);
-                    void load(kind);
-                  }}
-                >
-                  {kind === "files" ? "첨부" : "링크"}
-                </button>
-              ))}
-            </div>
-          )}
-          {error ? (
-            <p role="alert">
-              {error}
-              <button className="inline-action" onClick={() => void load(mode)}>
-                다시 시도
-              </button>
-            </p>
-          ) : null}
-          {busy ? <p role="status">불러오는 중…</p> : null}
-          {!busy && !error && searched && !items.length ? (
-            <EmptyState
-              title={mode === "search" ? "검색 결과가 없습니다" : "자료가 없습니다"}
-              description="다른 검색어나 자료 종류를 확인해 주세요."
+            <Tabs
+              label="자료 종류"
+              items={[
+                { key: "files", label: "첨부 파일" },
+                { key: "links", label: "링크" },
+              ]}
+              value={mode}
+              onChange={(kind) => {
+                if (kind === mode || (kind !== "files" && kind !== "links")) return;
+                setMode(kind);
+                setItems([]);
+                setCursor(null);
+                setSearched(false);
+                void load(kind);
+              }}
             />
-          ) : null}
-          <ul className="chat-record-results">
-            {items.map((item, index) => (
-              <li key={index}>
-                {"kind" in item ? (
-                  <>
-                    <small>
-                      {SIDES[item.side]} · {timestamp(item.created_at)}
-                    </small>
-                    <p>{item.text}</p>
-                    <button
-                      className="button quiet"
-                      disabled={busy}
-                      onClick={() => void jump(item.id)}
-                    >
-                      대화에서 보기
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <small>
-                      {SIDES[item.side]} · {timestamp(item.created_at)} ·{" "}
-                      {item.source === "submission" ? "제출물" : "대화"}
-                    </small>
-                    {item.file ? (
-                      <a className="room-file" href={fileHref(item.file.id)}>
-                        {item.file.filename}
-                      </a>
-                    ) : item.url ? (
-                      <ExternalResourceLink url={item.url} label={item.label || "링크"} />
-                    ) : null}
-                    {item.message_id ? (
-                      <button
-                        className="button quiet"
-                        disabled={busy}
-                        onClick={() => void jump(item.message_id!)}
-                      >
-                        대화에서 보기
-                      </button>
-                    ) : item.submission_id && onSubmission ? (
-                      <button
-                        className="button quiet"
-                        onClick={() => {
-                          close();
-                          onSubmission(item.submission_id!);
-                        }}
-                      >
-                        제출 기록 보기
-                      </button>
-                    ) : null}
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-          {cursor ? (
-            <button
-              className="button quiet"
-              disabled={busy}
-              onClick={() => void load(mode, cursor)}
-            >
-              더 보기
-            </button>
-          ) : null}
+          )}
+          {mode === "search" ? (
+            results
+          ) : (
+            <TabPanel label="자료 종류" value={mode}>
+              {results}
+            </TabPanel>
+          )}
         </Modal>
       ) : null}
     </div>

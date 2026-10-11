@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { guardNavigation, useGuardedHistory } from "./use-unsaved-changes";
 import { IdentityAvatar } from "./identity-avatar";
 import { Brand } from "@/components/brand";
@@ -126,22 +126,21 @@ function AccountMenu({
   accountRef,
   accountMenuRef,
   accountButtonRef,
-  firstMenuItemRef,
   onSelect,
 }: {
   chrome: AppChrome;
   navigation: AppChrome["navigation"];
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
-  onMenuTriggerDetail: (detail: number) => void;
+  onMenuTriggerDetail: (detail: number, edge?: "first" | "last") => void;
   accountRef: RefObject<HTMLDivElement | null>;
   accountMenuRef: RefObject<HTMLDivElement | null>;
   accountButtonRef: RefObject<HTMLButtonElement | null>;
-  firstMenuItemRef: RefObject<HTMLButtonElement | null>;
   onSelect: (key: string, detail: number) => void;
 }) {
   const identity = chrome.identityName?.trim() || chrome.userName;
   const detail = identity === chrome.userName ? ROLE_LABEL[chrome.role] : chrome.userName;
+  const menuId = useId();
   return (
     <div className="console-account" ref={accountRef}>
       {menuOpen ? (
@@ -149,34 +148,16 @@ function AccountMenu({
           anchor={accountRef}
           className="console-menu"
           role="menu"
+          id={menuId}
           label="계정 메뉴"
           onDismiss={() => onMenuOpenChange(false)}
         >
-          <div
-            ref={accountMenuRef}
-            className="console-menu-items"
-            onKeyDown={(event) => {
-              if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-              event.preventDefault();
-              const items = Array.from(
-                event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
-              );
-              const current = items.indexOf(document.activeElement as HTMLButtonElement);
-              const next =
-                event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? items.length - 1
-                    : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) %
-                      items.length;
-              items[next]?.focus();
-            }}
-          >
+          <div ref={accountMenuRef} className="console-menu-items">
             {navigation ? (
               <button
-                ref={firstMenuItemRef}
                 type="button"
                 role="menuitem"
+                tabIndex={-1}
                 className="console-menu-item"
                 onClick={(event) => {
                   onMenuOpenChange(false);
@@ -188,9 +169,9 @@ function AccountMenu({
               </button>
             ) : null}
             <button
-              ref={navigation ? undefined : firstMenuItemRef}
               type="button"
               role="menuitem"
+              tabIndex={-1}
               className="console-menu-item"
               disabled={chrome.busy}
               onClick={() => guardNavigation(chrome.onLogout)}
@@ -207,6 +188,13 @@ function AccountMenu({
         disabled={chrome.ready === false}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
+        aria-controls={menuOpen ? menuId : undefined}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          onMenuTriggerDetail(0, event.key === "ArrowUp" ? "last" : "first");
+          onMenuOpenChange(true);
+        }}
         onClick={(event) => {
           onMenuTriggerDetail(event.detail);
           onMenuOpenChange(!menuOpen);
@@ -316,11 +304,10 @@ export function AppShell({
   const wasOpen = useRef(false);
   const sidebarViaKeyboard = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuViaKeyboard = useRef(false);
+  const menuViaKeyboard = useRef<"first" | "last" | null>(null);
   const accountRef = useRef<HTMLDivElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountButtonRef = useRef<HTMLButtonElement>(null);
-  const firstMenuItemRef = useRef<HTMLButtonElement>(null);
   const navigation = chrome?.navigation;
   const role = chrome?.role;
   const sections = role ? CONSOLE_NAV[role].filter((section) => section.id !== "settings") : [];
@@ -439,34 +426,15 @@ export function AppShell({
 
   useEffect(() => {
     if (menuOpen) {
-      if (menuViaKeyboard.current) firstMenuItemRef.current?.focus();
-    } else {
-      menuViaKeyboard.current = false;
-    }
-  }, [menuOpen]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    function onPointerDown(event: PointerEvent) {
-      if (
-        accountRef.current &&
-        !accountRef.current.contains(event.target as Node) &&
-        !accountMenuRef.current?.contains(event.target as Node)
-      )
-        setMenuOpen(false);
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setMenuOpen(false);
-        accountButtonRef.current?.focus();
+      if (menuViaKeyboard.current) {
+        const items =
+          accountMenuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
+        const item = menuViaKeyboard.current === "last" ? items?.[items.length - 1] : items?.[0];
+        item?.focus({ preventScroll: true });
       }
+    } else {
+      menuViaKeyboard.current = null;
     }
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
   }, [menuOpen]);
 
   // 패널에서 방을 고르면 모바일 드로어를 닫는다. 데스크톱 고정 패널에는 영향이 없다.
@@ -588,13 +556,12 @@ export function AppShell({
             navigation={navigation}
             menuOpen={menuOpen}
             onMenuOpenChange={setMenuOpen}
-            onMenuTriggerDetail={(detail) => {
-              menuViaKeyboard.current = isKeyboardActivation(detail);
+            onMenuTriggerDetail={(detail, edge = "first") => {
+              menuViaKeyboard.current = isKeyboardActivation(detail) ? edge : null;
             }}
             accountRef={accountRef}
             accountMenuRef={accountMenuRef}
             accountButtonRef={accountButtonRef}
-            firstMenuItemRef={firstMenuItemRef}
             onSelect={select}
           />
         </aside>
