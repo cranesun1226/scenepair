@@ -131,7 +131,14 @@ def test_details_quota_retains_discovered_ids_and_resumes_without_searching_agai
         assert store.video("ABCDEFGHIJK") is not None
 
 
-def test_actual_quota_blocks_only_affected_bucket_until_pacific_reset(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "reason,deadline",
+    [
+        ("quotaExceeded", "2026-10-09T05:15:00+00:00"),
+        ("dailyLimitExceeded", "2026-10-09T07:00:00+00:00"),
+    ],
+)
+def test_quota_wait_is_bounded_and_scoped_to_its_bucket(tmp_path, monkeypatch, reason, deadline):
     from automation.collector import automatic_limits
 
     now = datetime(2026, 10, 9, 5, tzinfo=timezone.utc)
@@ -139,26 +146,144 @@ def test_actual_quota_blocks_only_affected_bucket_until_pacific_reset(tmp_path, 
     client = api()
     response = Mock(status=403, reason="Forbidden")
     client.search.return_value.list.return_value.execute.side_effect = HttpError(
-        response, json.dumps({"error": {"errors": [{"reason": "quotaExceeded"}]}}).encode()
+        response, json.dumps({"error": {"errors": [{"reason": reason}]}}).encode()
     )
     with Store(tmp_path) as store:
         cache = AutomaticCache(store)
         budget = AutomaticBudget(lambda *args: None)
         budget.bind_cache(cache)
         limited = LimitedClient(client, budget)
-        with pytest.raises(APIError, match="quotaExceeded"):
+        with pytest.raises(APIError, match=reason):
             execute(limited.search().list())
-        with pytest.raises(APIError, match="quotaExceeded"):
+        with pytest.raises(APIError, match=reason):
             execute(limited.search().list())
         assert client.search.return_value.list.return_value.execute.call_count == 1
         assert limited.videos().list(part="snippet", id="ABCDEFGHIJK").execute()["items"]
-        assert cache.get("youtube-pause:search")["retry_at"] == "2026-10-09T07:00:00+00:00"
+        assert cache.get("youtube-pause:search")["retry_at"] == deadline
         store.connection.execute(
             "UPDATE automatic_cache SET expires=?", ((utcnow() - timedelta(seconds=1)).isoformat(),)
         )
         client.search.return_value.list.return_value.execute.side_effect = None
         limited.search().list().execute()
         assert client.search.return_value.list.return_value.execute.call_count == 2
+
+
+def test_old_quota_wait_shortens_jobs_and_comments_without_resetting_other_work(tmp_path):
+    now = utcnow()
+    previous = (now + timedelta(hours=2)).isoformat()
+    with Store(tmp_path) as store:
+        run = seed(store)
+        cache = AutomaticCache(store)
+        cache.set("youtube-pause:other", {"reason": "quotaExceeded", "retry_at": previous})
+        cache.set("youtube-pause:search", {"reason": "dailyLimitExceeded", "retry_at": previous})
+        pages = [
+            ("uploads:known", "quotaExceeded", {}),
+            ("scan:details", "quotaExceeded", {"ids": ["ABCDEFGHIJK"]}),
+            ("analysis:comments", "source_retry_pending", {}),
+            ("analysis:outbox", "source_retry_pending", {"outbox": {"key": "receipt"}}),
+            ("scan:search", "quotaExceeded", {}),
+            ("analysis:batch", "llm_batch_pending", {}),
+            ("analysis:repair", "invalid_advertiser", {}),
+            ("uploads:daily", "dailyLimitExceeded", {}),
+        ]
+        for key, reason, extra in pages:
+            store.save_job(
+                run["id"],
+                {
+                    "key": key,
+                    "done": False,
+                    "index": 0,
+                    "retry_reason": reason,
+                    "retry_at": previous,
+                    **extra,
+                },
+            )
+        source = {"checked_at": now.isoformat()}
+        cache.set(
+            "comments:quota",
+            {"errors": ["quotaExceeded"], "sources": [source], "next_at": previous},
+        )
+        cache.set("comments:terminal", {"errors": ["commentsDisabled"], "next_at": previous})
+        cache.set(
+            "discovery:scan:details",
+            {"retry_at": previous, "retry_reason": "quotaExceeded", "ids": ["ABCDEFGHIJK"]},
+        )
+        cache.set("discovery:scan:search", {"retry_at": previous, "retry_reason": "quotaExceeded"})
+        expiry = cache.db.execute(
+            "SELECT expires FROM automatic_cache WHERE key='comments:quota'"
+        ).fetchone()[0]
+        store.connection.execute("INSERT INTO analysis_limits VALUES ('unchanged',3,'{}')")
+        store.connection.execute(
+            "INSERT INTO llm_calls VALUES ('unchanged','unchanged','{}',?)", (now.isoformat(),)
+        )
+        store.connection.commit()
+        AutomaticBudget(lambda *args: None).bind_cache(cache)
+        deadline = cache.get("youtube-pause:other")["retry_at"]
+        assert now < datetime.fromisoformat(deadline) <= utcnow() + timedelta(minutes=15)
+        for index, (key, _, _) in enumerate(pages):
+            page = store.job(run["id"], key)
+            assert page["retry_at"] == (deadline if index < 4 else previous)
+            ready_at = store.connection.execute(
+                "SELECT ready_at FROM job_queue WHERE run_id=? AND key=?", (run["id"], key)
+            ).fetchone()[0]
+            assert ready_at == ("" if key == "analysis:outbox" else page["retry_at"])
+        assert store.job(run["id"], "scan:details")["ids"] == ["ABCDEFGHIJK"]
+        assert store.job(run["id"], "analysis:outbox")["outbox"] == {"key": "receipt"}
+        assert cache.get("youtube-pause:search")["retry_at"] == previous
+        assert cache.get("comments:quota") == {
+            "errors": ["quotaExceeded"],
+            "sources": [source],
+            "next_at": deadline,
+        }
+        assert cache.get("comments:terminal")["next_at"] == previous
+        assert cache.get("discovery:scan:details")["retry_at"] == deadline
+        assert cache.get("discovery:scan:search")["retry_at"] == previous
+        assert (
+            cache.db.execute(
+                "SELECT expires FROM automatic_cache WHERE key='comments:quota'"
+            ).fetchone()[0]
+            == expiry
+        )
+        assert (
+            store.connection.execute(
+                "SELECT dispatches FROM analysis_limits WHERE fingerprint='unchanged'"
+            ).fetchone()[0]
+            == 3
+        )
+        assert store.connection.execute("SELECT count(*) FROM llm_calls").fetchone()[0] == 1
+
+
+def test_comments_retry_when_quota_pause_ends_instead_of_waiting_an_extra_hour(
+    tmp_path, monkeypatch
+):
+    from automation.collector import (
+        automatic_analysis,
+        automatic_limits,
+        automatic_worker,
+        research_store,
+    )
+
+    clock = [utcnow()]
+    for module in (automatic_analysis, automatic_limits, automatic_worker, research_store):
+        monkeypatch.setattr(module, "utcnow", lambda: clock[0])
+    fetch = Mock(return_value=([], []))
+    with Store(tmp_path) as store:
+        cache = AutomaticCache(store)
+        budget = AutomaticBudget(lambda *args: None)
+        budget.bind_cache(cache)
+        budget.failed("commentThreads", "quotaExceeded")
+        video = record()
+        _, _, next_at = automatic_analysis.cached_comments(
+            video, cache, lambda: ([], ["quotaExceeded"])
+        )
+        assert next_at == cache.get("youtube-pause:other")["retry_at"]
+        clock[0] += timedelta(minutes=14)
+        automatic_analysis.cached_comments(video, cache, fetch)
+        fetch.assert_not_called()
+        clock[0] += timedelta(minutes=2)
+        budget.before("commentThreads", {})
+        automatic_analysis.cached_comments(video, cache, fetch)
+        fetch.assert_called_once()
 
 
 def test_no_internal_api_video_or_elapsed_limit():

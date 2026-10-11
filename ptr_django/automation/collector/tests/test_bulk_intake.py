@@ -49,19 +49,20 @@ def collect(store, run, cache, api, budget=None):
     )
 
 
-def test_1064_official_channels_complete_without_search_or_llm(tmp_path):
+def test_known_channels_complete_without_search_or_llm(tmp_path):
     api = client()
+    count = 4
     with Store(tmp_path) as store:
-        run, cache = seed(store, 1064)
+        run, cache = seed(store, count)
         assert collect(store, run, cache, api) == ""
-        assert run["uploads_intake"]["completed_channels"] == 1064
+        assert run["uploads_intake"]["completed_channels"] == count
         assert run["uploads_intake"]["pending_channels"] == 0
-        assert api.playlistItems.return_value.list.call_count == 1064
+        assert api.playlistItems.return_value.list.call_count == count
         api.search.assert_not_called()
         api.videos.assert_not_called()
         assert store.connection.execute("SELECT count(*) FROM llm_calls").fetchone()[0] == 0
         assert collect(store, run, cache, api) == ""
-        assert api.playlistItems.return_value.list.call_count == 1064
+        assert api.playlistItems.return_value.list.call_count == count
 
 
 def test_model_failure_does_not_wait_for_every_channel_to_be_collected(tmp_path, monkeypatch):

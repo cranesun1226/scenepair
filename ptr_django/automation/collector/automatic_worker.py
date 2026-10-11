@@ -60,6 +60,51 @@ class AutomaticCache:
         )
         self.db.commit()
 
+    def shorten_youtube_waits(self, bucket, previous, deadline):
+        rows = self.db.execute(
+            "SELECT j.run_id,j.key,j.payload FROM job_queue q JOIN jobs j "
+            "ON j.run_id=q.run_id AND j.key=q.key "
+            "WHERE q.done=0 AND q.retrying=1 AND (q.ready_at=? OR q.ready_at='') "
+            "AND json_extract(j.payload,'$.retry_at')=?",
+            (previous, previous),
+        ).fetchall()
+        selected = []
+        for run_id, key, payload in rows:
+            page = json.loads(payload)
+            is_other = not key.startswith("scan:") or "ids" in page
+            affected = (
+                page.get("retry_reason") == "source_retry_pending"
+                and bucket == "other"
+                or page.get("retry_reason") == "quotaExceeded"
+                and is_other == (bucket == "other")
+            )
+            if affected:
+                selected.append((deadline, run_id, key))
+        self.db.executemany(
+            "UPDATE jobs SET payload=json_set(payload,'$.retry_at',?) WHERE run_id=? AND key=?",
+            selected,
+        )
+        self.db.executemany(
+            "UPDATE job_queue SET ready_at=? WHERE run_id=? AND key=? AND ready_at!=''",
+            selected,
+        )
+        self.db.execute(
+            "UPDATE automatic_cache SET payload=json_set(payload,'$.retry_at',?) "
+            "WHERE key>=? AND key<? AND json_extract(payload,'$.retry_at')=? "
+            "AND json_extract(payload,'$.retry_reason')='quotaExceeded' "
+            "AND (json_type(payload,'$.ids') IS NOT NULL)=?",
+            (deadline, "discovery:scan:", "discovery:scan:\uffff", previous, bucket == "other"),
+        )
+        if bucket == "other":
+            self.db.execute(
+                "UPDATE automatic_cache SET payload=json_set(payload,'$.next_at',?) "
+                "WHERE key>=? AND key<? AND json_extract(payload,'$.next_at')>? "
+                "AND EXISTS (SELECT 1 FROM json_each(automatic_cache.payload,'$.errors') "
+                "WHERE value='quotaExceeded')",
+                (deadline, "comments:", "comments:\uffff", deadline),
+            )
+        self.db.commit()
+
 
 def _upgrade_queue(store, run):
     """이전 결과의 영수증 지문을 남기고 살아 있는 원문을 새 계약으로 재판정한다."""
@@ -184,8 +229,6 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         cache.set("below-views-requeued:v4", True, days=3650)
     credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
     budget.stats.update(llm_calls=0, llm_search_calls=0, completed=0, held=0, analysis_failed=0)
-    if hasattr(budget, "bind_cache"):
-        budget.bind_cache(cache)
 
     def reserve(search):
         if search:
@@ -487,6 +530,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     control_id = options.get("analysis_control_id", "")
     budget.analysis_paused = bool(options.get("analysis_paused", False))
     store.index_jobs(run["id"])
+    if hasattr(budget, "bind_cache"):
+        budget.bind_cache(cache)
     ledger.recover_started()
     budget.stats["analysis_concurrency"] = concurrency
 
