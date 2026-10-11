@@ -98,10 +98,10 @@ test("미연결 기업 역제안은 전달 보장 없이 명시적인 동의를 
   await expect
     .poll(() =>
       dialog
-        .getByRole("button", { name: "제안하기", exact: true })
+        .getByRole("button", { name: "운영팀에 제안 접수", exact: true })
         .evaluate((button: HTMLButtonElement) => button.disabled),
     )
     .toBe(false);
   await expect(dialog.getByRole("checkbox", { name: /제안 내용과 공개 채널/ })).not.toBeChecked();
-  await expect(dialog.getByRole("button", { name: "제안하기" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "운영팀에 제안 접수" })).toBeVisible();
 });

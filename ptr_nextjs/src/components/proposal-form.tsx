@@ -14,9 +14,8 @@ import { PPL_TYPES } from "@/lib/matching-options";
 import { validateApplicationInput, validateProposalInput } from "@/lib/safety";
 import { afterFormSaved, useFormProtection } from "./use-unsaved-changes";
 import { ExactFeeInput } from "./fee-exact";
-import { FeeRangePicker, type FeeRange } from "./fee-range";
-import { UnlinkedCompanyNotice } from "./unlinked-company-notice";
-import { proposalDeliveryConsent } from "@/lib/proposal-routing";
+import { FeeRangePicker, type FeeRange, type FeeRangeActions } from "./fee-range";
+import { proposalDeliveryConsent, UNLINKED_PROPOSAL_NOTICE } from "@/lib/proposal-routing";
 import { LoadingState, Placeholder } from "./loading-state";
 import { Select } from "./ui";
 
@@ -75,7 +74,9 @@ export function ProposalForm({
   const attempt = useRef(crypto.randomUUID());
   const sending = useRef(false);
   const consentInput = useRef<HTMLInputElement>(null);
+  const feeRange = useRef<FeeRangeActions>(null);
   const consentNoticeId = useId();
+  const writingGuideId = useId();
   const protection = useFormProtection(
     `${side}:${channelId}:${advertiserId || inquiryId || ""}`,
     busy,
@@ -178,6 +179,8 @@ export function ProposalForm({
     }
     let payload = pending;
     if (!payload) {
+      const submittedRange = side === "business" ? feeRange.current?.validate() : range;
+      if (!submittedRange) return;
       const invalid =
         side === "creator"
           ? validateApplicationInput({
@@ -188,8 +191,8 @@ export function ProposalForm({
               sharedFields: [],
             })
           : validateProposalInput({
-              feeMin: range.min === "" ? NaN : Number(range.min),
-              feeMax: range.max === "" ? null : Number(range.max),
+              feeMin: submittedRange.min === "" ? NaN : Number(submittedRange.min),
+              feeMax: submittedRange.max === "" ? null : Number(submittedRange.max),
               note: idea,
             });
       if (invalid || !ppl || !prices[ppl]) {
@@ -212,8 +215,8 @@ export function ProposalForm({
           : {
               channel_id: channelId,
               ppl_type: ppl,
-              proposed_fee_min: Number(range.min),
-              proposed_fee_max: range.max === "" ? null : Number(range.max),
+              proposed_fee_min: Number(submittedRange.min),
+              proposed_fee_max: submittedRange.max === "" ? null : Number(submittedRange.max),
               business_note: idea.trim(),
               client_key: attempt.current,
             };
@@ -277,12 +280,17 @@ export function ProposalForm({
         : pending
           ? "전송 결과 다시 확인"
           : side === "creator"
-            ? "제안하기"
+            ? routing.delivery_available
+              ? "광고주에게 제안 보내기"
+              : "운영팀에 제안 접수"
             : "제안 보내기"}
     </button>
   );
   return (
-    <div ref={protection.root} className={side === "creator" ? "creator-proposal" : undefined}>
+    <div
+      ref={protection.root}
+      className={`proposal-form${side === "creator" ? " creator-proposal" : ""}`}
+    >
       {protection.dialog}
       <form
         className="matching-form ph-no-capture"
@@ -345,18 +353,46 @@ export function ProposalForm({
               hint="희망 보수를 원 단위로 입력해 주세요."
             />
           ) : (
-            <FeeRangePicker label="제안 보수" value={range} onChange={setRange} />
-          )}
-          <label className="proposal-full-width">
-            {side === "creator" ? "콘텐츠 아이디어" : "제안 메시지"}
-            <textarea
-              aria-label={side === "creator" ? "콘텐츠 아이디어" : "제안 메시지"}
+            <FeeRangePicker
+              label="제안 보수"
+              value={range}
+              onChange={setRange}
               required
-              maxLength={5000}
-              value={idea}
-              onChange={(e) => setIdea(e.target.value)}
+              actionRef={feeRange}
             />
-          </label>
+          )}
+          <div className="proposal-full-width proposal-message">
+            <label>
+              {side === "creator" ? "콘텐츠 아이디어" : "제안 메시지"}
+              <textarea
+                aria-label={side === "creator" ? "콘텐츠 아이디어" : "제안 메시지"}
+                aria-describedby={writingGuideId}
+                required
+                maxLength={5000}
+                value={idea}
+                onChange={(e) => setIdea(e.target.value)}
+              />
+            </label>
+            <div className="proposal-writing-guide" id={writingGuideId}>
+              <p>이 내용을 담으면 제안을 이해하기 쉬워요.</p>
+              <ul>
+                {(side === "creator"
+                  ? [
+                      "어떤 장면과 방식으로 제품을 소개할지",
+                      "내 채널·시청자와 잘 맞는 이유",
+                      "광고주에게 확인하고 싶은 조건",
+                    ]
+                  : [
+                      "소개할 제품·서비스와 협업 목적",
+                      "콘텐츠에 담고 싶은 핵심 내용",
+                      "희망 일정과 제공 가능한 제품·자료",
+                    ]
+                ).map((hint) => (
+                  <li key={hint}>{hint}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
           {side === "creator" ? (
             <label className="proposal-full-width">
               가능 일정 (선택)
@@ -370,12 +406,20 @@ export function ProposalForm({
         </fieldset>
         {side === "creator" ? (
           <div className="proposal-actions">
-            <p className="small-muted" role="status">
-              {routing.delivery_available
-                ? `제안 수신: ${advertiserName || "선택한 기업"}의 연결된 광고주 계정. 회신·협업은 보장되지 않습니다.`
-                : `제안 수신: Porturun 운영팀. ${advertiserName || "선택한 기업"}에 대한 제안을 접수·검토하며, 접수는 기업 전달을 뜻하지 않습니다.`}
-            </p>
-            <UnlinkedCompanyNotice accountLinked={routing.account_linked} proposal />
+            <div className="proposal-delivery" role="status">
+              <strong>
+                {routing.delivery_available
+                  ? `제안 수신: ${advertiserName || "선택한 기업"}의 연결된 광고주 계정`
+                  : "제안 수신: Porturun 운영팀"}
+              </strong>
+              <p>
+                {routing.delivery_available
+                  ? "연결된 광고주 계정으로 제안을 전달합니다. 회신·협업은 보장되지 않습니다."
+                  : routing.account_linked === false
+                    ? UNLINKED_PROPOSAL_NOTICE
+                    : `${advertiserName || "선택한 기업"}에 대한 제안을 운영팀이 접수·검토합니다. 접수는 기업 전달을 뜻하지 않으며 회신·협업을 보장하지 않습니다.`}
+              </p>
+            </div>
             <label className="consent">
               <input
                 ref={consentInput}

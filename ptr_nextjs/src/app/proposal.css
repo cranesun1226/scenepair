@@ -45,6 +45,29 @@
 .creator-proposal .proposal-full-width {
   grid-column: 1 / -1;
 }
+.proposal-message {
+  min-width: 0;
+}
+.proposal-form .fee-range-feedback {
+  flex-basis: 100%;
+  min-height: 3.2em;
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.proposal-writing-guide {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.proposal-writing-guide p {
+  margin: 0 0 4px;
+}
+.proposal-writing-guide ul {
+  margin: 0;
+  padding-left: 20px;
+}
 .creator-proposal .proposal-actions {
   display: flex;
   flex-direction: column;
@@ -73,17 +96,21 @@
   color: var(--muted);
   cursor: not-allowed;
 }
-.proposal-actions .unlinked-company-notice {
+.proposal-delivery {
+  margin-bottom: 12px;
   padding: 12px;
   background: var(--neutral-soft);
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   line-height: 1.6;
 }
-.proposal-actions .unlinked-company-notice p {
+.proposal-delivery strong {
+  color: var(--ink);
+}
+.proposal-delivery p {
   margin: 0;
 }
-.proposal-actions .unlinked-company-notice p + p {
+.proposal-delivery strong + p {
   margin-top: 4px;
 }
 @container creator-proposal (min-width: 600px) {
@@ -91,7 +118,8 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
   .creator-proposal .proposal-actions > .button {
-    width: 168px;
+    width: auto;
+    min-width: 196px;
     align-self: flex-end;
   }
 }
