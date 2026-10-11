@@ -174,7 +174,9 @@ def capabilities():
     }
 
 
-def process(remote, job, directory, settings, client_factory=build_client):
+def process(
+    remote, job, directory, settings, client_factory=build_client, *, purged_directories=()
+):
     if job["kind"] == "automatic":
         from automation.collector.automatic_worker import run_automatic
 
@@ -230,7 +232,10 @@ def process(remote, job, directory, settings, client_factory=build_client):
 
         budget = AutomaticBudget(heartbeat)
         interrupted = False
-        with Store(Path(directory) / "automatic") as store, store.locked():
+        with (
+            Store(Path(directory) / "automatic") as store,
+            store.locked(purge=store.directory not in purged_directories),
+        ):
             with LeaseHeartbeat(heartbeat, budget.stats) as pulse:
                 budget.heartbeat = pulse
                 try:
@@ -276,6 +281,7 @@ def process(remote, job, directory, settings, client_factory=build_client):
 
 
 def purge(directory):
+    purged = set()
     for database in Path(directory).glob("*/jobs.sqlite3"):
         store = Store(database.parent)
         try:
@@ -285,10 +291,12 @@ def purge(directory):
                 )
                 store.connection.execute("DELETE FROM outbox WHERE expires_at<=?", (stamp(),))
                 store.connection.commit()
+                purged.add(store.directory)
         except RuntimeError:
             pass
         finally:
             store.connection.close()
+    return purged
 
 
 def main():
@@ -300,14 +308,15 @@ def main():
     purged = 0
     while not SHUTDOWN.is_set():
         job = None
+        freshly_purged = set()
         try:
             if time.monotonic() - purged >= 3600:
-                purge(directory)
+                freshly_purged = purge(directory)
                 purged = time.monotonic()
             job = remote.post("claim", capabilities())
             Path("/tmp/collector-progress").write_text(str(time.time()))
             if job:
-                process(remote, job, directory, settings)
+                process(remote, job, directory, settings, purged_directories=freshly_purged)
         except Exception as exc:
             if job and (not isinstance(exc, RemoteFailure) or exc.status is not None):
                 try:

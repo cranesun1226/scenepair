@@ -65,14 +65,15 @@ class Store:
         self.connection.close()
 
     @contextmanager
-    def locked(self):
+    def locked(self, *, purge=True):
         with (self.directory / "run.lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise RuntimeError("같은 작업 저장소에서 이미 실행 중입니다.") from None
             try:
-                self.purge()
+                if purge:
+                    self.purge()
                 yield self
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
