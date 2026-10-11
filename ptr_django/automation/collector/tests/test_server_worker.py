@@ -54,6 +54,75 @@ def test_idle_purge_clears_expired_outbox_and_api_raw(tmp_path):
         assert store.video("ABCDEFGHIJK") is None
 
 
+@pytest.mark.parametrize("fresh_cleanup", [True, False])
+def test_claim_reuses_only_the_store_cleaned_in_the_same_poll(tmp_path, monkeypatch, fresh_cleanup):
+    from automation.collector import automatic_worker
+
+    directory = tmp_path / "automatic"
+    with Store(directory) as store:
+        store.save_video(
+            {"video_id": "ABCDEFGHIJK", "fetched_at": (utcnow() - timedelta(days=31)).isoformat()}
+        )
+    original = Store.purge
+    cleanups = []
+
+    def cleanup(store):
+        cleanups.append(store.directory)
+        original(store)
+
+    monkeypatch.setattr(Store, "purge", cleanup)
+    purged = purge(tmp_path) if fresh_cleanup else {tmp_path / "other-store"}
+
+    def run(remote, job, store, *args):
+        assert store.video("ABCDEFGHIJK") is None
+        return "COMPLETE", ""
+
+    monkeypatch.setattr(automatic_worker, "run_automatic", run)
+    remote = Mock()
+    remote.post.return_value = {"stop": False}
+    process(
+        remote,
+        {"kind": "automatic", "id": "auto-job", "lease_token": "lease"},
+        tmp_path,
+        SimpleNamespace(youtube_api_key="synthetic"),
+        lambda key: Mock(),
+        purged_directories=purged,
+    )
+    assert cleanups == [directory.resolve()]
+    assert remote.post.call_args.args[0] == "finish"
+
+
+def test_locked_store_is_not_marked_as_cleaned(tmp_path):
+    with Store(tmp_path / "automatic") as store, store.locked():
+        assert store.directory not in purge(tmp_path)
+
+
+def test_cleanup_result_is_reused_for_only_the_current_poll(tmp_path, monkeypatch):
+    from automation.collector import server_worker
+
+    event = server_worker.threading.Event()
+    monkeypatch.setattr(event, "wait", lambda *args: event.is_set())
+    monkeypatch.setattr(server_worker, "SHUTDOWN", event)
+    monkeypatch.setattr(server_worker.time, "monotonic", lambda: 4000)
+    monkeypatch.setattr(server_worker.config, "load_settings", lambda: Mock())
+    monkeypatch.setattr(server_worker, "Remote", Mock(return_value=Mock()))
+    monkeypatch.setattr(server_worker, "Path", lambda *args: tmp_path / "progress")
+    directories = {tmp_path / "automatic"}
+    cleanup = Mock(return_value=directories)
+    monkeypatch.setattr(server_worker, "purge", cleanup)
+    observed = []
+
+    def process(*args, purged_directories):
+        observed.append(purged_directories)
+        if len(observed) == 2:
+            event.set()
+
+    monkeypatch.setattr(server_worker, "process", process)
+    server_worker.main()
+    assert observed == [directories, set()]
+    cleanup.assert_called_once()
+
+
 @pytest.mark.parametrize(
     "outcome", [("COMPLETE", ""), ("PARTIAL", "analysis_pending"), ("PARTIAL", "quotaExceeded")]
 )
