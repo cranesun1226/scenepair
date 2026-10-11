@@ -1,65 +1,48 @@
-# 운영 보조 도구
+# YouTube 수집기
 
-`automation.collector`는 YouTube API 원문을 수집하고 GPT로 광고 이름·홍보 관계·명시된 소속을 판정한다. 서비스 데이터와 공개 상태 변경은 Django의 원문 검증·권한·감사 흐름이 책임진다. 작업 지침은 루트 [AGENTS.md](../../AGENTS.md)를 따른다.
+`automation.collector`는 YouTube 원문을 확보하고 GPT로 광고 이름·홍보 관계·명시된 소속을 판정한다. Django가 원문·권한·공개 설정·감사를 검증해 서비스에 반영한다. 영상의 광고명·안내 링크는 법인·공식 사이트·가입 소유권 확인과 구분한다.
 
-## 코드와 실행 경계
+수집기는 Django를 초기화하거나 서비스 DB에 접근하지 않는다. 전용 내부 API·토큰으로 연결하며 Django와 [의존성](../pyproject.toml)·이미지를 공유한다. 환경 원본은 루트 `.env`와 운영 `production.env`이고 필요한 수집 값만 전달한다.
 
-Django 앱은 `automation.apps.AutomationConfig`, 기존 앱 label은 `advertiser_research`다. 기존 DB 테이블·migration·권한·Admin·감사 기록을 유지한다. 별도 수집기 프로세스는 `python -m automation.collector.server_worker`로 실행한다. collector는 Django를 초기화하거나 서비스 DB에 직접 접근하지 않고 전용 내부 API를 사용한다.
+## 실행과 제어
 
-Django와 수집기는 `ptr_django/pyproject.toml`·`uv.lock`·Docker 이미지를 공유한다. 환경 원본은 로컬 루트 `.env`, 운영 `production.env`다. Compose와 `just advertiser`는 필요한 수집 값과 후보 등록 전용 토큰만 전달하며 DB·관리자·결제 비밀값은 수집기에 제공하지 않는다. 환경 파일과 원문·인증 파일은 Git·Docker 빌드에 포함하지 않는다.
-
-## 현재 실행 방식
-
-| 작업 | 실행 경로 | 결과 |
-| --- | --- | --- |
-| 최근 영상 발굴·누적 영상 갱신 | 서버 `server_worker` | API 원문과 판정 대기열을 외부 SQLite에 저장하고 Django 내부 API로 전달 |
-| 원문 근거 공개 | Django `automatic_services` | 원문·관계·담당자 권한 검증 후 광고명 프로필과 영상 관계 저장; 공개 설정이 켜진 경우 공개 |
-| 기존 운영 자료 검수·복구 | Admin과 기존 ZIP 가져오기 | 수동 검수·독립 공식 자료·감사 이력 보존 |
-| 로컬 원문 만료 정리 | CLI `--mode purge` | 네트워크 없이 지정한 로컬 저장소의 만료 자료 정리 |
-| 판정 품질 평가 | `automation.collector.advertiser_eval` | 동결 출력의 오프라인 채점 또는 명시한 GPT 평가; 서비스에 등록·공개하지 않음 |
-
-새 발굴 경로의 기업 웹검색·법인 조사·로고 수집·브라우저·자막·보완 조사 CLI는 제거했다. 영상 설명과 API에서 작성 채널이 확인된 제작자 댓글만 판정 근거다. 제목·채널명은 문맥이며 광고 이름의 출처로 사용하지 않는다. URL은 원문에서 추출하고 정제하며 목적지 페이지를 가져오지 않는다.
-
-자동 흐름, 관계 유형과 모델 평가 계약은 [자동 PPL 경로](../../docs/automatic-ppl.md)를 따른다. 설치·예약·재개·보존은 [수집기 운영 안내](collector/README.md)에 있다. 기본 `just up`에는 수집기가 포함되지 않는다.
-
-## 로컬 준비와 검증
-
-저장소 루트에서 실행한다. 기존 `.env`를 덮어쓰지 않고 공통 의존성을 사용한다.
-
-```bash
+```sh
 just setup-automation
 just advertiser --help
 just check-automation
 ```
 
-`just check-automation`은 모의 API와 합성 토큰으로 검사하며 실제 수집·GPT 호출·서비스 데이터 기록을 하지 않는다. 로컬 단위 검사는 다음 명령도 사용한다.
+기본 `just up`은 수집기를 시작하지 않는다. 서버는 `python -m automation.collector.server_worker`로 실행하며 운영 Compose와 슬롯 전환이 이를 관리한다. Admin에서 시작·중지·재개·분석 일시정지를 제어한다. 분석 일시정지는 YouTube 확보를 계속하고 `stop`은 전체 작업을 중지한다.
 
-```bash
-PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m pytest ptr_django/automation/collector/tests -q
+| 설정 | 용도 |
+| --- | --- |
+| `ADVERTISER_RESEARCH_ENABLED`, `ADVERTISER_RESEARCH_TOKEN` | 내부 API와 전용 인증 |
+| `ADVERTISER_AUTOMATIC_ENABLED`, `ADVERTISER_AUTOMATIC_ACTOR_ID` | 자동 예약과 권한 있는 담당자 |
+| `ADVERTISER_AUTOMATIC_PUBLISH_ENABLED` | 서버 검증 후 공개; OFF면 비공개 초안 |
+| `ADVERTISER_AUTOMATIC_LOOKBACK_DAYS`, `ADVERTISER_AUTOMATIC_MIN_VIEWS`, `ADVERTISER_AUTOMATIC_TARGET_LANGUAGE` | 발굴 기간·조회수·언어; 원문 보존 기한과 별개 |
+| `YOUTUBE_API_KEY`, `RESEARCH_OPENAI_API_KEY`, `RESEARCH_LLM_APPROVED` | 실제 제공자 호출 |
+| `RESEARCH_ANALYSIS_CONCURRENCY` | 실시간 판정 동시성 |
+| `RESEARCH_BATCH_ENABLED`, `RESEARCH_BATCH_SIZE` | 오래된 초기 판정의 Batch 병행 |
+
+기본 발굴은 최근 90일·한국어·조회수 하한 0·유료 프로모션 표시 영상이다. 알려진 채널의 uploads 확보와 검색, 원문 갱신, 판정 대기열을 분리한다. 실제 관계는 설명·작성 채널이 확인된 제작자 댓글로 판단하며 원문 밖의 회사·별칭·URL을 만들지 않는다.
+
+## 상태와 보존
+
+체크포인트·SQLite·호출 원장·영수증은 공유 연구 볼륨에 보존한다. 운영 중 별도 프로세스로 같은 SQLite를 동시에 쓰지 않는다. `PARTIAL`의 제공자 제한·대기·재시도는 사유를 확인하고 재개하며, 인증·모델 설정 실패는 설정을 고친 뒤 재개한다.
+
+배포 종료는 작업 인계로 처리하고 수동 중지는 명시적인 재개까지 유지한다. Batch를 끄면 새 제출만 중지하고 기존 결과 회수·파일 삭제는 계속한다. 미완료 Batch·원응답 회수 대기가 있으면 이를 이해하지 못하는 이전 collector로 바꾸지 않는다.
+
+API 원문·댓글·자동 판정·발췌·이름·링크와 외부 복사본은 원래 조회 시각부터 30일 내 갱신하거나 정리한다. 서버 worker가 로컬 만료를, Django worker가 서비스 사본 만료를 처리한다. 수동 검수·공식 기업·로고·감사·거래는 별도로 보존한다. `just advertiser --mode purge`는 로컬 만료 자료를 실제 삭제하는 명령이다.
+
+구현 계약은 [automatic_contract.py](automatic_contract.py), 판정은 [automatic_llm.py](collector/automatic_llm.py), 공개는 [automatic_services.py](automatic_services.py), 실행은 [server_worker.py](collector/server_worker.py)에 있다. 버전·호출 한도·응답 schema·재시도 수치는 코드에서 확인한다.
+
+## 검증
+
+`just check-automation`은 합성 원문·모의 API를 사용하며 실제 수집·GPT 호출·Sheets 기록을 하지 않는다. 모델 품질은 단위 검사와 별도로 정답·동결 출력 또는 실제 호출을 비교한다.
+
+```sh
+PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m automation.collector.advertiser_eval_samples --output /tmp/ppl-eval/cases.json
+PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m automation.collector.advertiser_eval --cases /tmp/ppl-eval/cases.json --predictions /tmp/ppl-eval/predictions.json --output /tmp/ppl-eval/report.json
 ```
 
-CLI는 `--mode purge`만 지원한다. 실제 데이터 정리 명령이므로 도움말·단위 검사의 대체 명령으로 사용하지 않는다. 새 수집은 서버 worker가 수행한다. 기존 Sheets 자료·인증 파일은 자동으로 가져오거나 삭제하지 않는다.
-
-## 검증·공개·데이터 보호
-
-수집기는 단일 GPT 판정에서 여러 광고 대상을 함께 회수하며 한 PAID 후보가 다른 대상의 검사를 생략하게 하지 않는다. 잘못된 후보·별칭·상품·링크 선택은 해당 부분의 진단으로 남기고 정상 광고주는 먼저 전달한다. Django가 같은 공유 계약으로 이름·발췌·댓글 작성 채널·안내 링크를 다시 검증한다.
-
-광고명 프로필은 영상에서 확인된 명칭을 뜻한다. 법인 실체·공식 홈페이지·가입 계정의 소유권을 확인한 것으로 표시하지 않는다. 기존 수동 기업·공식 조사·로고·운영 검수와 감사 이력은 보존하며 기계 재수집으로 덮어쓰지 않는다. 가입 계정 연결은 별도의 기업 확인 절차를 거친다.
-
-YouTube 원문·발췌·댓글·안내 링크와 자동 판정 자료는 원래 수집 시각에서 30일 내 갱신하거나 삭제한다. 댓글 오류나 부분 재판정 때문에 이전 자료의 수명을 연장하지 않는다. 원문 만료 뒤 비가역 식별값과 감사 ID를 사용해 프로필의 연속성을 유지하되 공개에는 새 원문과 관계 검증이 필요하다.
-
-토큰·개인정보·원문·URL 비밀 쿼리를 로그·오류 추적·검사 출력에 넣지 않는다. 검증 산출물은 저장소 밖의 접근 제한된 경로에 저장하고 복사본도 같은 원문 만료 기한을 적용한다. PR·출시 검사는 [개발 안내](../../docs/development.md), 운영 릴리스는 [운영 안내](../../deploy/README.md)를 따른다.
-
-기본 발굴은 최근 90일·한국어·조회수 하한 0이다. 알려진 채널의 공식 uploads를 검색·LLM 없이 90일 경계까지 확보하며, 한 수집 단계와 기존 분석 대기열을 교대한다. 확보 단계는 중단 커서를 유지하고 대기·완료 후 15분마다 다시 확인한다. 검색 세 정렬은 별도로 진행한다. 동일 원문 지문의 정상 판정 1회·실질 보정 최대 1회·실제 POST 최대 3회와 호출 원장은 [자동 PPL 경로](../../docs/automatic-ppl.md#호출-한도와-관측)에 설명한다. 실제 API 호출 없는 회귀에는 1,064개 채널 확보, 중단 재개, 90일 경계, 100회 분석 재개, 댓글 순서/링크 변환, run 간 커서, 검색 할당량과 uploads 분리, 공개 영수증 집계가 포함된다.
-
-### 판정 동시성·Batch 운영
-
-`RESEARCH_ANALYSIS_CONCURRENCY`는 1~8(기본 1)이다. 하나의 coordinator만 SQLite·캐시·호출 원장·공개 영수증을 쓰며 작업자는 불변 본문의 Responses HTTP만 실행한다. 처음 1건으로 실제 RPM/TPM 헤더를 확인하고 관측 한도의 80% 안에서 최대 설정값까지 허용한다. 한도를 모르면 1건씩 처리한다. 응답이 유실된 요청은 `UNKNOWN`으로 보류하며 같은 지문은 최대 실제 제출 3회·의미 보정 1회를 유지한다. SIGTERM은 새 요청을 멈추고 완료 원응답/사용량을 저장하며, 재개 후 동일 원응답을 판정·전송한다. 운영 중지나 임대 실패 후 공개 결과를 전송하지 않는다.
-
-관리자의 발굴·검수 화면에서 **분석만 일시정지/분석 재개**를 사용하면 YouTube 확보와 임대 갱신은 계속한다. `stop`은 전체 작업 중지다. 분석 제어도 Django 권한·감사를 거치며 heartbeat 반영 간격은 최대 30초다. 운영은 Compose에서 CPU 0.75, 메모리 768MiB, PID 128, 종료 대기 180초를 사용한다. 설정 8과 실제 동시 호출 수는 `analysis_concurrency`, `analysis_peak_inflight`로 구분한다.
-
-`RESEARCH_BATCH_ENABLED=true`는 최근 24시간 영상/보정은 즉시 처리하고, 더 오래된 초기 판정에 **한 개의 Batch 그룹**을 병행한다. 첫 그룹은 최대 10건이며 같은 응답 검증과 Django 영수증 접수가 확인된 뒤 `RESEARCH_BATCH_SIZE`(10~1000, 기본 1000)·본문 25MiB 이내로 확대한다. 그룹이 대기하는 동안 나머지 원문은 실시간 판정하므로 공급을 중단하지 않는다. 전체 대기열을 Batch로 전환하는 설정은 아니다. 결과 완료는 제공자의 24시간 처리 창을 따르므로 실시간 8개와 동일한 완료 시간을 보장하지 않는다.
-
-Batch에는 동일 모델·프롬프트·strict schema·연락처/URL 마스킹을 사용한다. 원문 남은 보관 기한이 4일 이하이면 Batch에 보내지 않는다. 입력 파일은 업로드 후 48시간, 결과 파일은 제공자 생성 후 24시간 만료를 명시하며 회수 후 삭제한다. 업로드·생성 intent/호출 UUID를 먼저 저장하고 응답이 유실되면 제공자 목록에서 기존 요청을 찾는다. 불명한 제출을 다시 생성하지 않으며 부분 만료·이미 삭제된 결과는 UNKNOWN으로 보존한다. 유휴 정리도 Batch 원문/body를 원래 기한에 삭제한다. 사용량/반환 모델/tier가 확인된 Batch 호출에만 표준 단가의 0.5를 적용하고, 미확인 비용은 0원으로 기록하지 않는다. 비용·공개 수는 collector 호출 원장과 Django 영수증을 별도로 집계한다.
-
-Batch를 끄면 새 등록/제출을 멈추고 기존 제출의 결과 회수·파일 삭제는 계속한다. 설정을 되돌릴 때 미완료 Batch·호출 또는 회수 대기 원응답이 있으면 이 코드의 회수기를 유지해 정리한 뒤 이전 collector 이미지로 복귀한다. 이전 웹 슬롯은 additive heartbeat 응답을 무시해도 호환된다. 이전 collector는 Batch·원응답 회수 대기를 인식하지 못하므로 미완료 manifest가 있는 공유 볼륨에 동시에/대체 실행하지 않는다.
+실제 GPT 평가는 별도 요청 범위에서 `--predictions` 대신 `--execute`로 실행한다. 합성 사례 통과를 운영 실영상의 정확도로 표현하지 않는다. [평가 도구](collector/advertiser_eval.py)와 [운영·복구](../../deploy/README.md)를 참고한다.
