@@ -41,11 +41,11 @@ QA 비밀번호는 로컬 `.qa-password`에 생성된다. 금융 기록이 있�
 | `scripts/verify-release --base <전체 SHA>` | 선택된 검사·스모크·E2E 실행 |
 | `just check` | 전체 서비스 검사 |
 
-검사는 변경 영향에 맞게 선택하고 같은 내용·환경의 유효한 결과를 재사용한다. DB·인증·권한·금융·배포·검사 실행 경로는 독립 검토를 추가한다. 실제 제공자나 자동 검사로 확인하지 못한 흐름은 별도 QA로 확인한다. 검사 선택의 구현은 [validation_policy.py](scripts/validation_policy.py)에 있다.
+검증 범위와 추가 검토는 변경 영향에 맞게 판단하고 같은 내용·환경의 유효한 결과를 재사용한다. 검사 계획의 구현은 [validation_policy.py](scripts/validation_policy.py)에 있다. 합성 검사는 실제 외부 제공자의 동작을 증명하지 않는다.
 
-운영 릴리스의 비교 기준은 실제 직전 배포 SHA이며 Git 밖의 설정 변경은 `--runtime-config`로 명시한다. `verify-release`가 스모크를 선택하지 않은 결과만으로 웹서비스 배포를 판단하지 않는다.
+운영 릴리스의 비교 기준은 실제 직전 배포 SHA이며 Git 밖의 설정 변경은 `--runtime-config`로 명시한다.
 
-worktree는 Docker 자원을 격리하지 않는다. 검사 도구가 잠금을 관리하며 충돌 종료 코드 75이면 기존 검사 종료 후 다시 실행한다. `E2E_SHARDS=2 scripts/test-e2e ...`로 한 실행 안의 파일을 격리해 나눌 수 있다. 검사 중 같은 자원을 사용하는 개발 서비스를 재구성하지 않는다. 구현은 [test-lock.py](scripts/test-lock.py), [check](scripts/check), [test-e2e](scripts/test-e2e)에 있다.
+worktree 사이의 Docker 자원은 공유되며 검사 도구가 잠금을 관리한다. 충돌 종료 코드 75이면 기존 검사 종료 후 다시 실행한다. `E2E_SHARDS=2 scripts/test-e2e ...`로 한 실행 안의 파일을 격리해 나눌 수 있다. 구현은 [test-lock.py](scripts/test-lock.py), [check](scripts/check), [test-e2e](scripts/test-e2e)에 있다.
 
 포맷은 `just format-backend`·`just format-frontend`, 규칙은 Ruff·ESLint·Prettier 설정을 따른다. 법적 문구를 변경하면 공개 버전을 갱신하고 `python3 scripts/sync-legal-content`로 프런트 사본을 생성한다. 의존성 보안 패치와 잠금은 [package.json](ptr_nextjs/package.json), [patches](ptr_nextjs/patches), [dependency-security.test.mjs](ptr_nextjs/tests/dependency-security.test.mjs)에서 함께 관리한다.
 

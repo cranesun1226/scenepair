@@ -28,7 +28,7 @@ just check-automation
 
 ## 상태와 보존
 
-체크포인트·SQLite·호출 원장·영수증은 공유 연구 볼륨에 보존한다. 운영 중 별도 프로세스로 같은 SQLite를 동시에 쓰지 않는다. `PARTIAL`의 제공자 제한·대기·재시도는 사유를 확인하고 재개하며, 인증·모델 설정 실패는 설정을 고친 뒤 재개한다.
+체크포인트·SQLite·호출 원장·영수증은 공유 연구 볼륨에 보존하며 단일 worker가 상태를 소유한다. `PARTIAL`의 제공자 제한·대기·재시도는 사유를 확인하고 재개하며, 인증·모델 설정 실패는 설정을 고친 뒤 재개한다.
 
 배포 종료는 작업 인계로 처리하고 수동 중지는 명시적인 재개까지 유지한다. Batch를 끄면 새 제출만 중지하고 기존 결과 회수·파일 삭제는 계속한다. 미완료 Batch·원응답 회수 대기가 있으면 이를 이해하지 못하는 이전 collector로 바꾸지 않는다.
 
@@ -45,4 +45,4 @@ PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m automation.
 PYTHONPATH=ptr_django uv run --frozen --project ptr_django python -m automation.collector.advertiser_eval --cases /tmp/ppl-eval/cases.json --predictions /tmp/ppl-eval/predictions.json --output /tmp/ppl-eval/report.json
 ```
 
-실제 GPT 평가는 별도 요청 범위에서 `--predictions` 대신 `--execute`로 실행한다. 합성 사례 통과를 운영 실영상의 정확도로 표현하지 않는다. [평가 도구](collector/advertiser_eval.py)와 [운영·복구](../../deploy/README.md)를 참고한다.
+`--predictions` 대신 `--execute`를 사용하면 실제 GPT API를 호출한다. 합성 사례의 점수와 운영 실영상의 정확도는 구분한다. [평가 도구](collector/advertiser_eval.py)와 [운영·복구](../../deploy/README.md)를 참고한다.
