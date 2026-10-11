@@ -50,7 +50,6 @@ services:
       NEXT_PUBLIC_SENTRY_DSN: ""
       NEXT_PUBLIC_POSTHOG_KEY: ""
   gateway:
-    healthcheck: { interval: 1s, start_period: 5s, start_interval: 1s }
     ports: !override
       - "127.0.0.1:${QA_SITE_PORT:-3300}:3000"
       - "127.0.0.1:${QA_CREATOR_PORT:-3310}:3100"
