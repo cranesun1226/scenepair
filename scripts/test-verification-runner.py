@@ -15,7 +15,16 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class VerificationRunnerTests(unittest.TestCase):
     def invoke(
-        self, *, fail_check=False, runtime_config=False, docs=False, missing=False
+        self,
+        *,
+        fail_check=False,
+        runtime_config=False,
+        docs=False,
+        missing=False,
+        checks_only=False,
+        specs=None,
+        lock_scope="global",
+        tools=False,
     ):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -44,22 +53,34 @@ class VerificationRunnerTests(unittest.TestCase):
                 "commands": [["scripts/check", "frontend-fast"]],
                 "e2e": not docs,
             }
+            if specs is not None:
+                selected["e2e_specs"] = specs
+            if tools:
+                selected.update(
+                    check="tools",
+                    smoke="none",
+                    e2e=False,
+                    commands=[["scripts/check", "tools"]],
+                )
             evidence = Mock()
             evidence.finish.side_effect = lambda result: result
+            factory = Mock(return_value=evidence)
             args = ["verify-release", "--base", "a" * 40]
             if runtime_config:
                 args.append("--runtime-config")
+            if checks_only:
+                args.append("--checks-only")
             with (
                 patch.dict(
                     main.__globals__,
                     ROOT=root,
                     plan=Mock(return_value=selected),
-                    CheckEvidence=Mock(return_value=evidence),
+                    CheckEvidence=factory,
                 ),
                 patch.dict(
                     os.environ,
                     PORTURUN_TEST_LOCK_HELD="1",
-                    PORTURUN_TEST_LOCK_SCOPE="global",
+                    PORTURUN_TEST_LOCK_SCOPE=lock_scope,
                     PORTURUN_TEST_LOCK_FDS="",
                     PLAYWRIGHT_BROWSERS_PATH="/tmp/synthetic-browsers",
                     CHECK_TEST_PROCESSES="2",
@@ -80,6 +101,7 @@ class VerificationRunnerTests(unittest.TestCase):
                 if (root / "options.json").exists()
                 else {}
             )
+            evidence.options = factory.call_args.args[4]
             return result, calls, evidence
 
     def test_failed_check_prevents_smoke_and_browser_execution(self):
@@ -127,6 +149,30 @@ class VerificationRunnerTests(unittest.TestCase):
         result, calls, _ = self.invoke(docs=True)
         self.assertEqual(result, 0)
         self.assertEqual(len(calls), 1)
+
+    def test_development_check_does_not_start_smoke_or_browser_or_claim_release(self):
+        result, calls, evidence = self.invoke(checks_only=True, lock_scope="worktree")
+        self.assertEqual(result, 0)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(evidence.options["release_eligible"])
+        self.assertTrue(evidence.options["checks_only"])
+
+    def test_changed_browser_specs_run_once_and_shared_harness_runs_all_specs(self):
+        for specs in (["chat-stage-b.spec.ts"], []):
+            with self.subTest(specs=specs):
+                result, calls, _ = self.invoke(specs=specs)
+                self.assertEqual(result, 0)
+                self.assertEqual(calls[2][1 : 1 + len(specs)], specs)
+                self.assertNotIn("core-flow.spec.ts", calls[2])
+
+    def test_tools_do_not_need_a_runtime_lock(self):
+        result, calls, _ = self.invoke(tools=True, lock_scope="worktree")
+        self.assertEqual(result, 0)
+        self.assertEqual(calls[0][1:], ["tools"])
+
+    def test_shared_runtime_cannot_use_a_worktree_lock(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.invoke(lock_scope="worktree")
 
 
 if __name__ == "__main__":

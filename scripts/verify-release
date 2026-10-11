@@ -40,6 +40,11 @@ def main():
     parser.add_argument(
         "--runtime-config", action="store_true", help="runtime settings also changed"
     )
+    parser.add_argument(
+        "--checks-only",
+        action="store_true",
+        help="development checks without release smoke or browser tests",
+    )
     args = parser.parse_args()
     try:
         selected = plan(ROOT, args.base)
@@ -53,20 +58,30 @@ def main():
             commands=[["scripts/check", "full", "--build-in-smoke"]],
             previous_sha=selected["base"],
         )
+    if args.checks_only:
+        selected.update(smoke="none", e2e=False, previous_sha=None)
+        selected["commands"] = [
+            [part for part in command if part != "--build-in-smoke"]
+            for command in selected["commands"]
+        ]
     print(json.dumps(selected, ensure_ascii=False, indent=2), flush=True)
     if args.plan:
         return 0
+    shared_runtime = selected["smoke"] != "none" or selected["e2e"]
+    shared_checks = any(
+        command[0] == "scripts/check"
+        and command[1] not in ("tools", "frontend-fast", "backend-lint")
+        for command in selected["commands"]
+    )
     if (
         os.environ.get("PORTURUN_TEST_LOCK_HELD") == "1"
         and os.environ.get("PORTURUN_TEST_LOCK_SCOPE") == "worktree"
-        and (selected["smoke"] != "none" or selected["e2e"])
+        and (shared_runtime or shared_checks)
     ):
         parser.error("릴리스 런타임 검사는 worktree 잠금만으로 실행할 수 없습니다.")
-    if (
-        selected["smoke"] != "none"
-        or selected["e2e"]
-        or selected["check"] not in ("docs", "frontend")
-    ) and os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
+    if (shared_runtime or shared_checks) and os.environ.get(
+        "PORTURUN_TEST_LOCK_HELD"
+    ) != "1":
         tail = [] if args.base else ["--base", selected["base"]]
         os.execv(
             sys.executable,
@@ -95,6 +110,7 @@ def main():
         {
             "plan": selected,
             "runtime_config_changed": args.runtime_config,
+            "checks_only": args.checks_only,
             "release_eligible": selected["smoke"] != "none"
             and not selected["source"]["dirty"],
         },
@@ -114,7 +130,7 @@ def main():
         commands.append(
             [
                 "scripts/test-e2e",
-                "core-flow.spec.ts",
+                *selected.get("e2e_specs", ["core-flow.spec.ts"]),
                 "--project=desktop",
                 "--trace",
                 "retain-on-failure",

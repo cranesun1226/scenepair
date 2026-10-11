@@ -27,7 +27,17 @@ MODES = (
     "frontend-fast",
     "automation",
     "operations",
+    "tools",
 )
+
+
+def tool_checks(run):
+    run("docs.links", [sys.executable, "scripts/check-docs.py"])
+    for path in sorted((ROOT / "scripts").glob("test-*.py")):
+        if path.name != "test-lock.py":
+            run(
+                "checks." + path.stem.removeprefix("test-"), [sys.executable, str(path)]
+            )
 
 
 def main():
@@ -38,7 +48,7 @@ def main():
         if sys.argv[1:2] in (["frontend-fast"], ["backend-lint"])
         else "global"
     )
-    if (
+    if sys.argv[1:2] != ["tools"] and (
         os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1"
         or scope == "global"
         and os.environ.get("PORTURUN_TEST_LOCK_SCOPE") == "worktree"
@@ -178,6 +188,8 @@ def main():
         images.append("operations-check")
     result = 0
     try:
+        if args.mode == "tools":
+            tool_checks(run)
         if args.mode in ("full", "fast"):
             run("docs.links", [sys.executable, "scripts/check-docs.py"])
             run(
@@ -185,7 +197,8 @@ def main():
                 [sys.executable, "scripts/sync-legal-content", "--check"],
             )
             run("policy.ppl", [sys.executable, "scripts/sync-ppl-policy", "--check"])
-        run("compose.config", [*compose, "config", "--quiet"])
+        if images:
+            run("compose.config", [*compose, "config", "--quiet"])
         if frontend:
             run(
                 "frontend.cache",
@@ -199,14 +212,15 @@ def main():
                 ],
             )
         # advertiser-check uses exactly the same source and target as django-check.
-        run("images.build", [*compose, "build", *images])
-        evidence_record.images(
-            [
-                f"{prefix}-{name}"
-                for name in ("django", "next", "operations")
-                if f"{name}-check" in images
-            ]
-        )
+        if images:
+            run("images.build", [*compose, "build", *images])
+            evidence_record.images(
+                [
+                    f"{prefix}-{name}"
+                    for name in ("django", "next", "operations")
+                    if f"{name}-check" in images
+                ]
+            )
         if backend and args.mode != "backend-lint":
             run(
                 "database.start",
@@ -332,20 +346,7 @@ def main():
                 ],
             )
         if operations:
-            run(
-                "operations.routing",
-                [sys.executable, "scripts/test-production-routing.py"],
-            )
-            run(
-                "checks.validation-policy",
-                [sys.executable, "scripts/test-validation-policy.py"],
-            )
-            run(
-                "checks.verification-runner",
-                [sys.executable, "scripts/test-verification-runner.py"],
-            )
-            run("checks.lock", [sys.executable, "scripts/test-test-lock.py"])
-            run("checks.contracts", [sys.executable, "scripts/test-check-tools.py"])
+            tool_checks(run)
             container("operations.test", "operations-check", [])
     except subprocess.CalledProcessError as error:
         result = error.returncode if error.returncode > 0 else 128 - error.returncode
@@ -354,15 +355,16 @@ def main():
     finally:
         # Only the disposable project's DB/Redis volumes are removed; the external
         # Next cache and tool images are retained across checks in this worktree.
-        try:
-            run(
-                "environment.cleanup",
-                [*compose, "down", "--volumes", "--remove-orphans"],
-            )
-        except (subprocess.CalledProcessError, KeyboardInterrupt):
-            print(f"Cleanup failed; project: {project}", file=sys.stderr)
-            if result == 0:
-                result = 1
+        if args.mode != "tools":
+            try:
+                run(
+                    "environment.cleanup",
+                    [*compose, "down", "--volumes", "--remove-orphans"],
+                )
+            except (subprocess.CalledProcessError, KeyboardInterrupt):
+                print(f"Cleanup failed; project: {project}", file=sys.stderr)
+                if result == 0:
+                    result = 1
         result = evidence_record.finish(result)
         print(f"Check metrics: {env['PORTURUN_TIMING_FILE']}", flush=True)
         elapsed = round(time.perf_counter() - started, 3)

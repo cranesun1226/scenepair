@@ -38,10 +38,13 @@ QA 비밀번호는 로컬 `.qa-password`에 생성된다. 금융 기록이 있�
 | `just test-backend <모듈>` | 지정한 Django 테스트 |
 | `scripts/test-e2e <파일> --project desktop` | 격리 DB와 합성 계정의 브라우저 검사 |
 | `scripts/validation-plan --base <전체 SHA>` | 변경별 검사 계획 |
+| `just verify --base <전체 SHA>` | 개발 중 선택된 정적·단위 검사 |
 | `scripts/verify-release --base <전체 SHA>` | 선택된 검사·스모크·E2E 실행 |
 | `just check` | 전체 서비스 검사 |
 
 검증 범위와 추가 검토는 변경 영향에 맞게 판단하고 같은 내용·환경의 유효한 결과를 재사용한다. 검사 계획의 구현은 [validation_policy.py](scripts/validation_policy.py)에 있다. 합성 검사는 실제 외부 제공자의 동작을 증명하지 않는다.
+
+Python·JS/TS·CSS는 구문과 검사 지시문이 같으면 주석·포맷 변경으로 처리한다. 새 파일·삭제·실행 권한·지시문 변경은 검사를 유지하며, 웹 구문 분석에는 로컬 프런트 의존성을 사용한다. 단위 테스트·개발 도구만 바뀌면 운영 스모크를 생략하고, E2E 파일 변경은 해당 파일을 실행한다. 공용 E2E 설정·fixture 변경은 브라우저 전체 검사를 선택한다.
 
 운영 릴리스의 비교 기준은 실제 직전 배포 SHA이며 Git 밖의 설정 변경은 `--runtime-config`로 명시한다.
 

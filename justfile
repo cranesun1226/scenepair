@@ -152,6 +152,9 @@ check:
 validation-plan *args:
     scripts/validation-plan {{args}}
 
+verify *args:
+    scripts/verify-release --checks-only {{args}}
+
 # 선택된 검사를 잠금 대기 후 한 번 순차 실행한다.
 verify-release *args:
     scripts/verify-release {{args}}
