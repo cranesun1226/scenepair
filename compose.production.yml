@@ -6,7 +6,16 @@ services:
     init: true
     # 쿼리별 통계를 pg_stat_statements로 모은다. 파라미터는 정규화되어 기록된다.
     # preload 변경은 DB 재시작 후 적용되므로 점검 시간에 별도 반영한다.
-    command: postgres -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all
+    command: >-
+      postgres -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all
+      -c shared_buffers=${POSTGRES_SHARED_BUFFERS:-128MB}
+      -c effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-4GB}
+      -c work_mem=${POSTGRES_WORK_MEM:-4MB}
+      -c maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-64MB}
+      -c autovacuum_work_mem=${POSTGRES_AUTOVACUUM_WORK_MEM:-64MB}
+      -c effective_io_concurrency=${POSTGRES_EFFECTIVE_IO_CONCURRENCY:-1}
+      -c random_page_cost=${POSTGRES_RANDOM_PAGE_COST:-4}
+    shm_size: ${POSTGRES_SHM_SIZE:-64m}
     logging:
       driver: json-file
       options: {max-size: 10m, max-file: "3"}

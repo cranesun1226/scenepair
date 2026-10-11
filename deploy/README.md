@@ -21,6 +21,8 @@ scripts/production deploy
 
 ## 복구
 
+4 vCPU·8GB 호스트의 웹·DB 프로필은 [환경 예시](production.env.example)의 `WEB_CONCURRENCY`·`DB_POOL_*`·`POSTGRES_*`로 지정한다. 기본 웹 프로세스 수는 2개로 유지한다. DB 풀은 프로세스별이므로 두 슬롯과 worker의 최대 연결 합계를 PostgreSQL `max_connections`보다 낮게 둔다. DB 메모리와 공유 메모리 변경은 DB 컨테이너를 재시작한다. 최신 백업을 확인하고 작업자를 정지한 점검 시간에 DB 설정을 적용한 뒤 정상 배포한다. 공개 집계의 단일·동시 조회 시간과 요청 실패, 메모리 여유를 전후에 확인한다. DB 설정은 앱 슬롯 rollback과 별도로 원복해야 한다.
+
 앱 문제는 `scripts/production status`로 상태를 확인한 뒤 호환되는 이전 슬롯에 `scripts/production rollback`한다. DB는 자동으로 되돌리지 않는다. 인증·금융·공식 검수·로고·수집기 호환성은 배포 스크립트의 검사 결과를 따른다.
 
 DB·배포 호환성을 변경하면 `just verify --compatibility --base <실제 직전 운영 SHA>`로 이전 코드의 배포·현재 마이그레이션·왕복 롤백·백업 복원을 확인한다. 일반 기능 변경은 관련 테스트를 사용한다.
