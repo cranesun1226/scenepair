@@ -124,6 +124,7 @@ class Command(BaseCommand):
                 )
                 CollaborationProfile.objects.create(channel=onboarding_channel)
             self._scenarios(business, channel, users, now)
+            self._ppl_categories(users["operator"], now)
             # 종료된 합성 보강 결과만 준비한다. 작업자가 실행할 대기/활성 작업은 만들지 않는다.
             for status, reason in [
                 (CollectionJob.Status.PARTIAL, "budget_exhausted"),
@@ -228,6 +229,10 @@ class Command(BaseCommand):
         ).delete()
         OperatorAlert.objects.filter(offer__in=offers).delete()
         offers.delete()
+        from automation.models import AutomaticBrand, AutomaticEvidence
+
+        AutomaticEvidence.objects.filter(evidence__entry__in=entries).delete()
+        AutomaticBrand.objects.filter(company__in=entries).delete()
         entries.delete()
         Channel.objects.filter(user__in=creator_users).delete()
         BusinessAccount.objects.filter(user__in=business_users).delete()
@@ -618,3 +623,79 @@ class Command(BaseCommand):
         QuickPhrase.objects.create(
             user=business_user, surface="business", text="일정을 확인하겠습니다."
         )
+
+    def _ppl_categories(self, operator, now):
+        from automation.models import AutomaticBrand, AutomaticEvidence, VideoSnapshot
+        from automation.youtube_advertiser_contract import VERSION, observed_identity
+        from matching.models import AdvertisingCandidate
+
+        for number, (label, product) in enumerate(
+            [
+                ("뷰티", "QA 선크림"),
+                ("보험", "QA 보험 리모델링"),
+                ("통신", "QA 여행 eSIM 요금제"),
+            ]
+        ):
+            name = f"QA 분야 {label}"
+            channel_id = f"qa-category-{number}"
+            identity = observed_identity(name, [], channel_id)
+            entry = CompanyDirectoryEntry.objects.create(
+                name=name,
+                origin="YOUTUBE",
+                observed_identity_key=identity,
+                logo_required=False,
+                created_by=operator,
+            )
+            candidate, _ = AdvertisingCandidate.objects.get_or_create(
+                video_id=f"QA_FIELD00{number}",
+                defaults={
+                    "url": f"https://www.youtube.com/watch?v=QA_FIELD00{number}",
+                    "imported_by": operator,
+                },
+            )
+            if candidate.imported_by_id != operator.pk:
+                raise CommandError("분야 검증 후보의 QA 소유권을 확인할 수 없습니다.")
+            excerpt = f"{name} 유료광고입니다. {product}를 소개합니다."
+            VideoSnapshot.objects.update_or_create(
+                candidate=candidate,
+                defaults={
+                    "channel_id": channel_id,
+                    "available": True,
+                    "paid_promotion": True,
+                    "fetched_at": now,
+                    "expires_at": now + timedelta(days=30),
+                    "payload": {"description": excerpt},
+                },
+            )
+            evidence = CompanyAdvertisingEvidence.objects.create(
+                entry=entry,
+                candidate=candidate,
+                source="YOUTUBE",
+                url=candidate.url,
+                title=f"QA 분야 {label} 영상",
+                channel_name="QA 분야 검증 채널",
+                published_on=now.date(),
+                checked_on=now.date(),
+            )
+            brand = AutomaticBrand.objects.create(
+                identity_key=identity,
+                brand=name,
+                company=entry,
+                verified_at=now,
+                expires_at=now + timedelta(days=30),
+            )
+            AutomaticEvidence.objects.create(
+                evidence=evidence,
+                candidate=candidate,
+                brand=brand,
+                product=product,
+                excerpt=excerpt,
+                keywords=[label],
+                source_field="description",
+                policy_version=VERSION,
+                verified_at=now,
+                expires_at=now + timedelta(days=30),
+            )
+            transition_entries(
+                operator, CompanyDirectoryEntry.objects.filter(pk=entry.pk), "publish"
+            )

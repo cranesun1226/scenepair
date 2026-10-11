@@ -270,7 +270,7 @@ export function CompanyList({
   const listBusy = !filters.videos && (loading || !!error);
   const disabled = (company: Advertiser) =>
     listBusy || (!company.contact_thread && (!activeChannel || !company.eligible));
-  // 홈의 "이 브랜드에 제안하기"로 들어오면 상세와 목록 상태를 확인한 뒤 바로 제안 작성을 연다.
+  // 홈의 "이 광고주에게 제안하기"로 들어오면 상세와 목록 상태를 확인한 뒤 바로 제안 작성을 연다.
   // 의도는 처음 연 광고주에게만 적용하고, 그 상세를 불러오지 못하면 버린다.
   const proposeIntent = useRef(
     typeof window !== "undefined" &&

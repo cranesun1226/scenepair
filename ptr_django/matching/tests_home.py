@@ -655,6 +655,8 @@ class HomeTests(TestCase):
         data = self.client.get("/api/matching/home/").json()
         market = data["market"]
         self.assertEqual(market["videos"], 2)
+        self.assertEqual(market["advertisers"], 1)
+        self.assertEqual(market["channels"], 0)
         self.assertEqual(market["undated_videos"], 1)
         self.assertEqual(market["published_from"], (old - timedelta(days=1)).isoformat())
         self.assertEqual(market["brands"][0]["channels"], 0)
@@ -692,9 +694,56 @@ class HomeTests(TestCase):
         self.assertEqual(market["brands"][0]["channels"], 2)
         self.assertEqual(market["brands"][0]["videos"], 3)
         self.assertEqual(market["brands"][0]["unknown_channel_videos"], 0)
+        self.assertEqual(market["channels"], 2)
         self.assertEqual(
             self.client.get("/api/matching/videos/", {"q": "이름 B"}).json()["total"], 1
         )
+
+    def test_market_summary_deduplicates_entities_beyond_the_top_five(self):
+        from automation.models import VideoSnapshot
+
+        entries = []
+        snapshots = []
+        for index in range(7):
+            video_id = f"SUMMARY000{index}"
+            entry, (item,) = self.company(
+                f"집계 광고주 {index}", [(video_id, "같은 채널명", self.today)]
+            )
+            entries.append(entry)
+            if index == 6:
+                continue  # ID 없는 채널은 이름만으로 세지 않는다.
+            candidate = AdvertisingCandidate.objects.create(video_id=video_id, url=item.url)
+            snapshots.append(
+                VideoSnapshot.objects.create(
+                    candidate=candidate,
+                    channel_id=f"summary-channel-{index % 3}",
+                    fetched_at=timezone.now(),
+                    expires_at=timezone.now() + timedelta(days=30),
+                )
+            )
+            item.candidate = candidate
+            item.save()
+        # 여러 광고주가 같은 영상을 쓰거나 URL 형태가 달라도 영상·채널은 한 번만 센다.
+        CompanyAdvertisingEvidence.objects.create(
+            entry=entries[-1],
+            candidate=snapshots[0].candidate,
+            source="YOUTUBE",
+            url="https://youtu.be/SUMMARY0000",
+            title="함께 등장",
+            published_on=self.today,
+            checked_on=self.today,
+        )
+        self.company("비공개 광고주", [("SUMMARY0007", "비공개", self.today)], False)
+        self.company("영상 없는 광고주")
+        market = self.client.get("/api/matching/home/?section=insights").json()["market"]
+        self.assertEqual(len(market["brands"]), 5)
+        self.assertEqual((market["videos"], market["advertisers"], market["channels"]), (7, 7, 3))
+        # 만료된 ID는 전체 집계에서도 빠지고 수동 공개 이력의 영상 수는 유지된다.
+        VideoSnapshot.objects.filter(channel_id="summary-channel-0").update(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+        market = self.client.get("/api/matching/home/?section=insights").json()["market"]
+        self.assertEqual((market["videos"], market["advertisers"], market["channels"]), (7, 7, 2))
 
     def test_topic_results_match_normalized_counts_and_keep_other_brands(self):
         _, automatic = self.observed_company()
@@ -714,3 +763,57 @@ class HomeTests(TestCase):
             self.client.get("/api/matching/videos/", {"topic": topic["keyword"]}).json()["total"], 0
         )
         self.assertEqual(self.client.get("/api/matching/home/").json()["market"]["topics"], [])
+
+    def test_category_counts_filter_and_search_share_current_relation_classification(self):
+        entry, automatic = self.observed_company()
+        automatic.product = "맞춤형 보험 리모델링"
+        automatic.excerpt = "영상에서 나온 이름 맞춤형 보험 리모델링 광고"
+        automatic.keywords = ["보험", "리모델링", "할인"]
+        automatic.save()
+        snapshot = automatic.candidate.research_snapshot
+        snapshot.payload = {"description": automatic.excerpt}
+        snapshot.save()
+        other, _ = self.company("다른 광고주", [("OBSERVE0001", "제작자", self.today)])
+        categories = self.client.get("/api/matching/home/?section=insights").json()["market"][
+            "categories"
+        ]
+        self.assertEqual(len(categories), 28)
+        fields = {row["id"]: row for row in categories}
+        self.assertEqual(fields["insurance"]["videos"], 1)
+        self.assertEqual(fields["insurance"]["channels"], 1)
+        self.assertEqual(fields["interiors"]["videos"], 0)
+        for query, count in [
+            ("category:insurance", 1),
+            ("category:interiors", 0),
+            ("category:unknown", 0),
+            ("보험", 1),
+        ]:
+            result = self.client.get("/api/matching/videos/", {"topic": query}).json()
+            self.assertEqual(result["total"], count)
+            if query == "category:insurance":
+                self.assertEqual(result["videos"][0]["advertiser"]["id"], str(entry.pk))
+                self.assertEqual(
+                    {row["id"] for row in result["videos"][0]["advertisers"]},
+                    {str(entry.pk), str(other.pk)},
+                )
+        self.assertEqual(
+            self.client.get(
+                "/api/matching/videos/", {"topic": "category:insurance", "q": "없는 검색어"}
+            ).json()["total"],
+            0,
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/matching/videos/", {"topic": "category:insurance", "q": "제작자"}
+            ).json()["total"],
+            1,
+        )
+        automatic.active = False
+        automatic.save()
+        categories = self.client.get("/api/matching/home/?section=insights").json()["market"][
+            "categories"
+        ]
+        self.assertEqual(next(row for row in categories if row["id"] == "insurance")["videos"], 0)
+        self.assertEqual(
+            self.client.get("/api/matching/videos/?topic=category:insurance").json()["total"], 0
+        )

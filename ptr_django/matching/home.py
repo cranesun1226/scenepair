@@ -11,6 +11,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
+from automation.ppl_categories import PREFIX, classify_relation
 from creators.views import require_verified_creator
 
 from .advertisers import evidence_data, logo_url, visible_advertisers, visible_ppl_q
@@ -98,6 +99,7 @@ def feed_evidence(entries=None):
             "automatic_context__brand_id",
             "automatic_context__brand__brand",
             "automatic_context__product",
+            "automatic_context__excerpt",
             "automatic_context__keywords",
             "automatic_context__source_links",
             "automatic_context__promoted_names",
@@ -120,10 +122,28 @@ def feed_evidence(entries=None):
     )
 
 
-def video_item(items):
+def video_item(items, category=""):
     """한 영상의 공개 광고주를 전부 보존하되 같은 기업의 여러 홍보명은 한 행으로."""
     from .search import KEYWORD_CHIPS
 
+    if category:
+
+        def matches(item):
+            automatic = getattr(item, "automatic_context", None)
+            return bool(
+                item.metadata_current
+                and automatic
+                and category
+                in classify_relation(
+                    product=automatic.product,
+                    keywords=automatic.keywords,
+                    excerpt=automatic.excerpt,
+                    brand=automatic.brand.brand,
+                    promoted_names=automatic.promoted_names,
+                )
+            )
+
+        items = sorted(items, key=lambda item: not matches(item))
     first = items[0]
     data = evidence_data(first)
     advertisers = {}
@@ -331,7 +351,7 @@ def home_view(request):
 @surface_api("creator")
 @require_GET
 def video_search_view(request):
-    """키워드·제품·브랜드·채널로 찾은 PPL. 주제 선택은 집계와 같은 정확한 키워드 일치다."""
+    """키워드·제품·브랜드·채널로 찾은 PPL. 분야 선택은 집계와 같은 광고 관계 분류다."""
     from .discovery import parse_page
     from .home_candidates import current_video_groups
 
@@ -358,7 +378,10 @@ def video_search_view(request):
     )
     return JsonResponse(
         {
-            "videos": [video_item(items) for items in groups],
+            "videos": [
+                video_item(items, topic[len(PREFIX) :] if topic.startswith(PREFIX) else "")
+                for items in groups
+            ],
             "total": total,
             "limit": limit,
             "offset": offset,

@@ -5,12 +5,29 @@ from collections import defaultdict
 from django.utils import timezone
 
 from automation.automatic_contract import keyword_key
+from automation.ppl_categories import CATEGORIES, CATEGORY_IDS, PREFIX, classify_relation
 
 from .ppl import canonical_evidence
 from .search import keyword_spelling
 
 
 def topic_video_ids(evidence, topic):
+    if topic.startswith(PREFIX):
+        category = topic[len(PREFIX) :]
+        if category not in CATEGORY_IDS:
+            return set()
+        return {
+            row[0]
+            for row in category_relations(evidence)
+            if category
+            in classify_relation(
+                product=row[1],
+                keywords=row[2] or [],
+                excerpt=row[3] or "",
+                brand=row[4] or "",
+                promoted_names=row[5] or [],
+            )
+        }
     key = keyword_key(topic)
     return {
         video_id
@@ -22,12 +39,57 @@ def topic_video_ids(evidence, topic):
     }
 
 
+def category_relations(evidence):
+    return (
+        canonical_evidence(evidence)
+        .filter(metadata_current=True, automatic_context__isnull=False)
+        .order_by()
+        .values_list(
+            "_video_id",
+            "automatic_context__product",
+            "automatic_context__keywords",
+            "automatic_context__excerpt",
+            "automatic_context__brand__brand",
+            "automatic_context__promoted_names",
+            "candidate__research_snapshot__channel_id",
+        )
+        .iterator(chunk_size=1000)
+    )
+
+
+def category_counts(evidence):
+    videos = defaultdict(set)
+    channels = defaultdict(set)
+    for video_id, product, keywords, excerpt, brand, names, channel in category_relations(evidence):
+        for category in classify_relation(
+            product=product or "",
+            keywords=keywords or [],
+            excerpt=excerpt or "",
+            brand=brand or "",
+            promoted_names=names or [],
+        ):
+            videos[category].add(video_id)
+            if channel:
+                channels[category].add(channel)
+    return [
+        {
+            "id": row["id"],
+            "label": row["label"],
+            "default": row["default"],
+            "videos": len(videos[row["id"]]),
+            "channels": len(channels[row["id"]]),
+        }
+        for row in CATEGORIES
+    ]
+
+
 def market_data(evidence, *, user):
     from .home import visible_briefs
 
     now = timezone.now()
     brands = {}
     videos = set()
+    channels = set()
     dated = {}
     topics = defaultdict(set)
     spellings = defaultdict(set)
@@ -75,6 +137,7 @@ def market_data(evidence, *, user):
             else ""
         )
         if channel_id:
+            channels.add(channel_id)
             brand["channels"].add(channel_id)
             brand["known"].add(video_id)
         else:
@@ -131,6 +194,8 @@ def market_data(evidence, *, user):
     )[:12]
     return {
         "videos": len(videos),
+        "advertisers": len(brands),
+        "channels": len(channels),
         "published_from": min(dated.values()) if dated else None,
         "published_to": max(dated.values()) if dated else None,
         "undated_videos": len(videos - dated.keys()),
@@ -138,6 +203,8 @@ def market_data(evidence, *, user):
         "brands": public_rows(by_channels),
         "brands_by_videos": public_rows(by_videos),
         "topics": keywords,
+        "categories": category_counts(evidence),
+        "category_version": 1,
         "activity": [
             {"month": month, "videos": len(found)} for month, found in sorted(months.items())
         ],

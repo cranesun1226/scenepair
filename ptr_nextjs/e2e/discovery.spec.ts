@@ -294,7 +294,7 @@ test("advertiser search details and proposal preserve the result context without
   await page.goForward();
   await expect(back).toBeVisible();
   const proposal = page.getByRole("dialog", { name: /역제안/ });
-  await panel.getByRole("button", { name: "이 브랜드에 제안하기" }).click();
+  await panel.getByRole("button", { name: "이 광고주에게 제안하기" }).click();
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
   await proposal.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(back).toBeVisible();
