@@ -112,7 +112,6 @@ export function PplPriceRows({
   value: Record<string, string>;
   onChange: (value: Record<string, string>) => void;
   disabled?: boolean;
-  /** 가입 단계는 형식마다 카드로 켜고 끈다. 콘솔 설정은 기본 표를 쓴다. */
   variant?: "cards";
 }) {
   const [focusCode, setFocusCode] = useState("");

@@ -46,7 +46,6 @@ function CardMedia({ item, onOpen }: { item: PplVideo; onOpen: (origin: HTMLElem
   );
 }
 
-/** 한 영상에 확인된 광고주들을 함께 보여 주고, 제안은 선택한 광고주로 이어 간다. */
 export function PplVideoCard({
   item,
   selectedAdvertiserId,

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** Static placeholders retain the final layout; one live status describes the work. */
 export function LoadingState({
   label,
   children,

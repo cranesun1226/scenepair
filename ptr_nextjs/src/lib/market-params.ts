@@ -1,5 +1,3 @@
-/** 탐색 필터·페이지와 URL 쿼리의 변환. 순수 함수만 두어 단위 테스트한다. */
-
 export const MARKET_PARAM_KEYS = ["q", "ppl", "min", "max", "sort", "hide", "page"];
 
 export type MarketUrlState = {
@@ -12,12 +10,10 @@ export type MarketUrlState = {
   page: number;
 };
 
-/** 검색어. 앞뒤 공백을 떼고 서버 상한(120자)으로 자른다. */
 export function parseKeywordParam(value: string | null): string {
   return (value || "").trim().slice(0, 120);
 }
 
-/** PPL 다중 선택. 허용 코드만 순서대로, 중복 제거. */
 export function parsePplParams(values: string[], allowed: string[]): string[] {
   const picked: string[] = [];
   for (const value of values) {
@@ -26,13 +22,11 @@ export function parsePplParams(values: string[], allowed: string[]): string[] {
   return picked;
 }
 
-/** 금액 입력. 숫자 문자열만 살리고 앞 0을 정리한다. */
 export function parseAmountParam(value: string | null): string {
   const trimmed = (value || "").trim();
   return /^\d{1,15}$/.test(trimmed) ? String(Number(trimmed)) : "";
 }
 
-/** 금액 범위. 최대가 최소보다 작으면 최대를 버린다. */
 export function parseRangeParams(
   minRaw: string | null,
   maxRaw: string | null,
@@ -43,7 +37,6 @@ export function parseRangeParams(
   return { min, max };
 }
 
-/** 정렬. 허용 목록 밖이면 기본값. */
 export function parseOrderingParam(
   value: string | null,
   allowed: string[],
@@ -58,13 +51,11 @@ export function parseFlagParam(value: string | null): boolean {
   return ["1", "true"].includes((value || "").trim().toLowerCase());
 }
 
-/** 1-based 페이지. 무효하면 1. */
 export function parsePageParam(value: string | null): number {
   const page = Number((value || "").trim());
   return Number.isInteger(page) && page >= 1 ? page : 1;
 }
 
-/** URL에서 인플루언서 탐색 조건을 읽는다. */
 export function readMarketParams(
   search: URLSearchParams,
   orderings: string[],
@@ -105,7 +96,6 @@ function composeParams(
   return params;
 }
 
-/** 상태를 URL에 쓴다. 기본값은 생략하고 범위 밖 키는 손대지 않는다. */
 export function writeMarketParams(
   url: URL,
   state: MarketUrlState,

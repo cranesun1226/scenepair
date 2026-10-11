@@ -10,7 +10,6 @@ import { guardChatNavigation as guardNavigation, useFormProtection } from "./use
 import { ChatIcon } from "./chat-icon";
 import { useDialog } from "./use-dialog";
 
-/** 넓은 화면에서는 대화와 나란히, 좁은 화면에서는 포커스를 제한하는 전체 시트. */
 export function ContextPanel({
   title,
   onClose,

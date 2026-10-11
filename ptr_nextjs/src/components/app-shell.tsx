@@ -109,9 +109,7 @@ function NavIcon({ tabKey }: { tabKey: string }) {
 type AppChrome = {
   role: ConsoleRole;
   userName: string;
-  /** 역할 정체성 이름(채널명·광고주명). 없으면 userName으로 폴백한다. */
   identityName?: string;
-  /** 정체성 아바타 사진 URL. 없으면 이니셜 폴백을 쓴다. */
   avatarUrl?: string;
   busy: boolean;
   ready?: boolean;
@@ -119,7 +117,6 @@ type AppChrome = {
   navigation?: { value: string; onChange: (key: string) => void };
 };
 
-/** 사이드바 하단 정체성 행: 채널명·광고주명을 앞에, 로그인 이름을 뒤에 둔다. */
 function AccountMenu({
   chrome,
   navigation,
@@ -288,7 +285,6 @@ export function SessionLoading({ error, label }: { error?: string; label: string
   );
 }
 
-/** 좌측 내비·중앙 본문·우측 업무 레일. 다른 탭은 기존 2영역 셸을 유지한다. */
 export function AppShell({
   alert,
   status,
@@ -304,7 +300,6 @@ export function AppShell({
   alert?: string;
   status?: string;
   chrome?: AppChrome;
-  /** 좌측 패널의 채팅 목록 슬롯. 앱이 ChatPanelList를 내려준다. */
   panel?: ReactNode;
   children: ReactNode;
 }) {
@@ -328,7 +323,6 @@ export function AppShell({
   const firstMenuItemRef = useRef<HTMLButtonElement>(null);
   const navigation = chrome?.navigation;
   const role = chrome?.role;
-  /** 설정은 아바타 메뉴로만 진입한다. tab 키·URL은 그대로 둔다. */
   const sections = role ? CONSOLE_NAV[role].filter((section) => section.id !== "settings") : [];
   const meta = role && navigation ? consoleTabMeta(role, navigation.value) : undefined;
   const searchFocusPending = useRef(false);
@@ -674,5 +668,3 @@ export function AppShell({
     </ConsoleContextHost>
   );
 }
-
-/** 계정 요약, 알림과 계정 관리를 같은 순서로 제공한다. */

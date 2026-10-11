@@ -4,7 +4,6 @@ import { ContextPanel } from "./chat-detail-panel";
 import { FeeRangePicker } from "./fee-range";
 import { LoadingState } from "./loading-state";
 
-/** API 상태를 추측하지 않고, 로딩 중에도 탐색 조건의 위치를 유지한다. */
 export function DiscoveryFilterLoading({ creator = false }: { creator?: boolean }) {
   return (
     <ContextPanel open={false} title="탐색 조건" onClose={() => {}} autosave>

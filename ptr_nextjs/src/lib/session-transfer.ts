@@ -1,7 +1,6 @@
 import type { CreatorSession } from "./creator-api";
 import type { BusinessSession } from "./matching-api";
 
-/** 미들웨어가 SSR에 초기 세션을 전달할 때 쓰는 내부 요청 헤더. */
 export const SESSION_HEADER = "x-porturun-session";
 
 /** 클라이언트가 보낸 내부 세션 헤더를 제거한 뒤 프록시가 조회한 값만 전달한다. */
@@ -19,7 +18,6 @@ export function sessionEndpointForSurface(
   return null;
 }
 
-/** 로그인했지만 운영 승인이 없어 상담 대기 퍼널을 보여야 하는 광고주 세션인지 확인한다. */
 export function needsBusinessVerification(session: BusinessSession) {
   return session.user !== null && session.business !== null && !session.business.verified;
 }
@@ -90,7 +88,6 @@ export type ParsedSetCookie = {
   };
 };
 
-/** Django가 내려준 Set-Cookie 한 줄을 Next 응답 쿠키로 옮기기 위해 파싱한다. */
 export function parseSetCookie(header: string): ParsedSetCookie | null {
   const parts = header
     .split(";")

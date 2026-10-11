@@ -1,4 +1,3 @@
-/* 기존 콘솔 토큰과 좌측 목록의 여백을 공유하는 우측 업무 영역. */
 .chat-detail-panel {
   flex-basis: 320px;
   width: 320px;
@@ -325,7 +324,6 @@
   }
 }
 
-/* 좌측 navigation와 같은 앱 셸의 오른쪽 레일. 내부 목록/card 너비와 분리한다. */
 .console-context-rail {
   min-width: 0;
 }
@@ -397,7 +395,6 @@
   }
 }
 
-/* 레일 안에서는 제목·내용·구분선이 같은 시작선을 사용한다. */
 .console-context-rail .chat-detail-heading {
   padding: 18px 18px;
 }
@@ -467,7 +464,6 @@
   justify-content: flex-start;
 }
 
-/* 모바일 시트의 필터는 본문 시작선에 맞추고 짧은 안내를 한 그룹으로 읽게 한다. */
 .chat-detail-panel--modal .discovery-filter-body {
   align-items: stretch;
   gap: 12px;
@@ -479,7 +475,6 @@
   margin-top: 4px;
 }
 
-/* 읽는 요약은 레일에, 긴 작업은 배경을 잠그는 넓은 대화상자에 둔다. */
 .chat-detail-panel--task {
   position: fixed;
   inset: 24px;

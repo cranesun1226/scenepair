@@ -6,7 +6,6 @@ import { LandingIcon } from "./landing-parts";
 export type StoryTone = "lime" | "rose" | "amber" | "green";
 export type StoryRow = { initial: string; tone: StoryTone; name: string; detail: string };
 export type Story = {
-  /** 보조기기가 읽는 예시 화면 요약. */
   summary: string;
   list: { title: string; badge: string; action: string; rows: StoryRow[] };
   offer: { label: string; type: string; detail: string; amount: number; note: string };
@@ -24,7 +23,6 @@ export type Story = {
 const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
 const delay = (seconds: number) => ({ "--story-delay": `${seconds}s` }) as CSSProperties;
 
-/** 숫자마다 0부터 목표 자리까지 굴린다. 동작 감소 설정에서는 처음부터 목표값을 보인다. */
 function Odometer({ value, start }: { value: number; start: number }) {
   const chars = [...value.toLocaleString("ko-KR")];
   return (
@@ -59,7 +57,6 @@ function Odometer({ value, start }: { value: number; start: number }) {
 const CYCLE_MS = 8000;
 const EXIT_MS = 450;
 
-/** 첫 화면 예시. 화면에 보일 때만 반복하고, 키보드로 멈출 수 있다. 동작 감소 설정에서는 멈춘 화면이다. */
 export function LandingStory({ story }: { story: Story }) {
   const [run, setRun] = useState(0);
   const [paused, setPaused] = useState(false);

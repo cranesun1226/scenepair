@@ -14,7 +14,6 @@ import { GateAccountActions } from "./gate-account";
 import { IdentityAvatar } from "./identity-avatar";
 import { Select } from "./ui";
 
-/** 채널 연결 다음의 독립된 마지막 가입 단계. 저장 후 탐색으로 이어진다. */
 export function CreatorOnboarding({
   channels,
   channelId,
@@ -241,7 +240,6 @@ export function CreatorOnboarding({
   );
 }
 
-/** 입력 중인 단가가 광고주 탐색에서 어떻게 보이는지 미리 보여 준다. */
 function PricePreview({ channel, prices }: { channel?: Channel; prices: Record<string, string> }) {
   const title = channel ? channelTitle(channel) : "내 채널";
   const rows = PPL_TYPES.filter((type) => Number(prices[type.value]) > 0);

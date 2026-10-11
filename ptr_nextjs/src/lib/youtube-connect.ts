@@ -1,6 +1,5 @@
 import { ApiError, message, responseErrorCode } from "./creator-api.ts";
 
-/** 시작 요청의 오류는 화면에 남기고, 성공한 Google 인증 주소만 반환한다. */
 export async function startYouTubeConnection(data: FormData, csrf: string): Promise<string> {
   const response = await fetch("/api/auth/youtube/start/", {
     method: "POST",

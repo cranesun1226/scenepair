@@ -1,7 +1,6 @@
 @import "./discovery.css";
 @import "./tokens.css";
 
-/* 직접 거래와 탐색 목록. */
 .page-header-actions {
   display: flex;
   justify-content: flex-end;
@@ -107,7 +106,6 @@
 .market-item.selected {
   background: var(--selection);
 }
-/* 내 의뢰: 좁은 화면에서는 목록 또는 상세 하나만 보여주고, 넓은 화면에서 목록·상세 2열로 둔다. */
 .market-layout {
   display: block;
 }
@@ -576,7 +574,6 @@
     width: auto;
   }
 }
-/* 목록·상세가 나란히 보이는 구간에서는 복귀 버튼이 할 일이 없으므로 숨긴다. */
 @media (min-width: 901px) {
   .market-layout .market-back {
     display: none;
@@ -698,7 +695,6 @@ strong {
   letter-spacing: 0;
 }
 
-/* 하단: 약관 링크 → 사업자 정보 → 저작권. 세 줄 모두 왼쪽 정렬, 같은 간격을 쓴다. */
 .site-footer {
   width: min(1120px, calc(100% - 48px));
   margin-inline: auto;
@@ -762,7 +758,6 @@ strong {
   }
 }
 
-/* 서비스 진입과 채널 분석 화면의 공통 요소. 색·반경·그림자는 tokens.css를 쓴다. */
 button,
 input,
 select {
@@ -802,7 +797,6 @@ button:disabled {
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-/* 각 항목 앞에 얇은 세로선을 두고, 줄 맨 앞에 오는 선은 바깥 상자에서 잘라 낸다. */
 .site-footer-info {
   overflow: hidden;
 }
@@ -1112,7 +1106,6 @@ button:disabled {
 .button.danger:hover:not(:disabled) {
   background: var(--danger-soft);
 }
-/* 공용 패턴: 섹션 머리말(제목·설명·동작 한 묶음)과 게이트 계정 영역. */
 .section-header {
   display: flex;
   align-items: flex-end;
@@ -1142,7 +1135,6 @@ button:disabled {
 .gate-account {
   margin-top: 20px;
 }
-/* 내 의뢰 머리말 동작: 좁은 화면에서 버튼을 한 줄 가득 둔다. */
 .creator-market > .section-header .button {
   width: 100%;
 }
@@ -1310,7 +1302,6 @@ select {
   color: var(--ink);
   background: var(--selection);
 }
-/* L2 서브 탭 (Pill / Segmented 스타일) */
 .tabs--pill {
   display: inline-flex;
   align-items: center;
@@ -1489,7 +1480,6 @@ select {
     font-size: 22px;
   }
 }
-/* 공용 머리말을 쓰는 보고서 섹션: 안쪽 제목 여백이 두 번 잡히지 않게 둔다. */
 .report-section > .section-header h2 {
   margin: 0;
 }
@@ -1758,7 +1748,6 @@ td a {
   flex-shrink: 0;
   object-fit: cover;
 }
-/* 광고주 인증과 비공개 운영 매칭 */
 .matching-section {
   margin-block: 36px 48px;
 }
@@ -2170,7 +2159,6 @@ td a {
 .creator-matching {
   text-align: left;
 }
-/* 커스텀 컨트롤: 체크박스 */
 input[type="checkbox"].check {
   appearance: none;
   flex: 0 0 18px;
@@ -2206,7 +2194,6 @@ input[type="checkbox"].check:disabled {
   border-color: var(--line);
   cursor: default;
 }
-/* 커스텀 컨트롤: 셀렉트 */
 .select {
   position: relative;
 }
@@ -2296,7 +2283,6 @@ input[type="checkbox"].check:disabled {
 .select-field .select-label.sr-only {
   margin: -1px;
 }
-/* 커스텀 컨트롤: 세그먼트 */
 .segmented {
   display: flex;
   align-items: center;
@@ -2334,7 +2320,6 @@ input[type="checkbox"].check:disabled {
   cursor: default;
   opacity: 0.5;
 }
-/* 커스텀 컨트롤: 파일 필드 */
 .file-field {
   position: relative;
   display: flex;
@@ -2381,7 +2366,6 @@ input[type="checkbox"].check:disabled {
 .file-name.empty {
   color: var(--muted);
 }
-/* 커스텀 컨트롤: 확인 모달 */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -2417,7 +2401,6 @@ input[type="checkbox"].check:disabled {
   gap: 10px;
   margin-top: 22px;
 }
-/* 커스텀 컨트롤: 접힘 영역과 숫자 입력 */
 details summary {
   list-style: none;
 }
@@ -2464,7 +2447,6 @@ input[type="number"]::-webkit-outer-spin-button {
   border-radius: 5px;
   flex-shrink: 0;
 }
-/* 제안·협업 폼 섹션 */
 .form-section {
   border: 0;
   border-top: 1px solid var(--line);
@@ -2488,7 +2470,6 @@ input[type="number"]::-webkit-outer-spin-button {
 .form-section > .small-muted {
   margin: 16px 0 0;
 }
-/* 제안 카드 보강 */
 .d-day {
   font-weight: 600;
 }
@@ -2536,7 +2517,6 @@ input[type="number"]::-webkit-outer-spin-button {
     grid-template-columns: 1fr;
   }
 }
-/* 카카오 가입 버튼 */
 .kakao-button {
   background: var(--kakao);
   color: var(--on-kakao);
@@ -2549,7 +2529,6 @@ input[type="number"]::-webkit-outer-spin-button {
 .kakao-button:hover:not(:disabled) {
   background: var(--kakao-deep);
 }
-/* YouTube 연결 버튼 */
 .youtube-button {
   background: var(--youtube);
   color: var(--on-youtube);
@@ -2563,7 +2542,6 @@ input[type="number"]::-webkit-outer-spin-button {
   background: var(--youtube-deep);
   filter: none;
 }
-/* 정보 툴팁 */
 .info-tip {
   position: relative;
   display: inline-flex;
@@ -2607,7 +2585,6 @@ input[type="number"]::-webkit-outer-spin-button {
   white-space: normal;
   word-break: keep-all;
 }
-/* 선택 칩 */
 .chip-field {
   display: flex;
   flex-direction: column;
@@ -2646,7 +2623,6 @@ input[type="number"]::-webkit-outer-spin-button {
   background: var(--selection);
   color: var(--ink);
 }
-/* 스위치 */
 .switch-field {
   display: flex;
   align-items: flex-start;
@@ -2692,7 +2668,6 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--muted);
   margin-top: 4px;
 }
-/* 범위·날짜 입력 */
 .range-inputs {
   display: flex;
   align-items: center;
@@ -2835,7 +2810,6 @@ input[type="number"]::-webkit-outer-spin-button {
   background: var(--surface);
   font: inherit;
 }
-/* 채널 관리 목록. 행 상자 없이 구분선만 둔다. */
 .channel-manage-list {
   display: flex;
   flex-direction: column;
@@ -2894,7 +2868,6 @@ input[type="number"]::-webkit-outer-spin-button {
   font-size: 14px;
   line-height: 1.45;
 }
-/* 광고주 온보딩 */
 .onboarding {
   max-width: 720px;
   margin-block: 8px 40px;
@@ -2922,7 +2895,6 @@ input[type="number"]::-webkit-outer-spin-button {
   background: var(--neutral-soft);
   color: var(--action);
 }
-/* 행동으로 처리되는 동의 안내 */
 .action-consent {
   margin: 4px 0 0;
   color: var(--muted);
@@ -2933,7 +2905,6 @@ input[type="number"]::-webkit-outer-spin-button {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* 협업 대화방 */
 .collab-room {
   border-top: 1px solid var(--line);
   margin-top: 26px;
@@ -3408,7 +3379,6 @@ input[type="number"]::-webkit-outer-spin-button {
 .room-metrics small {
   color: var(--muted);
 }
-/* 목록은 좌측 패널, 대화는 760px 한 열로 정렬한다. */
 .collaboration-workspace {
   position: relative;
   display: flex;
@@ -3760,7 +3730,6 @@ input[type="number"]::-webkit-outer-spin-button {
     transition: none;
   }
 }
-/* 협업 공간·대화방의 좁은 화면 규칙은 위 기본값에, 넓은 화면 규칙은 min-width 블록에 둔다. */
 
 .creator-channel-view {
   min-width: 0;
@@ -4330,7 +4299,6 @@ input[type="number"]::-webkit-outer-spin-button {
   margin-block: 12px;
 }
 
-/* 터치·확대에서도 제어가 잘리지 않도록 한다. */
 button,
 input,
 textarea,
@@ -4401,7 +4369,6 @@ input[type="checkbox"].check:checked:disabled {
   }
 }
 
-/* Native dialog top layer: viewport scrim with an independently scrolling body. */
 dialog.dialog-overlay,
 dialog.modal-overlay {
   width: 100%;
@@ -4508,7 +4475,6 @@ dialog::backdrop {
   }
 }
 
-/* 광고주 의뢰는 본문 가용 폭에 맞춰 목록·상세를 나눈다. */
 .business-requests {
   container: business-requests / inline-size;
 }
@@ -4565,7 +4531,6 @@ dialog::backdrop {
   }
 }
 
-/* 탐색·채널 제목은 공통 콘솔의 세로 간격을 유지한다. */
 .console[data-console-role="creator"] .creator-market > .section-header,
 .console[data-console-role="business"] .creator-market.directory > .section-header {
   margin-bottom: 24px;

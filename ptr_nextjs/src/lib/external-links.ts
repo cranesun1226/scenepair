@@ -1,6 +1,5 @@
 import type { AdvertisingEvidence } from "./matching-api";
 
-/** 등록된 외부 주소를 안전한 HTTP(S) 링크로만 렌더링한다. */
 export function safeExternalUrl(value: string | null | undefined): string | null {
   if (!value) return null;
   try {
@@ -20,7 +19,6 @@ export function youtubeChannelUrl(id: string | null | undefined): string | null 
   return id ? `https://www.youtube.com/channel/${encodeURIComponent(id)}` : null;
 }
 
-/** YouTube 영상 주소에서 11자리 영상 ID만 꺼낸다. 다른 호스트·형식은 무시한다. */
 export function youtubeVideoId(value: string | null | undefined): string | null {
   const href = safeExternalUrl(value);
   if (!href) return null;
@@ -46,7 +44,6 @@ export function youtubeThumbnail(
   return id ? `https://i.ytimg.com/vi/${id}/${size}default.jpg` : null;
 }
 
-/** 게시일을 우선하고, 게시일이 없거나 같으면 광고 이력 확인일로 비교한다. */
 export function latestPplVideo(
   evidence: readonly AdvertisingEvidence[],
 ): AdvertisingEvidence | null {

@@ -36,7 +36,6 @@ export function redactSensitiveParams(value: string): string {
     .replace(SENSITIVE_PARAM_RE, `$1${SENTRY_REDACTED}`);
 }
 
-/** @sentry/core의 TransactionEvent와 같은 구조. */
 export interface TransactionLike extends SentryEvent {
   type: "transaction";
 }
@@ -130,7 +129,6 @@ export interface SentryRuntimeOptions {
   tracesSampleRate: string | undefined;
 }
 
-/** 샘플율은 환경변수로 조절하고, 없으면 개발 100%·운영 10%를 쓴다. */
 export function resolveTracesSampleRate(raw: string | undefined): number {
   if (raw !== undefined && raw !== "") {
     const parsed = Number.parseFloat(raw);

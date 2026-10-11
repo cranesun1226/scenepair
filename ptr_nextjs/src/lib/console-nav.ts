@@ -1,9 +1,6 @@
-/** 사이드바 우선 콘솔의 역할별 내비게이션 정의. React 없이 동작하는 순수 데이터다. */
-
 export type ConsoleRole = "creator" | "business";
 
 export type ConsoleNavItem = {
-  /** 탭 키. URL ?tab 값과 1:1로 대응한다. */
   key: string;
   label: string;
   caption: string;
@@ -15,7 +12,6 @@ export type ConsoleNavSection = {
   items: ConsoleNavItem[];
 };
 
-/** 역할별 랜딩 탭. 사이드바 첫 항목과 일치시킨다. 인플루언서는 PPL 흐름을 보는 홈에서 시작한다. */
 export const CONSOLE_DEFAULT_TAB: Record<ConsoleRole, string> = {
   creator: "home",
   business: "workspace",
@@ -67,27 +63,22 @@ export const CONSOLE_HIDDEN_TABS: Record<ConsoleRole, string[]> = {
   business: ["requests"],
 };
 
-/** 역할의 탭 키 목록을 사이드바 순서대로 반환한다. */
 export function consoleTabKeys(role: ConsoleRole): string[] {
   return CONSOLE_NAV[role].flatMap((section) => section.items.map((item) => item.key));
 }
 
-/** URL ?tab 값으로 허용하는 키 목록. 히든 레거시 키를 포함한다. */
 export function consoleAllowedKeys(role: ConsoleRole): string[] {
   return [...consoleTabKeys(role), ...CONSOLE_HIDDEN_TABS[role]];
 }
 
-/** 탭 키가 역할의 내비게이션에 속하는지 확인한다. */
 export function isConsoleTab(role: ConsoleRole, key: string): boolean {
   return consoleTabKeys(role).includes(key);
 }
 
-/** 모바일 최소 내비 제목에 쓰는 탭 메타데이터를 찾는다. */
 export function consoleTabMeta(role: ConsoleRole, key: string): ConsoleNavItem | undefined {
   return CONSOLE_NAV[role].flatMap((section) => section.items).find((item) => item.key === key);
 }
 
-/** 선택 파라미터. 특정 엔티티를 가리키며 소유 탭을 벗어나면 삭제한다. */
 export const SELECTION_PARAMS = [
   "thread",
   "chatView",
@@ -97,7 +88,6 @@ export const SELECTION_PARAMS = [
   "creator",
 ];
 
-/** 탭이 소유하는 선택 파라미터. 여기에 없는 선택은 탭 전환 시 삭제한다. */
 export const TAB_SELECTION_PARAMS: Record<ConsoleRole, Record<string, string[]>> = {
   creator: {
     home: ["advertiser"],
@@ -116,7 +106,6 @@ export const TAB_SELECTION_PARAMS: Record<ConsoleRole, Record<string, string[]>>
   },
 };
 
-/** 대상 탭이 소유하지 않은 선택 파라미터를 URL에서 지운다. 바뀐 경우 true. */
 export function pruneSelectionsForTab(url: URL, role: ConsoleRole, tab: string): boolean {
   const owned = TAB_SELECTION_PARAMS[role][tab] ?? [];
   let changed = false;

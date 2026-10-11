@@ -40,7 +40,6 @@ function updatedLabel(value: string) {
   });
 }
 
-/** 답장·마감처럼 지금 해야 하는 협업만 최대 3개 보인다. */
 function todoItems(chats: RoomItem[]) {
   return chats
     .filter((item) => item.section !== "history" && (item.mine || item.dDayUrgent || item.unread))

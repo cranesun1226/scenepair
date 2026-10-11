@@ -52,7 +52,6 @@ export function productLocationTab(product: Product, url: URL): string | undefin
   return productPathTab(product, url.pathname);
 }
 
-/** 호스트마다 실페이지를 분리하고 공개 URL에는 내부 제품 경로를 노출하지 않는다. */
 export function productPagePath(product: Product, path: string): string | null {
   if (["/", "/login", "/signup", "/onboarding"].includes(path) || productPathTab(product, path))
     return `/product-surfaces/${product}${path === "/" ? "" : path}`;
@@ -92,7 +91,6 @@ export function productReturnTarget(product: Product, value?: string | null): st
   return url.pathname + url.search;
 }
 
-/** 같은 제품 안에서는 문서를 다시 읽지 않고 패널과 주소만 바꾼다. */
 export function writeProductTab(url: URL, product: Product, tab: string) {
   if (url.pathname === "/" || url.pathname === "/connect") url.searchParams.set("tab", tab);
   else {

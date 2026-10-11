@@ -19,10 +19,6 @@ const DEFAULT_COPY = {
   },
 };
 
-/**
- * 가입 후 콘솔에 들어가기 전 화면의 공통 틀. 홈과 같은 어두운 면에 짧은 제목과 진행 단계를,
- * 밝은 면에 입력 하나를 둔다. 작은 화면에서는 어두운 면이 위쪽 머리말이 된다.
- */
 export function EnrollmentLayout({
   role,
   step,
@@ -36,12 +32,10 @@ export function EnrollmentLayout({
   role: "business" | "creator";
   step: number;
   children: ReactNode;
-  /** 진행 단계 없이 제목만 두는 단독 화면(비밀번호 재설정 등). */
   compact?: boolean;
   accountCreated?: boolean;
   headline?: readonly [string, string];
   lead?: string;
-  /** 어두운 면 아래쪽에 두는 보조 내용(넓은 화면에서만 보인다). */
   aside?: ReactNode;
 }) {
   const id = useId();

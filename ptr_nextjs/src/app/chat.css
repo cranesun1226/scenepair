@@ -1,4 +1,3 @@
-/* 두 콘솔의 채팅: 목록·현황·대화·입력·업무 패널의 단일 스타일 기준. */
 .chat-icon {
   display: block;
   flex: none;
@@ -38,7 +37,6 @@
   }
 }
 
-/* 사이드바 목록 */
 .chat-panel {
   display: flex;
   flex-direction: column;
@@ -253,7 +251,6 @@
   font-size: 13px;
 }
 
-/* 협업 현황: 넓은 보드와 좁은 단계별 목록 */
 .chat-overview {
   container-type: inline-size;
   width: 100%;
@@ -527,7 +524,6 @@
   }
 }
 
-/* 대화 프레임: 헤더·진행 안내·본문 스크롤·입력의 독립 영역 */
 .console-main:has(.chat-main) {
   height: 100dvh;
   min-height: 0;
@@ -934,7 +930,6 @@
   padding: 24px;
 }
 
-/* 모든 부가 상태는 입력 행 밖에 둔다. 44px 버튼의 중심은 항상 본문 중심과 일치한다. */
 .chat-composer-dock {
   display: flex;
   flex-direction: column;
@@ -1124,7 +1119,6 @@
   margin: 4px 0;
 }
 
-/* 업무 상세: 같은 DOM을 유지하며 화면 폭에 따라 나란히 또는 모달로 배치한다. */
 .chat-detail-panel {
   position: static;
   display: flex;
@@ -1426,7 +1420,6 @@
   margin-top: 0;
 }
 
-/* 문의도 기존 채팅의 스크롤·입력창 영역을 사용한다. */
 .inquiry-header > a {
   text-decoration: none;
   color: inherit;
@@ -1466,7 +1459,6 @@
   font-size: 13px;
 }
 
-/* 업무 홈: 한 검색과 현재 업무를 중심으로 넓이를 사용한다. */
 .chat-task-home .chat-overview-board {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;

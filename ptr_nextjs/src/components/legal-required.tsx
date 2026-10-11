@@ -5,7 +5,6 @@ import { missingSignupDocuments, signupAcceptances, type LegalState } from "@/li
 import { matchingApi } from "@/lib/matching-api";
 import { LegalSignup } from "./legal-signup";
 
-/** 가입 화면과 기존 계정의 누락·변경 문서 확인이 같은 항목을 사용한다. */
 export function RequiredLegalForm({
   csrf,
   state,

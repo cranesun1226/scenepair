@@ -185,7 +185,6 @@ function PinIcon() {
   );
 }
 
-/** 접힘형 섹션의 화살표. */
 function ChevronIcon() {
   return (
     <svg
@@ -905,7 +904,6 @@ function ChatOverview({
   );
 }
 
-/** 메인 영역의 채팅방: URL ?thread가 없으면 현황 보드를 보여준다. */
 export function ChatMain({
   side,
   workspace,
