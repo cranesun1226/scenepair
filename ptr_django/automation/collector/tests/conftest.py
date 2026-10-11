@@ -1,9 +1,17 @@
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+
+@pytest.fixture(autouse=True)
+def skip_api_retry_waits(monkeypatch):
+    from automation.collector import research
+
+    monkeypatch.setattr(research, "time", SimpleNamespace(sleep=lambda _: None))
 
 
 @pytest.fixture

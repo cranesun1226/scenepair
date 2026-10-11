@@ -25,6 +25,22 @@ class AutomaticBudget:
 
     def bind_cache(self, cache):
         self.cache = cache
+        now = utcnow()
+        deadline = min(next_quota_reset(now), now + timedelta(minutes=15))
+        for bucket in ("search", "other"):
+            key = "youtube-pause:" + bucket
+            pause = cache.get(key)
+            if (
+                pause
+                and pause.get("reason") == "quotaExceeded"
+                and datetime.fromisoformat(pause["retry_at"]) > deadline
+            ):
+                cache.shorten_youtube_waits(bucket, pause["retry_at"], deadline.isoformat())
+                cache.set(
+                    key,
+                    {**pause, "retry_at": deadline.isoformat()},
+                    days=(deadline - now).total_seconds() / 86400,
+                )
 
     def check(self):
         self.heartbeat(self.stats)
@@ -71,6 +87,9 @@ class AutomaticBudget:
         bucket = "search" if resource == "search" else "other"
         now = utcnow()
         reset = next_quota_reset(now)
+        if reason == "quotaExceeded":
+            # 응답이 일일 한도를 명시하지 않으면 회복 여부를 낮은 빈도로 재확인한다.
+            reset = min(reset, now + timedelta(minutes=15))
         self.cache.set(
             "youtube-pause:" + bucket,
             {"reason": reason, "retry_at": reset.isoformat()},

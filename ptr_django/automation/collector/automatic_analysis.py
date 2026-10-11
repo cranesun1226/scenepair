@@ -80,6 +80,9 @@ def cached_comments(record, cache, fetch, blocked_reason=""):
         sources = previous_sources
     delay = timedelta(hours=1) if set(errors) & TRANSIENT_SOURCES else timedelta(days=1)
     next_at = (utcnow() + delay).isoformat()
+    pause = cache.get("youtube-pause:other") if "quotaExceeded" in errors else None
+    if pause:
+        next_at = min(next_at, pause["retry_at"])
     value = {"sources": sources, "errors": errors, "next_at": next_at}
     # 만료 뒤 일시 실패의 fallback도 원래 댓글 확인 기한 내에서만 사용할 수 있다.
     cache.set(key, value, days=relation_retention_days({**record, "supplemental_sources": sources}))
