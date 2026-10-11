@@ -170,7 +170,7 @@ export function CreatorOnboarding({
             <div className="enrollment-form">
               <PplPriceRows value={{}} onChange={() => {}} disabled variant="cards" />
               <button className="button primary enrollment-primary" disabled>
-                저장하고 광고주 둘러보기
+                저장하고 홈으로
               </button>
             </div>
           </LoadingState>
@@ -225,7 +225,7 @@ export function CreatorOnboarding({
               type="submit"
               disabled={saving || busy}
             >
-              {saving ? "저장 중…" : "저장하고 광고주 둘러보기"}
+              {saving ? "저장 중…" : "저장하고 홈으로"}
             </button>
           </form>
         )}
