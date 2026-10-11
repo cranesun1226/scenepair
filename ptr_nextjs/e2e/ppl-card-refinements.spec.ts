@@ -48,7 +48,7 @@ test("홈 카드의 브랜드와 제품은 바로 보이고 광고 정보는 카
 }) => {
   await creatorLogin(page);
   await page.route("https://i.ytimg.com/**", (route) => route.abort());
-  await page.route("**/api/matching/home/", (route) => route.fulfill({ json: home }));
+  await page.route("**/api/matching/home/**", (route) => route.fulfill({ json: home }));
   await page.route(`**/api/matching/advertisers/${brand.id}/`, (route) =>
     route.fulfill({ json: { advertiser: brand } }),
   );
@@ -116,7 +116,7 @@ test("추가 광고주를 펼치면 마지막 브랜드까지 선택하고 원�
     products: [`합성 제품 ${index + 1}`],
   }));
   const data = { ...home, feed: { ...home.feed, items: [{ ...video, advertisers }] } };
-  await page.route("**/api/matching/home/", (route) => route.fulfill({ json: data }));
+  await page.route("**/api/matching/home/**", (route) => route.fulfill({ json: data }));
   const last = advertisers.at(-1)!;
   await page.route(`**/api/matching/advertisers/${last.id}/`, (route) =>
     route.fulfill({ json: { advertiser: { ...brand, ...last, products: last.products[0] } } }),
