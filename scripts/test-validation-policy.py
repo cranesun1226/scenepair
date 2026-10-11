@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from validation_policy import choose, plan
+from validation_policy import backend_tests, choose, plan
 
 
 @contextmanager
@@ -93,8 +93,46 @@ class ValidationPolicyTests(unittest.TestCase):
             consumer.write_text("from matching.tests_contract import ContractTests\n")
             self.assertEqual(
                 plan(root, base)["commands"][0][:3],
-                ["scripts/check", "backend", "--files"],
+                ["scripts/check", "backend", "accounts.tests_fixture"],
             )
+
+    def test_related_modules_include_transitive_cross_app_and_http_consumers(self):
+        files = {
+            "ptr_django/matching/search.py": "VALUE = 1\n",
+            "ptr_django/matching/home.py": "from .search import VALUE\ndef home(request): return VALUE\n",
+            "ptr_django/matching/urls.py": 'from django.urls import path\nfrom .home import home\nurlpatterns = [path("home/", home), path("offers/<uuid:offer_id>/", home, name="offer-detail")]\n',
+            "ptr_django/matching/tests_home.py": 'def test_home(client): client.get("/api/matching/home/?q=test")\n',
+            "ptr_django/billing/tests_home_fixture.py": "from matching.tests_home import test_home\n",
+            "ptr_django/matching/tests_detail.py": 'def test_detail(client, offer): client.get(f"/api/matching/offers/{offer.pk}/")\n',
+            "ptr_django/matching/tests_named.py": 'def test_detail(): reverse("offer-detail")\n',
+            "ptr_django/creators/tests_search.py": "from matching.search import VALUE\ndef test_search(): assert VALUE\n",
+            "ptr_django/matching/tests_rooms.py": 'def test_room(client, offer): client.get(f"/api/matching/offers/{offer.pk}/room/")\n',
+        }
+        with repository(files) as (root, _):
+            self.assertEqual(
+                backend_tests(root, ["ptr_django/matching/search.py"]),
+                [
+                    "billing.tests_home_fixture",
+                    "creators.tests_search",
+                    "matching.tests_detail",
+                    "matching.tests_home",
+                    "matching.tests_named",
+                ],
+            )
+
+    def test_model_method_dependencies_are_retained_and_unknown_input_falls_back(self):
+        files = {
+            "ptr_django/matching/helper.py": "VALUE = 1\n",
+            "ptr_django/matching/models.py": "from .helper import VALUE\n",
+            "ptr_django/matching/tests_models.py": "from .models import VALUE\ndef test_model(): assert VALUE\n",
+        }
+        with repository(files) as (root, _):
+            self.assertEqual(
+                backend_tests(root, ["ptr_django/matching/helper.py"]),
+                ["matching.tests_models"],
+            )
+            (root / "ptr_django/matching/models.py").write_text("invalid (\n")
+            self.assertEqual(backend_tests(root, ["ptr_django/matching/helper.py"]), [])
 
     def test_mixed_change_targets_files_and_tool_regression(self):
         with repository({"README.md": "baseline"}) as (root, base):

@@ -2,6 +2,13 @@
 services:
   postgres:
     ports: !override []
+    healthcheck:
+      interval: 1s
+      start_interval: 1s
+  redis:
+    healthcheck:
+      interval: 1s
+      start_interval: 1s
   django-check:
     image: ${CHECK_IMAGE_PREFIX:?}-django
   advertiser-check:

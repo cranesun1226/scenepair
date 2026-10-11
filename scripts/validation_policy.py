@@ -3,6 +3,7 @@
 import ast
 import io
 import json
+import os
 import re
 import subprocess
 import tokenize
@@ -173,54 +174,165 @@ def runtime_input(path):
     )
 
 
-def test_module(root, path):
-    if not test_file(path) or not (root / path).is_file():
-        return False
-    try:
-        tree = ast.parse((root / path).read_text())
-    except (SyntaxError, UnicodeError):
-        return False
-    return any(
-        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and node.name.startswith("test_")
-        for node in ast.walk(tree)
-    )
+def backend_tests(root, paths):
+    """Follow imports and HTTP routes, including cross-app tests and fixtures."""
+    if any(not test_file(path) and not (root / path).is_file() for path in paths):
+        return []
+    modules = {}
+    application = root / "ptr_django"
+    for directory, folders, files in os.walk(application):
+        folders[:] = [
+            name
+            for name in folders
+            if not name.startswith(".") and name not in {"__pycache__", "migrations"}
+        ]
+        for filename in files:
+            if not filename.endswith(".py"):
+                continue
+            path = Path(directory) / filename
+            relative = path.relative_to(application)
+            name = ".".join(relative.with_suffix("").parts).removesuffix(".__init__")
+            try:
+                modules[name] = (path, ast.parse(path.read_text()))
+            except (SyntaxError, UnicodeError):
+                return []
 
-
-def shared_test_module(root, path):
-    """Imported fixtures/base classes require application-wide discovery."""
-    module = ".".join(Path(path).with_suffix("").parts[1:])
-    for consumer in (root / "ptr_django").rglob("*.py"):
-        if (
-            any(
-                part.startswith(".") or part == "__pycache__"
-                for part in consumer.relative_to(root).parts
-            )
-            or consumer == root / path
-        ):
-            continue
-        try:
-            tree = ast.parse(consumer.read_text())
-        except (SyntaxError, UnicodeError):
-            return True  # An uncertain consumer cannot justify narrowing.
-        package = list(consumer.relative_to(root / "ptr_django").parts[:-1])
+    dependencies, aliases, routes, tests, strings = {}, {}, {}, set(), {}
+    for name, (path, tree) in modules.items():
+        package = (
+            name.split(".") if path.name == "__init__.py" else name.split(".")[:-1]
+        )
+        imported, bindings = set(), {}
         for node in ast.walk(tree):
-            imported = []
             if isinstance(node, ast.Import):
-                imported = [alias.name for alias in node.names]
+                for alias in node.names:
+                    imported.add(alias.name)
+                    bindings[alias.asname or alias.name.split(".")[0]] = (
+                        alias.name if alias.asname else alias.name.split(".")[0]
+                    )
             elif isinstance(node, ast.ImportFrom):
                 prefix = node.module or ""
                 if node.level:
-                    parent = package[: len(package) - node.level + 1]
-                    prefix = ".".join(parent + ([prefix] if prefix else []))
-                imported = [prefix] + [
-                    ".".join(filter(None, (prefix, alias.name))) for alias in node.names
-                ]
-            if any(
-                name == module or name.startswith(module + ".") for name in imported
+                    prefix = ".".join(
+                        package[: len(package) - node.level + 1]
+                        + ([prefix] if prefix else [])
+                    )
+                imported.add(prefix)
+                for alias in node.names:
+                    target = ".".join(filter(None, (prefix, alias.name)))
+                    imported.add(target)
+                    bindings[alias.asname or alias.name] = target
+        dependencies[name] = set()
+        for item in imported:
+            target = item
+            while target and target not in modules:
+                target = target.rpartition(".")[0]
+            if target:
+                dependencies[name].add(target)
+        aliases[name] = bindings
+        routes[name] = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in {"path", "re_path"}
+        ]
+        if test_file(str(path.relative_to(application))):
+            strings[name] = {
+                node.value
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            }
+            strings[name].update(
+                "".join(
+                    node.value if isinstance(node, ast.Constant) else "__value__"
+                    for node in joined.values
+                )
+                for joined in ast.walk(tree)
+                if isinstance(joined, ast.JoinedStr)
+            )
+            tests.add(name)
+            for value in strings[name]:
+                if not re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+", value):
+                    continue
+                target = value
+                while target and target not in modules:
+                    target = target.rpartition(".")[0]
+                if target:
+                    dependencies[name].add(target)
+
+    changed = {
+        ".".join(Path(path).with_suffix("").parts[1:]).removesuffix(".__init__")
+        for path in paths
+    }
+    affected = set(changed)
+    while True:
+        consumers = {
+            name
+            for name, imported in dependencies.items()
+            if not name.endswith("urls") and imported & affected
+        }
+        expanded = affected | consumers
+        if expanded == affected:
+            break
+        affected = expanded
+    selected = tests & affected
+    patterns, route_names = [], set()
+    for name, calls in routes.items():
+        for call in calls:
+            if (
+                len(call.args) < 2
+                or not isinstance(call.args[0], ast.Constant)
+                or not isinstance(call.args[0].value, str)
             ):
-                return True
-    return False
+                continue
+            handler = call.args[1]
+            while isinstance(handler, ast.Call):
+                handler = handler.func
+            while isinstance(handler, ast.Attribute):
+                handler = handler.value
+            target = (
+                aliases[name].get(handler.id, name + "." + handler.id)
+                if isinstance(handler, ast.Name)
+                else ""
+            )
+            if not any(
+                target == module or target.startswith(module + ".")
+                for module in affected
+            ):
+                continue
+            if call.func.id == "re_path":
+                return []  # Regex routes need application-wide discovery.
+            # Match complete routes so detail endpoints don't select every room test.
+            route = call.args[0].value
+            chunks = re.split(r"(<[^>]+>)", route)
+            pattern = (
+                "/"
+                + "".join(
+                    "[^/?]+" if chunk.startswith("<") else re.escape(chunk)
+                    for chunk in chunks
+                )
+                + r"(?=[?#]|$)"
+            )
+            patterns.append(re.compile(pattern))
+            route_names.update(
+                kw.value.value
+                for kw in call.keywords
+                if kw.arg == "name"
+                and isinstance(kw.value, ast.Constant)
+                and isinstance(kw.value.value, str)
+            )
+    for name in tests:
+        if strings[name] & route_names or any(
+            pattern.search(value) for pattern in patterns for value in strings[name]
+        ):
+            selected.add(name)
+    while True:
+        consumers = {name for name in tests if dependencies[name] & selected}
+        expanded = selected | consumers
+        if expanded == selected:
+            return sorted(selected)
+        selected = expanded
 
 
 def schema_input(path):
@@ -315,27 +427,36 @@ def plan(root=ROOT, base=None):
             if p.startswith("ptr_django/") and not p.endswith(".md")
         ]
         areas = sorted({Path(p).parts[1] for p in code})
-        shared_tests = any(test_file(p) and shared_test_module(root, p) for p in code)
         schema = any(schema_input(p) for p in code)
-        if not shared_tests and set(areas).issubset(
-            {"accounts", "billing", "compliance", "creators", "matching", "automation"}
+        startup = any(
+            Path(p).name in {"apps.py", "signals.py", "__init__.py"} for p in code
+        )
+        if (
+            not schema
+            and not startup
+            and set(areas).issubset(
+                {
+                    "accounts",
+                    "billing",
+                    "compliance",
+                    "creators",
+                    "matching",
+                    "automation",
+                }
+            )
         ):
-            if all(test_module(root, p) for p in code):
-                command.extend(
-                    ".".join(Path(p).with_suffix("").parts[1:]) for p in code
+            selected = (
+                backend_tests(root, code)
+                if all(p.endswith(".py") for p in code)
+                else []
+            )
+            command.extend(
+                selected
+                or sorted(
+                    set(areas)
+                    | ({"matching"} if set(areas) & {"accounts", "billing"} else set())
                 )
-            elif not schema:
-                # Authentication and money also have collaboration integration tests.
-                command.extend(
-                    sorted(
-                        set(areas)
-                        | (
-                            {"matching"}
-                            if set(areas) & {"accounts", "billing"}
-                            else set()
-                        )
-                    )
-                )
+            )
         if schema:
             command.append("--include-migrations")
             command.append("--schema")
@@ -409,7 +530,7 @@ def plan(root=ROOT, base=None):
     if runtime_frontend and not browser_harness:
         specs = sorted(set(specs + ["core-flow.spec.ts"]))
     return {
-        "policy_version": 3,
+        "policy_version": 4,
         "base": baseline,
         "source": state,
         "changed_file_count": len(paths),
