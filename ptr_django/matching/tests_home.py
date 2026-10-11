@@ -1,12 +1,15 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import Client, TestCase
 from django.utils import timezone
 
 from creators.models import Channel, CreatorProfile
 
 from .directory_services import transition_entries
+from .home_candidates import candidate_key
 from .models import AdvertisingCandidate, CompanyAdvertisingEvidence, CompanyDirectoryEntry
 from .test_factories import directory_logo
 
@@ -14,6 +17,8 @@ from .test_factories import directory_logo
 class HomeTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username="creator")
+        cache.delete(candidate_key(self.user))
+        self.addCleanup(cache.delete, candidate_key(self.user))
         CreatorProfile.objects.create(user=self.user, consented_at=timezone.now())
         Channel.objects.create(
             user=self.user,
@@ -133,6 +138,225 @@ class HomeTests(TestCase):
         self.client.logout()
         self.assertEqual(self.client.get("/api/matching/home/").status_code, 401)
 
+    def test_feed_and_insights_can_load_independently_with_legacy_contract(self):
+        self.company("바로 보는 영상", [("QUICK000001", "제작자", self.today)])
+        with patch("matching.home.home_insights", side_effect=AssertionError("insights loaded")):
+            feed = self.client.get("/api/matching/home/", {"section": "feed"}).json()
+        self.assertEqual(feed["total"], 1)
+        self.assertEqual(feed["feed"]["items"][0]["video_id"], "QUICK000001")
+        with patch("matching.home.home_feed", side_effect=AssertionError("feed loaded")):
+            insights = self.client.get("/api/matching/home/", {"section": "insights"}).json()
+        self.assertEqual(insights["market"]["videos"], 1)
+        combined = self.client.get("/api/matching/home/").json()
+        self.assertEqual(
+            combined,
+            {**{key: value for key, value in feed.items() if key != "has_more"}, **insights},
+        )
+
+    def test_feed_and_video_pages_materialize_only_selected_video_evidence(self):
+        entry, _ = self.company("많은 영상", [("BOUNDED0000", "제작자", self.today)])
+        CompanyAdvertisingEvidence.objects.bulk_create(
+            [
+                CompanyAdvertisingEvidence(
+                    entry=entry,
+                    source="YOUTUBE",
+                    video_id=f"BOUNDED{index:04d}",
+                    url=f"https://www.youtube.com/watch?v=BOUNDED{index:04d}",
+                    title=f"영상 {index}",
+                    published_on=self.today,
+                    checked_on=self.today,
+                )
+                for index in range(1, 40)
+            ]
+        )
+        with patch.object(
+            CompanyAdvertisingEvidence, "from_db", wraps=CompanyAdvertisingEvidence.from_db
+        ) as loaded:
+            home = self.client.get("/api/matching/home/").json()
+        self.assertEqual(home["total"], 40)
+        self.assertEqual(home["market"]["videos"], 40)
+        self.assertEqual(len(home["feed"]["items"]), 9)
+        self.assertEqual(loaded.call_count, 9)
+        with patch.object(
+            CompanyAdvertisingEvidence, "from_db", wraps=CompanyAdvertisingEvidence.from_db
+        ) as loaded:
+            page = self.client.get("/api/matching/videos/", {"limit": 3, "offset": 9}).json()
+        self.assertEqual(page["total"], 40)
+        self.assertEqual(len(page["videos"]), 3)
+        self.assertEqual(loaded.call_count, 3)
+        self.assertFalse(
+            {item["video_id"] for item in home["feed"]["items"]}
+            & {item["video_id"] for item in page["videos"]}
+        )
+
+    def test_warm_feed_reloads_content_without_recomputing_the_whole_catalog(self):
+        entry, (evidence,) = self.company("현재 이름", [("CACHEVIDEO1", "제작자", self.today)])
+        self.client.get("/api/matching/home/", {"section": "feed"})
+        snapshot = cache.get(candidate_key(self.user))
+        self.assertEqual(set(snapshot), {"groups", "metadata"})
+        self.assertEqual(snapshot["groups"], [("CACHEVIDEO1", (evidence.pk,))])
+        self.assertEqual(
+            set(snapshot["metadata"]), {"updated_at", "window_days", "total", "new_24h", "has_more"}
+        )
+        CompanyAdvertisingEvidence.objects.filter(pk=evidence.pk).update(title="방금 바뀐 제목")
+        CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(name="바뀐 이름")
+        with patch("matching.home.home_entries", side_effect=AssertionError("full catalog")):
+            response = self.client.get("/api/matching/home/", {"section": "feed"})
+        self.assertEqual(response.status_code, 200)
+        item = response.json()["feed"]["items"][0]
+        self.assertEqual(item["title"], "방금 바뀐 제목")
+        self.assertEqual(item["advertiser"]["name"], "바뀐 이름")
+
+    def test_warm_feed_revalidates_publication_and_automatic_expiry(self):
+        entry, automatic = self.observed_company()
+        snapshot = automatic.candidate.research_snapshot
+        past = timezone.now() - timedelta(seconds=1)
+        for instance, changes in (
+            (entry, {"status": "HIDDEN"}),
+            (automatic, {"active": False}),
+            (automatic, {"expires_at": past}),
+            (automatic.brand, {"expires_at": past}),
+            (snapshot, {"available": False}),
+            (snapshot, {"expires_at": past}),
+        ):
+            with self.subTest(model=type(instance).__name__, changes=changes):
+                cache.delete(candidate_key(self.user))
+                before = self.client.get("/api/matching/home/", {"section": "feed"}).json()
+                self.assertEqual(before["total"], 1)
+                query = type(instance).objects.filter(pk=instance.pk)
+                original = query.values(*changes).get()
+                query.update(**changes)
+                after = self.client.get("/api/matching/home/", {"section": "feed"}).json()
+                self.assertEqual(after["feed"]["items"], [])
+                self.assertEqual(after["total"], 0)
+                query.update(**original)
+
+    def test_warm_feed_rebuilds_for_new_relations_and_previous_slot_url_changes(self):
+        _, (evidence,) = self.company("첫 광고주", [("CACHEVIDEO1", "제작자", self.today)])
+        self.client.get("/api/matching/home/", {"section": "feed"})
+        self.company("새 광고주", [("CACHEVIDEO1", "제작자", self.today)])
+        updated = self.client.get("/api/matching/home/", {"section": "feed"}).json()
+        self.assertEqual(updated["total"], 1)
+        self.assertEqual(len(updated["feed"]["items"][0]["advertisers"]), 2)
+        CompanyAdvertisingEvidence.objects.filter(pk=evidence.pk).update(
+            url="https://youtu.be/CACHEVIDEO2", video_id="CACHEVIDEO1"
+        )
+        updated = self.client.get("/api/matching/home/", {"section": "feed"}).json()
+        self.assertEqual(updated["total"], 2)
+        self.assertEqual(
+            {item["video_id"] for item in updated["feed"]["items"]},
+            {"CACHEVIDEO1", "CACHEVIDEO2"},
+        )
+
+    def test_warm_feed_rechecks_viewer_exclusion_and_cache_is_user_scoped(self):
+        from .home import home_data
+        from .models import BusinessAccount
+
+        entry, _ = self.company("가입한 광고주", [("CACHEVIDEO1", "제작자", self.today)])
+        self.client.get("/api/matching/home/", {"section": "feed"})
+        business = BusinessAccount.objects.create(user=self.user)
+        CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(linked_business=business)
+        own = self.client.get("/api/matching/home/", {"section": "feed"}).json()
+        self.assertEqual(own["feed"]["items"], [])
+        self.assertIsNone(cache.get(candidate_key(self.operator)))
+        self.addCleanup(cache.delete, candidate_key(self.operator))
+        other = home_data(self.operator, section="feed")
+        self.assertEqual(other["total"], 1)
+        self.assertEqual(other["feed"]["items"][0]["advertiser"]["id"], str(entry.pk))
+
+    def test_feed_remains_available_when_candidate_cache_fails(self):
+        self.company("캐시 없이 조회", [("CACHEVIDEO1", "제작자", self.today)])
+        # 후보 캐시의 장애만 주입한다. 같은 기본 캐시를 쓰는 세션 백엔드는 정상 유지한다.
+        with patch("matching.home_candidates.cache") as unavailable:
+            unavailable.get.side_effect = OSError("offline")
+            unavailable.set.side_effect = OSError("offline")
+            response = self.client.get("/api/matching/home/", {"section": "feed"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["total"], 1)
+
+    def test_cold_recent_feed_matches_full_order_and_keeps_older_advertiser_relations(self):
+        self.company(
+            "최근 영상",
+            [(f"FASTVID{index:04d}", "제작자", self.today) for index in range(14)],
+        )
+        old = self.today - timedelta(days=60)
+        older_brand, _ = self.company("이전부터 확인된 관계", [("FASTVID0013", "제작자", old)])
+        self.company("비공개 최신 영상", [("HIDDENVID01", "제작자", self.today)], False)
+        complete = self.client.get("/api/matching/home/").json()
+        with patch("matching.home.home_entries", side_effect=AssertionError("full catalog")):
+            response = self.client.get("/api/matching/home/", {"section": "feed"})
+        self.assertEqual(response.status_code, 200)
+        fast = response.json()
+        self.assertTrue(fast["has_more"])
+        self.assertNotIn("total", fast)
+        self.assertNotIn("new_24h", fast["feed"])
+        self.assertEqual(fast["feed"]["items"], complete["feed"]["items"])
+        shared = next(item for item in fast["feed"]["items"] if item["video_id"] == "FASTVID0013")
+        self.assertIn(str(older_brand.pk), {item["id"] for item in shared["advertisers"]})
+
+    def test_cold_feed_checks_visibility_again_after_selecting_video_ids(self):
+        from .ppl import video_page_ids
+
+        entry, _ = self.company("조회 중 비공개", [("CACHEVIDEO1", "제작자", self.today)])
+
+        def select_then_hide(*args, **kwargs):
+            selected = video_page_ids(*args, **kwargs)
+            CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(status="HIDDEN")
+            return selected
+
+        with patch("matching.home.video_page_ids", side_effect=select_then_hide):
+            response = self.client.get("/api/matching/home/", {"section": "feed"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["feed"]["items"], [])
+
+    def test_video_search_checks_visibility_again_after_selecting_video_ids(self):
+        from .ppl import video_page_ids
+
+        entry, _ = self.company("선택 후 비공개", [("CACHEVIDEO1", "제작자", self.today)])
+
+        def select_then_hide(*args, **kwargs):
+            selected = video_page_ids(*args, **kwargs)
+            CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(status="HIDDEN")
+            return selected
+
+        with patch("matching.home.video_page_ids", side_effect=select_then_hide):
+            response = self.client.get("/api/matching/videos/", {"q": "선택 후"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["videos"], [])
+
+    def test_insight_briefs_recheck_hidden_and_viewer_owned_entries_after_ranking(self):
+        from .home import visible_briefs
+        from .models import BusinessAccount
+
+        entry, _ = self.company("집계 후 바뀐 기업", [("CACHEVIDEO1", "제작자", self.today)])
+        business = BusinessAccount.objects.create(user=self.user)
+        query = CompanyDirectoryEntry.objects.filter(pk=entry.pk)
+        for changes in ({"status": "HIDDEN"}, {"linked_business_id": business.pk}):
+            with self.subTest(changes=changes):
+                initial = query.values(*changes).get()
+                hydrated = []
+
+                def change_before_brief(user, entry_ids):
+                    self.assertIn(entry.pk, entry_ids)
+                    hydrated.append(set(entry_ids))
+                    query.update(**changes)
+                    return visible_briefs(user, entry_ids)
+
+                try:
+                    with patch("matching.home.visible_briefs", side_effect=change_before_brief):
+                        response = self.client.get("/api/matching/home/", {"section": "insights"})
+                    self.assertEqual(response.status_code, 200)
+                    result = response.json()
+                    self.assertEqual(len(hydrated), 2, "최근 순위와 누적 시장 순위를 각각 확인한다")
+                    self.assertEqual(result["brands"], [])
+                    self.assertEqual(result["new_brands"], [])
+                    self.assertEqual(result["market"]["brands"], [])
+                    self.assertEqual(result["market"]["brands_by_videos"], [])
+                    self.assertNotIn(str(entry.pk), str(result))
+                    self.assertNotIn(entry.name, str(result))
+                finally:
+                    query.update(**initial)
+
     def test_video_groups_keep_all_advertisers_before_paging(self):
         from .models import CompanyAdvertisingEvidence
 
@@ -180,6 +404,35 @@ class HomeTests(TestCase):
             {row["id"] for row in result["videos"][0]["advertisers"]},
             {str(first.pk), str(second.pk)},
         )
+
+    def test_previous_slot_url_edit_overrides_stale_nonempty_video_id(self):
+        first, (evidence,) = self.company("수정된 관계", [("OLDVIDEO001", "제작자", self.today)])
+        second, _ = self.company("같은 실제 영상", [("NEWVIDEO001", "제작자", self.today)])
+        # 파생 video_id를 모르는 이전 슬롯이 기존 URL만 수정한 경우.
+        CompanyAdvertisingEvidence.objects.filter(pk=evidence.pk).update(
+            url="https://www.youtube.com/watch?v=NEWVIDEO001"
+        )
+        for parameters in ({}, {"q": "수정된 관계"}):
+            with self.subTest(parameters=parameters):
+                result = self.client.get("/api/matching/videos/", parameters).json()
+                self.assertEqual(result["total"], 1)
+                self.assertEqual(result["videos"][0]["video_id"], "NEWVIDEO001")
+                self.assertEqual(
+                    {row["id"] for row in result["videos"][0]["advertisers"]},
+                    {str(first.pk), str(second.pk)},
+                )
+        home = self.client.get("/api/matching/home/").json()
+        self.assertEqual(home["total"], 1)
+        self.assertEqual(home["market"]["videos"], 1)
+        self.assertEqual(len(home["feed"]["items"][0]["advertisers"]), 2)
+
+        # 정규식의 뒤쪽 v 값이 맞더라도 canonical parser가 거부하는 주소는 집계하지 않는다.
+        CompanyAdvertisingEvidence.objects.filter(pk=evidence.pk).update(
+            url="https://www.youtube.com/watch?v=invalid&v=OLDVIDEO001"
+        )
+        result = self.client.get("/api/matching/videos/").json()
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(len(result["videos"][0]["advertisers"]), 1)
 
     def test_spoof_hosts_are_not_public_video_evidence(self):
         entry, _ = self.company("실제 영상", [("VALID000001", "제작자", self.today)])

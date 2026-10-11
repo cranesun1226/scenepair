@@ -212,6 +212,87 @@ class AdvertiserTests(TestCase):
         self.assertIsNone(latest[0]["published_on"])
         self.assertIn("t=45s", latest[0]["url"])
 
+    def test_paginated_stats_and_ppl_order_deduplicate_legacy_video_urls(self):
+        from .test_factories import directory_logo
+
+        other = CompanyDirectoryEntry.objects.create(
+            name="다른 광고주", website="https://other.example.com"
+        )
+        directory_logo(other)
+        # 이전 슬롯과 bulk import가 남기는 빈 파생 ID도 같은 영상으로 집계한다.
+        CompanyAdvertisingEvidence.objects.bulk_create(
+            [
+                CompanyAdvertisingEvidence(entry=other, source="YOUTUBE", url=url)
+                for url in [
+                    "https://youtu.be/ABCDEFGHIJK",
+                    "https://www.youtube.com/watch?v=ABCDEFGHIJK&t=30s",
+                    "https://www.youtube.com/shorts/SECOND00001",
+                    "https://www.youtube.com/watch?v=SECOND00001",
+                ]
+            ]
+        )
+        transition_entries(
+            self.operator, CompanyDirectoryEntry.objects.filter(pk=other.pk), "publish"
+        )
+        CompanyDirectoryEntry.objects.filter(pk=other.pk).update(
+            published_at=timezone.now() + timedelta(days=1)
+        )
+        first = self.creator.get("/api/matching/advertisers/", {"limit": 1}).json()
+        second = self.creator.get("/api/matching/advertisers/", {"limit": 1, "offset": 1}).json()
+        self.assertEqual(first["total"], 2)
+        self.assertEqual(first["advertisers"][0]["id"], str(other.pk))
+        self.assertEqual(first["advertisers"][0]["ppl_videos"], 2)
+        self.assertEqual(second["advertisers"][0]["id"], str(self.entry.pk))
+        self.assertEqual(second["advertisers"][0]["ppl_videos"], 1)
+        ranked = self.creator.get("/api/matching/advertisers/", {"ordering": "ppl"}).json()
+        self.assertEqual(
+            [(row["id"], row["ppl_videos"]) for row in ranked["advertisers"]],
+            [(str(other.pk), 2), (str(self.entry.pk), 1)],
+        )
+
+    def test_reviewed_summary_and_detail_serialize_without_extra_database_reads(self):
+        from automation.models import EvidenceContext
+
+        from .advertisers import advertiser_data, visible_advertisers
+
+        candidate = AdvertisingCandidate.objects.create(
+            video_id="ABCDEFGHIJK", url="https://youtu.be/ABCDEFGHIJK", collected_at=timezone.now()
+        )
+        evidence = self.entry.evidence.get()
+        evidence.candidate = candidate
+        evidence.save(update_fields=["candidate"])
+        EvidenceContext.objects.create(
+            evidence=evidence,
+            candidate=candidate,
+            company=self.entry,
+            product="검수된 제품",
+            reviewed_at=timezone.now(),
+            timestamp_seconds=45,
+            api_metadata_expires_at=timezone.now() + timedelta(days=1),
+        )
+        for summary in (True, False):
+            with self.subTest(summary=summary):
+                entry = visible_advertisers(summary=summary).get(pk=self.entry.pk)
+                with self.assertNumQueries(0):
+                    data = advertiser_data(entry)
+                self.assertEqual(data["evidence"][0]["products"], ["검수된 제품"])
+                self.assertIn("t=45s", data["evidence"][0]["url"])
+
+    def test_scoped_visibility_excludes_unrequested_and_unpublished_entries(self):
+        from .advertisers import visible_advertisers
+
+        draft = CompanyDirectoryEntry.objects.create(
+            name="비공개 기업", website="https://draft.example.com"
+        )
+        with self.assertNumQueries(0):
+            self.assertFalse(visible_advertisers(entry_ids=[]).exists())
+        self.assertFalse(visible_advertisers(entry_ids=[draft.pk]).exists())
+        self.assertFalse(visible_advertisers(entry_ids=[uuid.uuid4()]).exists())
+        ids = (pk for pk in [self.entry.pk, draft.pk])
+        self.assertEqual(
+            list(visible_advertisers(entry_ids=ids).values_list("pk", flat=True)), [self.entry.pk]
+        )
+
     def test_unified_public_response_and_filters(self):
         response = self.creator.get("/api/matching/advertisers/?keyword=주력")
         self.assertEqual(response.status_code, 200)

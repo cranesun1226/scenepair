@@ -375,7 +375,9 @@ class OfficialSourceTests(TestCase):
             url="https://unrelated.example.com",
             published_on=timezone.localdate(),
         )
-        data = advertiser_data(visible_advertisers(summary=True).get(pk=entry.pk))
+        listed = visible_advertisers(summary=True).get(pk=entry.pk)
+        with self.assertNumQueries(0):
+            data = advertiser_data(listed)
         self.assertEqual(data["evidence"][0]["source_label"], "브랜드 공식 캠페인 · 과거 사례")
         self.assertFalse(data["account_linked"])
         self.assertFalse(data["delivery_available"])

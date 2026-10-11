@@ -14,7 +14,7 @@ from .models import (
     CompanyLogoReview,
     OperationLog,
 )
-from .video_identity import YOUTUBE_VIDEO_URL_RE
+from .video_identity import public_video_q
 
 LEGACY_PUBLICATION_ACTION = "미가입 기업 공개"
 LEGACY_PUBLICATION_REASON = "자동 PPL 공식 근거·로고 검증"
@@ -128,9 +128,9 @@ def legacy_automatic_profiles(*, queryset=None, company_ids=None, include_curren
     now = timezone.now()
     current = CompanyAdvertisingEvidence.objects.filter(
         current_automatic_source_q(),
+        public_video_q(),
         entry_id=OuterRef("pk"),
         source="YOUTUBE",
-        url__iregex=YOUTUBE_VIDEO_URL_RE,
         automatic_context__brand__company_id=OuterRef("pk"),
         automatic_context__policy_version=1,
         automatic_context__active=True,

@@ -1997,7 +1997,8 @@ def report_target(request, side, data):
             else None
         )
     elif side == "creator" and data.get("advertiser_id"):
-        advertiser = visible_advertisers().get(pk=parse_context_id(data["advertiser_id"]))
+        advertiser_id = parse_context_id(data["advertiser_id"])
+        advertiser = visible_advertisers(entry_ids=[advertiser_id]).get(pk=advertiser_id)
         reported = advertiser.linked_business.user if advertiser.linked_business else None
     else:
         raise ValidationError("신고할 기업 또는 대화를 선택해 주세요.")

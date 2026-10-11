@@ -117,7 +117,8 @@ def target(request, side, data):
             raise Channel.DoesNotExist
         if channel.status != "CONNECTED" or not channel_participating(channel):
             raise ValidationError("연결된 채널의 협업 조건을 먼저 등록해 주세요.")
-        advertiser = visible_advertisers().get(pk=data.get("advertiser_id"))
+        advertiser_id = data.get("advertiser_id")
+        advertiser = visible_advertisers(entry_ids=[advertiser_id]).get(pk=advertiser_id)
         if advertiser.linked_business_id and not approved_business(advertiser):
             raise ValidationError("기업 정보를 확인 중입니다.")
     if advertiser.linked_business_id and advertiser.linked_business.user_id == channel.user_id:
