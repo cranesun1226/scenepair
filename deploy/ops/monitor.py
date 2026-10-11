@@ -92,6 +92,21 @@ def issues(host, backup, results, now):
         if security.get("failed_alerts", 0) or security.get("overdue_alerts", 0):
             found.append("admin_security_alert_delivery_failed")
         found.extend(billing_issues(host.get("billing_health")))
+        probe = host.get("operations_probe", {})
+        probe = probe if isinstance(probe, dict) else {}
+        if probe.get("status") == "timeout":
+            found.append("operations_health_timeout")
+        duration = probe.get("duration_ms")
+        if type(duration) in (int, float) and math.isfinite(duration) and duration > 15000:
+            found.append("operations_health_slow")
+        cpu = host.get("cpu", {})
+        cpu = cpu if isinstance(cpu, dict) else {}
+        for key, threshold, code in (("load_per_cpu", 1, "cpu_overloaded"),
+                                     ("steal_pct", 20, "cpu_capacity_limited"),
+                                     ("busy_pct", 85, "cpu_busy")):
+            value = cpu.get(key)
+            if type(value) in (int, float) and math.isfinite(value) and value >= threshold:
+                found.append(code)
         if host.get("memory_available_pct", 0) < 10:
             found.append("memory_low")
         if host.get("disk_free_pct", 0) < 15:
