@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import dynamic from "next/dynamic";
 import {
   api,
@@ -18,6 +25,13 @@ import {
 } from "@/lib/creator-api";
 import { clearApiReads } from "@/lib/api-read";
 import { matchingApi } from "@/lib/matching-api";
+import {
+  HOME_FEED_PATH,
+  discoveryTabPath,
+  homeVideosPath,
+  prefetchDiscovery,
+  readDiscovery,
+} from "@/lib/discovery-data";
 const AudienceReports = dynamic(
   () => import("@/components/creator-reports").then((m) => m.AudienceReports),
   {
@@ -48,12 +62,27 @@ import {
   HomeLoading,
 } from "@/components/console-loading";
 // 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
-const CompanyList = dynamic(
-  () => import("@/components/company-list").then((module) => module.CompanyList),
+type CompanyListComponent = typeof import("@/components/company-list").CompanyList;
+let readyCompanyList: CompanyListComponent | undefined;
+function rememberCompanyList(module: typeof import("@/components/company-list")) {
+  if (typeof window !== "undefined") readyCompanyList = module.CompanyList;
+  return module.CompanyList;
+}
+function preloadCompanyList() {
+  return import("@/components/company-list").then(rememberCompanyList);
+}
+const LazyCompanyList = dynamic(
+  () => import("@/components/company-list").then(rememberCompanyList),
   {
     loading: AdvertiserDiscoveryLoading,
   },
 );
+function CompanyList(props: ComponentProps<CompanyListComponent>) {
+  // A warmed module can render synchronously; React.lazy otherwise suspends even after import().
+  // Keep the chosen component stable for this mount so a cold load never resets list state.
+  const [Panel] = useState(() => readyCompanyList || LazyCompanyList);
+  return <Panel {...props} />;
+}
 const CreatorHome = dynamic(
   () => import("@/components/creator-home").then((module) => module.CreatorHome),
   { loading: HomeLoading },
@@ -133,6 +162,16 @@ function analyticsChannelSection(next: string): ChannelSection | null {
     default:
       return null;
   }
+}
+
+function effectiveDiscoveryChannelId(channels: Channel[], selected: string, search: string) {
+  const requested = new URLSearchParams(search).get("proposal_channel");
+  const eligible = (id: string | null) =>
+    channels.find(
+      (channel) =>
+        channel.id === id && channel.status === "CONNECTED" && channel.eligible_for_pitch,
+    )?.id;
+  return eligible(requested) || eligible(selected) || "";
 }
 
 const CreatorSettings = dynamic(() => import("./settings").then((m) => m.CreatorSettings), {
@@ -339,6 +378,87 @@ export function CreatorApp({
     void initialize();
     return () => controller.abort();
   }, [connecting, initialSession, channelRetry, session]);
+
+  // Start useful data alongside the panel chunk and channel lookup, not after they mount.
+  useEffect(() => {
+    if (!session?.user || !session.verified || needsSignupCompletion(session) || connecting) return;
+    const videos = new URLSearchParams(window.location.search).get("show") === "videos";
+    if (tab === "market" && !videos && !channelsReady) return;
+    const channelId = effectiveDiscoveryChannelId(channels, selected, window.location.search);
+    const path = discoveryTabPath(tab, window.location.search, channelId);
+    if (path) prefetchDiscovery(path, session.csrf_token);
+    if (tab === "home") {
+      void import("@/components/creator-home");
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("home_q") || params.get("home_topic"))
+        prefetchDiscovery(
+          homeVideosPath(params.get("home_q") || "", params.get("home_topic") || ""),
+          session.csrf_token,
+        );
+    } else if (tab === "market") void preloadCompanyList();
+  }, [tab, session, connecting, channelsReady, channels, selected]);
+
+  const warmedDiscovery = useRef("");
+  useEffect(() => {
+    if (
+      tab !== "home" ||
+      !channelsReady ||
+      !session?.user ||
+      !session.verified ||
+      needsSignupCompletion(session) ||
+      connecting
+    )
+      return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
+      .connection;
+    if (connection?.saveData) return;
+    const channelId = effectiveDiscoveryChannelId(channels, selected, window.location.search);
+    const path = discoveryTabPath("market", window.location.search, channelId);
+    const scope = session.csrf_token;
+    const key = JSON.stringify([scope, path]);
+    if (warmedDiscovery.current === key) return;
+    const controller = new AbortController();
+    let cancelled = false;
+    let idle: number | undefined;
+    let fallback: number | undefined;
+    const warm = () => {
+      if (cancelled) return;
+      warmedDiscovery.current = key;
+      // Make code render-ready before the warmed data arrives. Once started, keep the read
+      // alive across the actual tab click so its next consumer can share it.
+      void preloadCompanyList()
+        .then(() => {
+          if (cancelled) {
+            if (warmedDiscovery.current === key) warmedDiscovery.current = "";
+            return;
+          }
+          return readDiscovery(path, scope);
+        })
+        .catch(() => {
+          if (warmedDiscovery.current === key) warmedDiscovery.current = "";
+        });
+    };
+    const cancel = () => {
+      cancelled = true;
+      controller.abort();
+      if (idle !== undefined) window.cancelIdleCallback(idle);
+      if (fallback !== undefined) window.clearTimeout(fallback);
+    };
+    window.addEventListener("porturun:access-reset", cancel);
+    // This coalesces with the active feed read and never competes with first-video delivery.
+    void readDiscovery(HOME_FEED_PATH, scope, controller.signal)
+      .then(() => {
+        if (cancelled) return;
+        if (typeof window.requestIdleCallback === "function")
+          idle = window.requestIdleCallback(warm, { timeout: 1500 });
+        else fallback = window.setTimeout(warm, 300);
+      })
+      .catch(() => {});
+    return () => {
+      window.removeEventListener("porturun:access-reset", cancel);
+      cancel();
+    };
+  }, [tab, channelsReady, session, connecting, channels, selected]);
 
   // 브라우저 뒤로·앞으로 이동으로 복원된 선호를 UI에도 반영한다.
   useEffect(() => {
@@ -655,6 +775,13 @@ export function CreatorApp({
       url.searchParams.delete("chatView");
       window.history.replaceState(null, "", url);
       notifyThreadChange();
+    }
+    if (session) {
+      const channelId = effectiveDiscoveryChannelId(channels, selected, window.location.search);
+      const path = discoveryTabPath(key, window.location.search, channelId);
+      if (path) prefetchDiscovery(path, session.csrf_token);
+      if (key === "home") void import("@/components/creator-home");
+      if (key === "market") void preloadCompanyList();
     }
     setTab(key);
     if (key === "channel" && tab !== "channel") {
