@@ -503,7 +503,25 @@ export type PplVideo = AdvertisingEvidence & {
   advertiser: AdvertiserBrief;
   advertisers?: VideoAdvertiser[];
 };
+export type HomeCategory = {
+  id: string;
+  label: string;
+  default: boolean;
+  videos: number;
+  channels: number;
+};
+export type HomeRankingPage = {
+  items: HomeBrand[];
+  total: number;
+  next_offset: number | null;
+};
 export type HomeMarket = {
+  rankings?: Record<"channels" | "videos", HomeRankingPage>;
+  categories?: HomeCategory[];
+  category_version?: number;
+  /** 현재 공개 가능한 전체 이력의 고유 광고주·채널 수. 이전 API에서는 생략된다. */
+  advertisers?: number;
+  channels?: number;
   videos: number;
   published_from: string | null;
   published_to: string | null;

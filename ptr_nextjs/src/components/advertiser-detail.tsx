@@ -102,7 +102,7 @@ export function AdvertiserDetail({
       </section>
       <div className="advertiser-detail-actions">
         <button type="button" className="button primary" disabled={disabled} onClick={onAct}>
-          {company.contact_thread ? "대화 이어가기" : "이 브랜드에 제안하기"}
+          {company.contact_thread ? "대화 이어가기" : "이 광고주에게 제안하기"}
         </button>
         <button type="button" className="button quiet" onClick={onBack}>
           {backLabel}

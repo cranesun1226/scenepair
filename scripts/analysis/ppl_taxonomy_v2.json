@@ -1,0 +1,627 @@
+{
+  "taxonomy_version": 2,
+  "status": "proposal",
+  "classification_unit": "promoted_product_in_advertiser_relation",
+  "default_ids": [
+    "games",
+    "beauty",
+    "fashion",
+    "food",
+    "beverages",
+    "supplements",
+    "appliances",
+    "travel"
+  ],
+  "more_behavior": "expand_all_categories_inline",
+  "categories": [
+    {
+      "id": "games",
+      "label": "게임",
+      "children": [
+        "모바일게임",
+        "PC게임",
+        "콘솔게임"
+      ],
+      "diagnostic_seed_keywords": [
+        "게임",
+        "모바일게임",
+        "mmorpg",
+        "rpg",
+        "pc게임",
+        "온라인게임",
+        "콘솔게임",
+        "게임앱"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "beauty",
+      "label": "뷰티",
+      "children": [
+        "스킨케어",
+        "메이크업",
+        "헤어케어"
+      ],
+      "diagnostic_seed_keywords": [
+        "화장품",
+        "선크림",
+        "세럼",
+        "스킨케어",
+        "피부관리",
+        "샴푸",
+        "립스틱",
+        "메이크업",
+        "마스크팩",
+        "향수",
+        "클렌저",
+        "토너",
+        "에센스",
+        "미스트"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "fashion",
+      "label": "패션",
+      "children": [
+        "의류",
+        "신발",
+        "가방",
+        "액세서리"
+      ],
+      "diagnostic_seed_keywords": [
+        "의류",
+        "패션",
+        "신발",
+        "운동화",
+        "가방",
+        "안경",
+        "선글라스",
+        "시계",
+        "주얼리",
+        "액세서리",
+        "속옷",
+        "모자"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "food",
+      "label": "식품",
+      "children": [
+        "육류",
+        "간식",
+        "밀키트",
+        "배달음식"
+      ],
+      "diagnostic_seed_keywords": [
+        "식품",
+        "과일",
+        "한우",
+        "소고기",
+        "치킨",
+        "간식",
+        "쿠키",
+        "초콜릿",
+        "라면",
+        "김치",
+        "빵",
+        "떡",
+        "배달음식",
+        "밀키트"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "beverages",
+      "label": "음료",
+      "children": [
+        "커피",
+        "차",
+        "주스",
+        "생수"
+      ],
+      "diagnostic_seed_keywords": [
+        "음료",
+        "커피",
+        "생수",
+        "차",
+        "주스",
+        "탄산음료"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "supplements",
+      "label": "건강식품",
+      "children": [
+        "영양제",
+        "유산균",
+        "단백질"
+      ],
+      "diagnostic_seed_keywords": [
+        "건강식품",
+        "건강기능식품",
+        "영양제",
+        "단백질",
+        "프로틴",
+        "유산균",
+        "비타민",
+        "오메가3",
+        "홍삼",
+        "보충제"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "appliances",
+      "label": "가전",
+      "children": [
+        "정수기",
+        "청소기",
+        "냉장고"
+      ],
+      "diagnostic_seed_keywords": [
+        "가전",
+        "정수기",
+        "청소기",
+        "냉장고",
+        "에어컨",
+        "공기청정기"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "travel",
+      "label": "여행",
+      "children": [
+        "숙박",
+        "항공권",
+        "여행상품"
+      ],
+      "diagnostic_seed_keywords": [
+        "여행",
+        "숙박",
+        "호텔",
+        "항공권",
+        "관광",
+        "리조트"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "electronics",
+      "label": "전자기기",
+      "children": [
+        "스마트폰",
+        "노트북",
+        "키보드",
+        "이어폰"
+      ],
+      "diagnostic_seed_keywords": [
+        "전자제품",
+        "키보드",
+        "마우스",
+        "모니터",
+        "노트북",
+        "이어폰",
+        "헤드폰",
+        "스마트폰"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "furniture",
+      "label": "가구",
+      "children": [
+        "의자",
+        "침대",
+        "매트리스"
+      ],
+      "diagnostic_seed_keywords": [
+        "가구",
+        "의자",
+        "침대",
+        "매트리스",
+        "소파",
+        "책상"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "household",
+      "label": "생활용품",
+      "children": [
+        "세제",
+        "주방용품",
+        "청소용품",
+        "공구"
+      ],
+      "diagnostic_seed_keywords": [
+        "생활용품",
+        "세제",
+        "주방용품",
+        "청소용품",
+        "공구"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "interiors",
+      "label": "인테리어",
+      "children": [
+        "창호",
+        "시공",
+        "조명"
+      ],
+      "diagnostic_seed_keywords": [
+        "인테리어",
+        "창호",
+        "건축시공",
+        "조명"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "real_estate",
+      "label": "부동산",
+      "children": [
+        "주택",
+        "아파트",
+        "분양"
+      ],
+      "diagnostic_seed_keywords": [
+        "부동산",
+        "주택",
+        "아파트",
+        "분양"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "finance",
+      "label": "금융",
+      "children": [
+        "증권",
+        "예금",
+        "대출",
+        "카드"
+      ],
+      "diagnostic_seed_keywords": [
+        "투자",
+        "증권",
+        "주식",
+        "펀드",
+        "예금",
+        "적금",
+        "대출",
+        "신용카드",
+        "은행",
+        "가상자산",
+        "코인",
+        "거래소"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "insurance",
+      "label": "보험",
+      "children": [
+        "자동차보험",
+        "운전자보험",
+        "건강보험"
+      ],
+      "diagnostic_seed_keywords": [
+        "보험",
+        "운전자보험",
+        "자동차보험",
+        "생명보험",
+        "휴대폰보험"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "telecom",
+      "label": "통신",
+      "children": [
+        "인터넷",
+        "요금제",
+        "알뜰폰",
+        "eSIM"
+      ],
+      "diagnostic_seed_keywords": [
+        "인터넷",
+        "통신",
+        "인터넷가입",
+        "요금제",
+        "알뜰폰",
+        "iptv",
+        "통신요금",
+        "esim"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "education",
+      "label": "교육",
+      "children": [
+        "강의",
+        "학습",
+        "자격증"
+      ],
+      "diagnostic_seed_keywords": [
+        "강의",
+        "교육",
+        "영어",
+        "학습",
+        "학습지",
+        "출판교육",
+        "자격증",
+        "온라인강의"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "books",
+      "label": "도서",
+      "children": [
+        "책",
+        "전자책",
+        "오디오북"
+      ],
+      "diagnostic_seed_keywords": [
+        "도서",
+        "책",
+        "전자책",
+        "오디오북"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "camping",
+      "label": "캠핑",
+      "children": [
+        "텐트",
+        "캠핑용품"
+      ],
+      "diagnostic_seed_keywords": [
+        "캠핑",
+        "텐트",
+        "캠핑용품"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "sports",
+      "label": "스포츠",
+      "children": [
+        "운동용품",
+        "경기관람",
+        "중계서비스"
+      ],
+      "diagnostic_seed_keywords": [
+        "스포츠",
+        "운동용품",
+        "골프",
+        "낚시",
+        "야구",
+        "축구",
+        "구단",
+        "당구",
+        "문자중계",
+        "스포츠중계"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "automotive",
+      "label": "자동차",
+      "children": [
+        "차량",
+        "타이어",
+        "차량용품"
+      ],
+      "diagnostic_seed_keywords": [
+        "자동차",
+        "차량",
+        "타이어",
+        "중고차",
+        "전기차",
+        "자동차용품",
+        "차량용품",
+        "자동차정비",
+        "캠핑카"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "pets",
+      "label": "반려동물",
+      "children": [
+        "사료",
+        "간식",
+        "용품"
+      ],
+      "diagnostic_seed_keywords": [
+        "반려동물",
+        "사료",
+        "강아지사료",
+        "고양이사료",
+        "펫",
+        "반려견",
+        "반려묘"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "healthcare",
+      "label": "의료",
+      "children": [
+        "병원",
+        "치과",
+        "검진"
+      ],
+      "diagnostic_seed_keywords": [
+        "치과",
+        "임플란트",
+        "백내장",
+        "병원",
+        "안과",
+        "치아교정",
+        "건강검진"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "content",
+      "label": "콘텐츠",
+      "children": [
+        "OTT",
+        "영화",
+        "웹툰",
+        "공연"
+      ],
+      "diagnostic_seed_keywords": [
+        "방송",
+        "스트리밍",
+        "예능",
+        "음악",
+        "공연",
+        "웹툰",
+        "영화",
+        "드라마"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "software",
+      "label": "소프트웨어",
+      "children": [
+        "생산성도구",
+        "보안도구",
+        "AI도구"
+      ],
+      "diagnostic_seed_keywords": [
+        "소프트웨어",
+        "vpn",
+        "보안프로그램",
+        "생산성도구",
+        "ai도구"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "shopping",
+      "label": "쇼핑",
+      "children": [
+        "쇼핑몰",
+        "마켓플레이스",
+        "종합기획전"
+      ],
+      "diagnostic_seed_keywords": [
+        "쇼핑",
+        "쇼핑몰",
+        "온라인몰",
+        "마켓플레이스",
+        "기획전"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "alcohol",
+      "label": "주류",
+      "children": [
+        "맥주",
+        "소주",
+        "와인",
+        "위스키"
+      ],
+      "diagnostic_seed_keywords": [
+        "주류",
+        "맥주",
+        "소주",
+        "와인",
+        "위스키",
+        "막걸리"
+      ],
+      "requires_target_scoped_source": true
+    },
+    {
+      "id": "public_services",
+      "label": "공공서비스",
+      "children": [
+        "시민증",
+        "지원사업",
+        "공공캠페인"
+      ],
+      "diagnostic_seed_keywords": [
+        "시민증",
+        "지원사업",
+        "공공서비스"
+      ],
+      "requires_target_scoped_source": true
+    }
+  ],
+  "boundary_rules": [
+    {
+      "case": "보험 리모델링",
+      "category": "insurance",
+      "avoid": "interiors"
+    },
+    {
+      "case": "인터넷 가입과 휴대폰 요금제",
+      "category": "telecom",
+      "avoid": "electronics"
+    },
+    {
+      "case": "휴대폰 단말기 자체",
+      "category": "electronics",
+      "avoid": "telecom"
+    },
+    {
+      "case": "선크림이 나오는 여행 영상",
+      "category": "beauty",
+      "avoid": "travel"
+    },
+    {
+      "case": "스마트폰 보험",
+      "category": "insurance",
+      "avoid": "electronics"
+    },
+    {
+      "case": "게임 앱",
+      "category": "games",
+      "avoid": "software"
+    },
+    {
+      "case": "OTT 구독",
+      "category": "content",
+      "avoid": "software"
+    },
+    {
+      "case": "캠핑카 차량 구매",
+      "category": "automotive",
+      "avoid": "camping"
+    },
+    {
+      "case": "책 구매",
+      "category": "books",
+      "avoid": "education"
+    },
+    {
+      "case": "강의 수강",
+      "category": "education",
+      "avoid": "books"
+    },
+    {
+      "case": "종합 쇼핑몰의 쿠폰 캠페인",
+      "category": "shopping",
+      "avoid": "food"
+    },
+    {
+      "case": "쇼핑몰을 통한 선크림 광고",
+      "category": "beauty",
+      "avoid": "shopping"
+    }
+  ]
+}

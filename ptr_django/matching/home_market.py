@@ -2,15 +2,84 @@
 
 from collections import defaultdict
 
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from automation.automatic_contract import keyword_key
+from automation.ppl_categories import CATEGORIES, CATEGORY_IDS, PREFIX, classify_relation
 
 from .ppl import canonical_evidence
 from .search import keyword_spelling
 
+RANKING_PAGE_SIZE = 20
+
+
+def public_rankings(rows, user):
+    from .home import visible_briefs
+
+    briefs = visible_briefs(user, {row["entry_id"] for row in rows})
+    return [
+        {
+            "advertiser": briefs[row["entry_id"]],
+            **{key: value for key, value in row.items() if key != "entry_id"},
+        }
+        for row in rows
+        if row["entry_id"] in briefs
+    ]
+
+
+def ranking_page(evidence, *, user, sort, offset=0):
+    """분류·원문 분석 없이 공개 관계를 DB에서 집계하고 요청한 20개만 전달한다."""
+    valid_channel = Q(
+        metadata_current=True,
+        candidate__research_snapshot__available=True,
+        candidate__research_snapshot__expires_at__gt=timezone.now(),
+        candidate__research_snapshot__channel_id__isnull=False,
+    ) & ~Q(candidate__research_snapshot__channel_id="")
+    rows = (
+        canonical_evidence(evidence)
+        .filter(_video_id__isnull=False)
+        .order_by()
+        .values("entry_id")
+        .annotate(
+            videos=Count("_video_id", distinct=True),
+            channels=Count(
+                "candidate__research_snapshot__channel_id", filter=valid_channel, distinct=True
+            ),
+            known_videos=Count("_video_id", filter=valid_channel, distinct=True),
+        )
+    )
+    total = rows.count()
+    other = "videos" if sort == "channels" else "channels"
+    selected = list(
+        rows.order_by(f"-{sort}", f"-{other}", "entry_id")[offset : offset + RANKING_PAGE_SIZE]
+    )
+    for row in selected:
+        row["unknown_channel_videos"] = row["videos"] - row.pop("known_videos")
+    return {
+        "items": public_rankings(selected, user),
+        "total": total,
+        "next_offset": offset + RANKING_PAGE_SIZE if offset + RANKING_PAGE_SIZE < total else None,
+    }
+
 
 def topic_video_ids(evidence, topic):
+    if topic.startswith(PREFIX):
+        category = topic[len(PREFIX) :]
+        if category not in CATEGORY_IDS:
+            return set()
+        return {
+            row[0]
+            for row in category_relations(evidence)
+            if category
+            in classify_relation(
+                product=row[1],
+                keywords=row[2] or [],
+                excerpt=row[3] or "",
+                brand=row[4] or "",
+                promoted_names=row[5] or [],
+            )
+        }
     key = keyword_key(topic)
     return {
         video_id
@@ -22,12 +91,57 @@ def topic_video_ids(evidence, topic):
     }
 
 
+def category_relations(evidence):
+    return (
+        canonical_evidence(evidence)
+        .filter(metadata_current=True, automatic_context__isnull=False)
+        .order_by()
+        .values_list(
+            "_video_id",
+            "automatic_context__product",
+            "automatic_context__keywords",
+            "automatic_context__excerpt",
+            "automatic_context__brand__brand",
+            "automatic_context__promoted_names",
+            "candidate__research_snapshot__channel_id",
+        )
+        .iterator(chunk_size=1000)
+    )
+
+
+def category_counts(evidence):
+    videos = defaultdict(set)
+    channels = defaultdict(set)
+    for video_id, product, keywords, excerpt, brand, names, channel in category_relations(evidence):
+        for category in classify_relation(
+            product=product or "",
+            keywords=keywords or [],
+            excerpt=excerpt or "",
+            brand=brand or "",
+            promoted_names=names or [],
+        ):
+            videos[category].add(video_id)
+            if channel:
+                channels[category].add(channel)
+    return [
+        {
+            "id": row["id"],
+            "label": row["label"],
+            "default": row["default"],
+            "videos": len(videos[row["id"]]),
+            "channels": len(channels[row["id"]]),
+        }
+        for row in CATEGORIES
+    ]
+
+
 def market_data(evidence, *, user):
     from .home import visible_briefs
 
     now = timezone.now()
     brands = {}
     videos = set()
+    channels = set()
     dated = {}
     topics = defaultdict(set)
     spellings = defaultdict(set)
@@ -75,6 +189,7 @@ def market_data(evidence, *, user):
             else ""
         )
         if channel_id:
+            channels.add(channel_id)
             brand["channels"].add(channel_id)
             brand["known"].add(video_id)
         else:
@@ -97,10 +212,10 @@ def market_data(evidence, *, user):
     ]
     by_channels = sorted(
         rows, key=lambda row: (-row["channels"], -row["videos"], str(row["entry_id"]))
-    )[:5]
+    )[:RANKING_PAGE_SIZE]
     by_videos = sorted(
         rows, key=lambda row: (-row["videos"], -row["channels"], str(row["entry_id"]))
-    )[:5]
+    )[:RANKING_PAGE_SIZE]
     briefs = visible_briefs(user, {row["entry_id"] for row in by_channels + by_videos})
 
     def public_rows(ranked):
@@ -131,13 +246,25 @@ def market_data(evidence, *, user):
     )[:12]
     return {
         "videos": len(videos),
+        "advertisers": len(brands),
+        "channels": len(channels),
         "published_from": min(dated.values()) if dated else None,
         "published_to": max(dated.values()) if dated else None,
         "undated_videos": len(videos - dated.keys()),
         "keyword_videos": len(keyword_videos),
-        "brands": public_rows(by_channels),
-        "brands_by_videos": public_rows(by_videos),
+        "brands": public_rows(by_channels[:5]),
+        "brands_by_videos": public_rows(by_videos[:5]),
+        "rankings": {
+            sort: {
+                "items": public_rows(ranked),
+                "total": len(rows),
+                "next_offset": RANKING_PAGE_SIZE if len(rows) > RANKING_PAGE_SIZE else None,
+            }
+            for sort, ranked in [("channels", by_channels), ("videos", by_videos)]
+        },
         "topics": keywords,
+        "categories": category_counts(evidence),
+        "category_version": 1,
         "activity": [
             {"month": month, "videos": len(found)} for month, found in sorted(months.items())
         ],

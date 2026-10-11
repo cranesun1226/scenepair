@@ -22,6 +22,7 @@ import type { RoomItem } from "@/lib/chat-summary";
 import { AdvertiserDetail } from "./advertiser-detail";
 import { ContextPanel } from "./chat-detail-panel";
 import { PplVideoCard } from "./ppl-video-card";
+import { HomeCategoryFilters } from "./home-category-filters";
 import { HomeMarketAnalysis } from "./home-market-analysis";
 import { usePanelPerformance } from "./use-panel-performance";
 
@@ -248,6 +249,7 @@ export function CreatorHome({
     total !== undefined ? items.length < total : !filter.q && !filter.topic && !!data?.has_more;
   const analysis = (idPrefix: string) => (
     <HomeMarketAnalysis
+      csrf={csrf}
       idPrefix={idPrefix}
       market={insights?.market}
       loading={!insights && !insightsError}
@@ -255,8 +257,14 @@ export function CreatorHome({
       onRetry={() => setRetry((value) => value + 1)}
       onSelect={select}
       onTopic={(topic) => applyFilter("", topic)}
+      activeTopic={filter.topic}
     />
   );
+  const fieldLabel = insights?.market?.categories?.find(
+    (row) => `category:${row.id}` === filter.topic,
+  )?.label;
+  const topicLabel =
+    fieldLabel || (filter.topic.startsWith("category:") ? "선택한 분야" : filter.topic);
   const todo = todoItems(chats);
   const connected = channels.filter((channel) => channel.status === "CONNECTED");
   const ready = connected.some((channel) => channel.eligible_for_pitch);
@@ -288,7 +296,7 @@ export function CreatorHome({
           event.preventDefault();
           if (query.trim()) {
             setQueryHint("");
-            applyFilter(query.trim(), "");
+            applyFilter(query.trim(), filter.topic);
           } else {
             setQueryHint("검색어를 입력해 주세요");
             searchInput.current?.focus();
@@ -296,7 +304,7 @@ export function CreatorHome({
         }}
       >
         <label className="filter-keyword">
-          <span className="sr-only">브랜드, 제품, 채널로 찾아보기</span>
+          <span className="sr-only">광고주, 제품, 채널로 찾아보기</span>
           <input
             ref={searchInput}
             value={query}
@@ -306,7 +314,7 @@ export function CreatorHome({
               setQuery(event.target.value);
               setQueryHint("");
             }}
-            placeholder="브랜드, 제품, 채널로 찾아보기"
+            placeholder="광고주, 제품, 채널로 찾아보기"
           />
         </label>
         <button className="button quiet" type="submit">
@@ -319,37 +327,15 @@ export function CreatorHome({
         ) : null}
       </form>
 
-      <div
-        className="home-topic-filters"
-        role="group"
-        aria-label="영상 주제"
-        aria-busy={!insights && !insightsError}
-      >
-        <button
-          type="button"
-          aria-pressed={!filter.topic && !filter.q}
-          onClick={() => applyFilter("", "")}
-        >
-          전체
-        </button>
-        {!insights?.market?.topics.length ? (
-          <span className="small-muted" style={{ alignSelf: "center", whiteSpace: "nowrap" }}>
-            주제로 찾아보기
-          </span>
-        ) : null}
-        {insights?.market?.topics.slice(0, 8).map((row) => (
-          <button
-            key={row.keyword}
-            type="button"
-            aria-pressed={filter.topic === row.keyword}
-            onClick={() => applyFilter("", row.keyword)}
-            onPointerEnter={() => prefetchDiscovery(homeVideosPath("", row.keyword), csrf)}
-            onFocus={() => prefetchDiscovery(homeVideosPath("", row.keyword), csrf)}
-          >
-            {row.keyword}
-          </button>
-        ))}
-      </div>
+      <HomeCategoryFilters
+        categories={insights?.market?.categories}
+        legacyTopics={insights?.market?.topics}
+        loading={!insights && !insightsError}
+        topic={filter.topic}
+        query={filter.q}
+        onSelect={applyFilter}
+        onPrefetch={(topic) => prefetchDiscovery(homeVideosPath(filter.q, topic), csrf)}
+      />
       <div className="home-mobile-analysis">
         <button
           className="button quiet"
@@ -358,7 +344,7 @@ export function CreatorHome({
           aria-controls="home-mobile-analysis-content"
           onClick={() => setAnalysisOpen((value) => !value)}
         >
-          브랜드와 주제 {analysisOpen ? "접기" : "보기"}
+          광고주 분석 {analysisOpen ? "접기" : "보기"}
         </button>
         {analysisOpen ? <div id="home-mobile-analysis-content">{analysis("mobile")}</div> : null}
       </div>
@@ -374,9 +360,9 @@ export function CreatorHome({
         <div className="home-section-head">
           <h3 ref={feedTitle} id="home-feed-title" tabIndex={-1}>
             {filter.q
-              ? `“${filter.q}” 검색 결과`
+              ? `${fieldLabel ? `${fieldLabel} 분야의 ` : ""}“${filter.q}” 검색 결과`
               : filter.topic
-                ? `${filter.topic} PPL 영상`
+                ? `${topicLabel} PPL 영상`
                 : "최근 PPL 영상"}
           </h3>
           {!videosError && (videosLoading || total !== undefined) ? (
@@ -474,7 +460,7 @@ export function CreatorHome({
       ) : null}
 
       <ContextPanel
-        title={selected ? "광고주 상세" : "브랜드와 주제"}
+        title={selected ? "광고주 상세" : "광고주 분석"}
         formKey="home-detail"
         open={!!selected}
         onClose={close}
@@ -482,31 +468,31 @@ export function CreatorHome({
       >
         <div hidden={!!selected}>
           {analysis("rail")}
-          <div className="home-readiness">
-            {!channelsReady ? (
-              <p role="status">채널을 확인하고 있어요…</p>
-            ) : ready ? (
-              <p>브랜드를 고르면 PPL 이력과 전달 방식을 여기서 볼 수 있어요.</p>
-            ) : connected.length ? (
-              <>
-                <p>협업 조건을 등록하면 광고주에게 직접 제안할 수 있어요.</p>
-                <button
-                  type="button"
-                  className="button quiet"
-                  onClick={() => onConfigureChannel(connected[0].id)}
-                >
-                  협업 조건 등록
-                </button>
-              </>
-            ) : (
-              <>
-                <p>YouTube 채널을 연결하면 광고주에게 제안할 수 있어요.</p>
-                <button type="button" className="button quiet" onClick={onConnectChannel}>
-                  YouTube 채널 연결
-                </button>
-              </>
-            )}
-          </div>
+          {!ready ? (
+            <div className="home-readiness">
+              {!channelsReady ? (
+                <p role="status">채널을 확인하고 있어요…</p>
+              ) : connected.length ? (
+                <>
+                  <p>협업 조건을 등록하면 광고주에게 직접 제안할 수 있어요.</p>
+                  <button
+                    type="button"
+                    className="button quiet"
+                    onClick={() => onConfigureChannel(connected[0].id)}
+                  >
+                    협업 조건 등록
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>YouTube 채널을 연결하면 광고주에게 제안할 수 있어요.</p>
+                  <button type="button" className="button quiet" onClick={onConnectChannel}>
+                    YouTube 채널 연결
+                  </button>
+                </>
+              )}
+            </div>
+          ) : null}
         </div>
         {!selected ? null : detailError ? (
           <p role="alert">

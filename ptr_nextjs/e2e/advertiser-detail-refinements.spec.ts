@@ -49,7 +49,7 @@ test("광고주 상세는 짧은 이력부터 펼치고 접어도 초점과 다�
   const more = history.getByRole("button", { name: /광고 이력/ });
   await expect(items).toHaveCount(3);
   await expect(more).toHaveAttribute("aria-expanded", "false");
-  const proposal = panel.getByRole("button", { name: "이 브랜드에 제안하기", exact: true });
+  const proposal = panel.getByRole("button", { name: "이 광고주에게 제안하기", exact: true });
   await expect(proposal).toBeEnabled();
   await expect(proposal).toBeInViewport();
   const thumbnail = await history.locator(".advertiser-thumb").first().boundingBox();
