@@ -462,7 +462,8 @@
   border-top: 1px solid var(--line);
   min-width: 0;
 }
-.home-card-advertisers > li[data-selected] {
+.home-card-advertisers > li[data-selected],
+.home-card-brand-summary > li[data-selected] {
   background: var(--focus-surface);
 }
 .advertiser-source-links {
@@ -513,6 +514,7 @@
 .home-card--compact {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   margin: 0;
   padding: 0;
 }
@@ -528,13 +530,47 @@
 }
 .home-card-brand-summary {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
   font-size: var(--text-xs);
   color: var(--muted);
 }
+.home-card-brand-summary > li {
+  min-width: 0;
+}
+.home-card-brand-summary .home-card-product {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.home-card-brand-summary .home-card-brand-arrow {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+}
+.home-card-more-advertisers > ul {
+  max-height: 16rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.home-card-information {
+  align-self: flex-start;
+  min-height: var(--control-height);
+  font-size: var(--text-xs);
+}
+.home-card-information-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
 .home-card-brand-summary .home-card-brand {
+  width: 100%;
   max-width: 100%;
   min-height: var(--control-height);
   font-size: var(--text-xs);
@@ -660,8 +696,4 @@
 }
 .home-analysis-sort select {
   flex: 1;
-}
-
-.home-card--compact:has(.home-card-relations[open]) .home-card-brand-summary {
-  display: none;
 }

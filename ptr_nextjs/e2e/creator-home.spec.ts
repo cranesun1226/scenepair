@@ -351,8 +351,9 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
   await expect(card).toHaveCount(1);
   await expect(card.locator(".home-card-media img")).toHaveCount(1);
   await expect(card.locator(".discovery-avatar")).toHaveCount(0);
-  await expect(card).toContainText("광고주·제품 보기 (3곳)");
-  await expect(card.locator(".home-card-brand-summary")).toContainText("+1곳");
+  await expect(card.getByText("다른 광고주 1곳 보기", { exact: true })).toBeVisible();
+  await expect(card.getByText("인터넷 결합", { exact: true })).toBeVisible();
+  await expect(card.getByText("휴대폰", { exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: "QA 세 번째 홍보명 상세 보기" })).toHaveCount(0);
   await card.locator(".home-card-open").click();
   await expect(card.getByRole("button", { name: `${brand.name} 상세 보기` })).toBeFocused();
@@ -365,13 +366,15 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
   await expect(panel.getByRole("link", { name: /공식 사이트/ })).toHaveCount(0);
   await panel.getByRole("button", { name: "홈으로 돌아가기" }).click();
   await expect(card.getByRole("button", { name: `${other.name} 상세 보기` })).toBeFocused();
-  await expect(card.getByRole("link", { name: /영상 설명 · advertiser.example/ })).toHaveAttribute(
-    "href",
-    "https://advertiser.example/internet",
-  );
+  await card.getByRole("button", { name: "광고 정보·출처", exact: true }).click();
+  const information = page.getByRole("dialog", { name: "광고 정보·출처", exact: true });
   await expect(
-    card.getByRole("link", { name: /제작자 댓글 · advertiser.example/ }),
+    information.getByRole("link", { name: /영상 설명 · advertiser.example/ }),
+  ).toHaveAttribute("href", "https://advertiser.example/internet");
+  await expect(
+    information.getByRole("link", { name: /제작자 댓글 · advertiser.example/ }),
   ).toHaveAttribute("rel", "noopener noreferrer");
+  await information.getByRole("button", { name: "닫기", exact: true }).click();
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(card.getByRole("button", { name: `${other.name} 상세 보기` })).toBeVisible();
