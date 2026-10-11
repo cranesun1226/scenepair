@@ -114,7 +114,7 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(evidence.finish(42), 42)
 
 class CheckIsolationTests(unittest.TestCase):
-    def run_backend(self, context, processes="4", regular_only=False):
+    def run_backend(self, context, processes=None, regular_only=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             docker = root / "docker"
@@ -145,7 +145,7 @@ if os.environ["DOCKER_CONTEXT"] == "fail" and "regular" in sys.argv:
                     # These commands use fake Docker only; no shared resources.
                     "PORTURUN_TEST_LOCK_HELD": "1",
                     "TOSS_SECRET_KEY": "private-token",
-                    "CHECK_TEST_PROCESSES": processes,
+                    **({"CHECK_TEST_PROCESSES": processes} if processes else {}),
                 },
                 capture_output=True,
                 text=True,

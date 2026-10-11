@@ -1,43 +1,65 @@
 # Porturun · 포투런
 
-포투런은 광고주와 인플루언서가 PPL 파트너를 찾고, 조건을 협의하고, 진행 상황을 함께 관리하는 서비스다. 비교할 정보를 한곳에 모으고 다음 할 일을 분명하게 보여 주어 협업을 시작하고 이어가는 부담을 줄인다.
+광고주와 인플루언서가 PPL 파트너를 찾고, 조건을 협의하고, 협업을 이어가는 서비스다. 인플루언서는 `porturun.com`, 광고주는 `advertiser.porturun.com`을 사용한다.
 
-광고주는 채널·PPL 유형·보수를 비교하고 제안한다. 인플루언서는 채널과 협업 조건을 관리하며 기업에 먼저 제안할 수도 있다. 운영팀은 기업과 광고 근거를 검수하고 미가입 기업으로의 전달·가입 인계·고객지원을 맡는다. 광고계약과 광고 보수 지급은 협업 당사자가 결정하며, 포투런의 크레딧 결제와 구분한다.
+탐색에서 얻은 정보가 제안과 대화로 이어지게 만든다. 홈은 검색·주제·영상부터 보여 주고 분석은 판단을 돕는다. 비용·동의·공개 범위는 결정하는 자리에서 명확하게 전달한다.
 
-## 업무별 안내
+## 개발
 
-| 필요한 배경 | 문서 |
-| --- | --- |
-| 누구의 어떤 문제를 해결하는지, 수익모델·신뢰·판단 기준 | [서비스 판단 기준](docs/product.md) |
-| 화면 구성·문구·상호작용·접근성 | [디자인 원칙](docs/design.md) |
-| 에이전트의 작업 범위·Git·검토 규칙 | [AGENTS.md](AGENTS.md) |
-| 로컬 실행·QA·코드 스타일·검증 | [개발 안내](docs/development.md) |
-| 인프라 경계·배포·출시·보안·백업·복구 | [운영 안내](deploy/README.md) |
-| 광고주 조사·외부 API·후보 검수 | [보조 도구 안내](ptr_django/automation/README.md) |
+Docker Compose v2와 `just`를 준비하고 저장소 루트에서 실행한다.
 
-## 로컬 시작
-
-Docker Compose v2와 `just`를 준비하고 저장소 루트에서 실행한다. `just setup`은 `.env`와 Git hook을 준비하고 개발 서비스를 시작한다. 기존 환경 파일을 덮어쓰지 않는다.
-
-```bash
+```sh
 just setup
 ```
 
-개발 주소와 인증 설정은 [개발 안내](docs/development.md#로컬-개발)를 따른다. `just up`·`just stop`으로 시작·중지한다.
+인플루언서 <http://localhost:3000>, 광고주 <http://localhost:3200>, API <http://localhost:8100/api/health/>. `just --list`로 명령을 확인한다.
 
-## 시스템의 책임
+`just setup`은 기존 값을 보존하며 `.env`·Git hook·개발 서비스를 준비한다. 설정 원본은 [.env.example](.env.example)과 [docker-compose.yml](docker-compose.yml)이다.
 
-| 구성 | 맡는 일 |
+| 명령 | 용도 |
 | --- | --- |
-| `ptr_nextjs` | 사용자에게 비교 정보·비용·진행 상태와 다음 행동을 전달 |
-| `ptr_django` | API·서비스 데이터·권한·동의·금융 기록·Admin·백그라운드 처리 |
-| `ptr_django/automation` | 광고주 조사·검수와 외부 수집 자동화. 수집기는 전용 환경에서 실행 |
-| `deploy/ops` | 호스트 관측·암호화 백업·복원 검사·장애 알림 |
+| `just up` / `just stop` | 빌드·환경 반영 후 시작 / 중지 |
+| `just start` / `just restart` | 기존 컨테이너 시작 / 재시작; 환경 변경은 반영하지 않음 |
+| `just manage <명령>` | 개발 Django 명령 |
+| `just qa-seed` | 합성 QA 데이터 준비; 해당 QA 데이터는 재실행 시 초기화 |
+| `just upgrade-local-advertisers` | 구 캠페인 개발 DB를 백업·별도 복원한 뒤 전환 |
 
-하나의 Git 저장소에서 관리하되 실행 환경과 자격 증명의 경계는 유지한다. 실행 명령과 설정의 기준은 코드·설정·테스트다. 기존 보조 저장소 이력은 `archive/porturun-sub-20260927` 태그와 통합 커밋의 부모 이력에 보존되어 있다.
+QA 비밀번호는 로컬 `.qa-password`에 생성된다. 금융 기록이 있는 QA 계정의 재시드는 거절하므로 새 임시 DB를 사용한다. `just reset`은 개발 DB 볼륨을 삭제한다.
 
-## 문서를 유지하는 방식
+역할별 Next 앱은 [ptr_nextjs/package.json](ptr_nextjs/package.json)에서 관리한다. `ptr_nextjs`의 `pnpm dev:creator`는 3000, `pnpm dev:advertiser`는 3200을 사용한다. `API_ORIGIN`과 역할별 사이트 URL은 빌드 전부터 맞춘다. 제품 화면은 `src/products`, 공유 코드는 `src/components`·`src/lib`에 있다.
 
-`AGENTS.md`는 루트 하나만 둔다. 도메인 지식은 업무별 문서에, 실행·복구 방법은 해당 README와 운영 문서에 둔다. 기능 설명은 `docs/`, 배포와 운영 절차는 `deploy/`, 수집기 사용법은 해당 README가 소유한다. 파일·함수 목록, 테스트 개수, 일회성 작업 일지와 현재 서버 상태는 복제하지 않는다. 반복해서 필요한 판단 이유와 운영 절차를 남기고, 정책이나 절차가 바뀌면 그 내용을 소유한 문서와 연결된 안내를 함께 갱신한다.
+## 검증
 
-제품 방향, 코드로 확인한 동작, 실제 운영에서 확인한 상태를 구분한다. 운영 계약·자격 증명·승인 근거는 접근이 제한된 운영 기록에 두고, 저장소에는 확인 방법만 남긴다. 공개 상품·약관의 원본은 [compliance/content.json](ptr_django/compliance/content.json)이며 내부 문서가 이를 덮어쓰지 않는다.
+기본 명령은 `just check`다. 브랜치 변경과 미커밋 변경을 함께 읽고, 변경 파일의 정적 검사와 import·API 경로로 찾은 관련 테스트 모듈을 실행한다. 공통 설정·DB 구조나 범위를 판단할 수 없는 입력은 회귀 범위를 넓힌다. `just verify`도 같은 명령이다. `--base <검증한 전체 SHA>`로 이미 확인한 상태 이후의 변경만 검사할 수 있다.
+
+| 명령 | 용도 |
+| --- | --- |
+| `just check --plan` | 실행 없이 검사 범위 확인 |
+| `just check` | 변경 기반 검사; 전체 빌드·E2E·배포 시뮬레이션 생략 |
+| `just test-backend <모듈>` | 관련 Django 테스트; 과거 마이그레이션은 기본 제외 |
+| `scripts/check backend --include-migrations --schema` | DB 변경의 마이그레이션 회귀·누락 확인 |
+| `scripts/test-e2e <파일>` | 격리된 합성 데이터·개발 서버·데스크톱 브라우저 검사 |
+| `just verify --e2e` | 변경된 브라우저 테스트 또는 핵심 흐름 추가 |
+| `scripts/test-production` | 한 번의 격리 배포·백업 복원 확인 |
+| `just verify --compatibility --base <직전 운영 SHA>` | 실제 이전 코드 → 현재 배포 → 왕복 롤백·백업 복원 추가 |
+| `just check-full` | 전체 서비스 회귀·프로덕션 빌드; 필요할 때 선택 |
+
+문서·일반 주석·포맷 변경에는 런타임 검사를 실행하지 않는다. 실행 권한·검사 지시문·문자열·구문 변경은 검사를 유지한다. 검사 계획은 [validation_policy.py](scripts/validation_policy.py), 실행과 시간 기록은 [check](scripts/check)에 있다. 같은 코드·설정·환경에서 통과한 결과를 재사용하며 변경한 위험에 필요한 추가 검사는 개발자가 판단한다.
+
+Django의 일반 테스트는 격리 DB·Redis를 사용하는 4개 프로세스로 실행하고 transaction 테스트는 직렬로 실행한다. 자원이 부족하면 `CHECK_TEST_PROCESSES=1`로 조정한다. 과거 데이터 이관 검사는 `migration` 태그로 분리되어 DB 변경이나 전체 회귀에서 포함된다. 기능 테스트와 쿼리 수·권한·금융 검사는 유지한다. E2E의 모바일·Firefox·WebKit은 관련 파일과 `--project=mobile-390`, `--project=firefox`, `--project=webkit`을 지정한다. 프로덕션 빌드 동작이 필요하면 `E2E_NEXT_COMMAND='pnpm build && pnpm exec next start --hostname 0.0.0.0 --port 3000' scripts/test-e2e <파일>`로 실행한다.
+
+운영 배포는 자체 사전 검사·백업·HTTPS·SHA·worker 확인을 한 번 수행한다. 개발 검사 뒤 운영 전체 시뮬레이션을 일괄 요구하지 않는다. 운영 설정 변경은 `--runtime-config`로 기록하고 필요한 검사를 추가한다. 합성 검사는 실제 외부 제공자의 동작을 증명하지 않는다.
+
+worktree 사이의 Docker 자원은 공유되며 도구가 잠금을 관리한다. 충돌 종료 코드 75이면 기존 검사 종료 후 재실행한다. `E2E_SHARDS=2 scripts/test-e2e ...`로 한 실행의 파일을 격리해 나눌 수 있다.
+
+포맷은 `just format-backend`·`just format-frontend`, 규칙은 Ruff·ESLint·Prettier 설정을 따른다. 공개 약관을 변경하면 원본 버전을 갱신하고 `python3 scripts/sync-legal-content`로 프런트 사본을 생성한다. 의존성 보안 패치는 [package.json](ptr_nextjs/package.json), [patches](ptr_nextjs/patches), [dependency-security.test.mjs](ptr_nextjs/tests/dependency-security.test.mjs)에서 관리한다.
+
+## 참고
+
+`ptr_nextjs`는 화면, `ptr_django`는 API·데이터·권한·금융·worker, `deploy/ops`는 호스트 백업과 관측을 맡는다. 상품·약관은 [공개 원본](ptr_django/compliance/content.json)에서 관리하며 협업 보수와 포투런 크레딧은 별개다.
+
+화면의 공통 값은 [tokens.css](ptr_nextjs/src/app/tokens.css), 조작 표현은 [interaction.css](ptr_nextjs/src/app/interaction.css)를 참고한다. 브랜드 원본은 [symbol-source.svg](ptr_nextjs/assets/brand/symbol-source.svg)와 [wordmark-source.png](ptr_nextjs/assets/brand/wordmark-source.png)이며 `ptr_nextjs`에서 `pnpm generate:brand`로 파생 자산을 만든다.
+
+- [작업 지침](AGENTS.md)
+- [배포·복구](deploy/README.md)
+- [YouTube 수집기](ptr_django/automation/README.md)

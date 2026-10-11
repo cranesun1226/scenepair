@@ -1,4 +1,3 @@
-/* 스켈레톤은 최종 화면의 구조선·그리드를 사용한다. */
 .console-skeleton {
   width: 100%;
   min-width: 0;
@@ -172,7 +171,6 @@
   gap: 8px;
   padding: 0;
 }
-/* Reserve the same responsive line boxes as the completed metric text. */
 .console-skeleton .metric .skeleton-number,
 .console-skeleton .metric-comparison .skeleton-block,
 .console-skeleton .metric-detail .skeleton-block {
@@ -246,7 +244,6 @@
   flex: 1;
 }
 
-/* Comparison labels commonly wrap on narrow two-column metric grids. */
 @container creator-channel (max-width: 360px) {
   .creator-channel-view .metric-comparison {
     min-height: 2lh;

@@ -51,7 +51,6 @@ const PATHS = {
 
 export type LandingIconName = keyof typeof PATHS;
 
-/** 홈 소개 화면의 선 아이콘. 글자색을 따르며 보조기기에는 숨긴다. */
 export function LandingIcon({ name }: { name: LandingIconName }) {
   return (
     <svg
@@ -72,5 +71,4 @@ export function LandingIcon({ name }: { name: LandingIconName }) {
   );
 }
 
-/** 스크롤 등장 순서. 같은 구간 안에서 90ms씩 늦게 나타난다. */
 export const revealOrder = (order: number) => ({ "--reveal-order": order }) as CSSProperties;

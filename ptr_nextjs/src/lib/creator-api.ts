@@ -73,7 +73,6 @@ export type CreatorSession = {
   kakao_configured: boolean;
 };
 
-/** 로그인했지만 연결된 채널이 없어 인증 퍼널을 보여야 하는 세션인지 확인한다. */
 export function needsCreatorVerification(session: CreatorSession) {
   return session.user !== null && !session.verified;
 }
@@ -89,7 +88,6 @@ export function channelTitle(channel: Channel) {
   );
 }
 
-/** 사이드바 정체성에 쓰는 대표 채널: 연결된 채널 우선, 없으면 첫 채널. */
 export function identityChannel(channels: Channel[]): Channel | undefined {
   return channels.find((channel) => channel.status === "CONNECTED") ?? channels[0];
 }
@@ -158,7 +156,6 @@ export function message(code: string) {
   return MESSAGES[code] || "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 }
 
-/** 서버 에러 코드를 보존하는 API 에러. 화면 문구는 message(code)로 변환한다. */
 export class ApiError extends Error {
   code: string;
   fieldErrors: Record<string, string[]>;
@@ -189,7 +186,6 @@ export function resetProtectedState(reason = "SESSION_CHANGED") {
   if (typeof window !== "undefined" && window.dispatchEvent)
     window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: reason }));
 }
-/** 손상된 응답 본문에서도 안전하게 서버 에러 코드를 읽는다. */
 export function responseErrorCode(payload: unknown): string {
   if (
     payload &&
@@ -201,7 +197,6 @@ export function responseErrorCode(payload: unknown): string {
   }
   return "REQUEST_FAILED";
 }
-/** 무효 세션의 401은 어느 화면에서든 로그인 화면으로 돌려보낸다. */
 export function redirectHomeIfLoginRequired(code: string): void {
   if (
     ["LOGIN_REQUIRED", "VERIFICATION_REQUIRED", "ACCESS_DENIED", "SIGNUP_REQUIRED"].includes(code)

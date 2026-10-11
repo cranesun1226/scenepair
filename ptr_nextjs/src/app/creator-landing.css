@@ -1,4 +1,3 @@
-/* 홈 소개 화면. 업무 콘솔보다 넓은 표현을 쓰되 값은 tokens.css를 따른다(docs/design.md 홈 소개 화면). */
 .landing-shell {
   --landing-gutter: var(--space-4);
   --landing-max: 1160px;
@@ -16,7 +15,6 @@
   margin-inline: auto;
 }
 
-/* 어두운 면: 초점은 은은한 빛 번짐과 반투명 면으로 보인다. */
 .landing-header,
 .landing-hero-band {
   --focus-surface: var(--focus-surface-on-ink);
@@ -82,7 +80,6 @@
   text-decoration: none;
 }
 
-/* 첫 화면 */
 .landing-hero-band {
   position: relative;
   overflow: hidden;
@@ -143,7 +140,6 @@
   font-weight: 700;
 }
 
-/* 시작 패널: 카카오는 버튼만, 입력이 필요한 단계는 밝은 카드에서 기존 입력 스타일을 쓴다. */
 .landing-auth {
   max-width: 400px;
   scroll-margin-block: var(--space-24);
@@ -178,7 +174,6 @@
   color: var(--ink);
 }
 
-/* 첫 화면 예시: 5초 안에 한 번 재생한다. */
 .landing-story {
   --story-x: 0;
   --story-y: 0;
@@ -193,7 +188,6 @@
     opacity 0.45s var(--ease-out),
     transform 0.45s var(--ease-out);
 }
-/* 반복 직전에는 완성된 장면이 사라졌다가 새 장면으로 다시 시작한다. */
 .landing-story[data-exiting] .landing-story-stage {
   opacity: 0;
   transform: translateY(-8px);
@@ -487,7 +481,6 @@
   font-weight: 700;
 }
 
-/* 공통 구간 */
 .landing-section {
   padding-block: var(--space-24);
 }
@@ -536,7 +529,6 @@
   text-decoration: none;
 }
 
-/* 맡기는 일 */
 .landing-split {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -637,7 +629,6 @@
   font-size: var(--text-md);
 }
 
-/* 직접 해 보기 */
 .landing-demo-band {
   background: var(--neutral-soft);
 }
@@ -724,7 +715,6 @@
   color: var(--muted);
   font-weight: 600;
 }
-/* 바깥 면 없이 선과 손잡이만 보인다. 키보드 초점은 손잡이의 빛 번짐으로 표시한다. */
 .landing-demo-range input[type="range"] {
   --range-fill: 0%;
   width: 100%;
@@ -913,7 +903,6 @@
   font-size: var(--text-sm);
 }
 
-/* 시작 방법 */
 .landing-steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -949,7 +938,6 @@
   color: var(--muted);
   font-size: var(--text-md);
 }
-/* 다음 구간의 라임 블록이 유일한 강조가 되도록 단계 안내는 회색 면에 둔다. */
 .landing-steps-next {
   color: var(--ink);
   text-decoration: none;
@@ -980,7 +968,6 @@
   color: var(--on-brand);
 }
 
-/* 마지막 안내 */
 .landing-final {
   position: relative;
   margin-bottom: var(--space-16);
@@ -995,7 +982,6 @@
   margin: var(--space-8) auto 0;
 }
 
-/* 모바일 고정 시작 버튼: 시작 패널·마지막 안내·푸터가 보이지 않을 때만 나타난다. */
 .landing-sticky {
   display: none;
 }

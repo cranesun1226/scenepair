@@ -28,7 +28,6 @@ export function Badge({
   return <span className={`status-badge tone-${tone} ${className}`.trim()}>{children}</span>;
 }
 
-/** 섹션 머리말: 제목·설명·동작을 한 묶음으로 둔다. */
 export function SectionHeader({
   title,
   description,
@@ -52,7 +51,6 @@ export function SectionHeader({
   );
 }
 
-/** 빈 상태: `.empty-state` 마크업을 한 곳에서 만든다. */
 export function EmptyState({
   title,
   description,
@@ -73,7 +71,6 @@ export function EmptyState({
   );
 }
 
-/** 데이터 도착 전 최종 영역의 높이를 미리 확보해 레이아웃 이동을 막는다. */
 export function LoadingBlock({ label, tall = false }: { label: string; tall?: boolean }) {
   return (
     <p className={`loading-block${tall ? " loading-block--tall" : ""}`} role="status">
@@ -144,7 +141,6 @@ export function DisclosureCaret({ className = "disclosure-caret" }: { className?
   );
 }
 
-/** 문구가 여러 줄이어도 화살표와 클릭 영역의 세로 중앙을 유지한다. */
 export function DisclosureSummary({ children }: { children: ReactNode }) {
   return (
     <summary>

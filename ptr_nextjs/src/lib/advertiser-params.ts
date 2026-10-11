@@ -1,12 +1,10 @@
 import { parseFlagParam, parseKeywordParam, parsePageParam } from "./market-params.ts";
-/** 기본은 최근 PPL 확인순. 근거가 없는 기업은 뒤로 간다. */
 export type AdvertiserSort = "ppl" | "recent";
 export type AdvertiserFilters = {
   keyword: string;
   hideContacted: boolean;
   page: number;
   sort: AdvertiserSort;
-  /** 같은 검색어로 광고주 또는 PPL 영상을 본다. */
   videos?: boolean;
 };
 export const ADVERTISER_SORTS: { value: AdvertiserSort; label: string }[] = [

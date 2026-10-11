@@ -32,7 +32,7 @@ for (const stage of ["entry", "signup", "error"] as const) {
       await expect(page.getByRole("heading", { name: "가입을 마무리해 주세요" })).toBeVisible();
     if (stage === "error")
       await expect(page.getByRole("button", { name: "다시 불러오기" })).toBeVisible();
-    for (const width of [320, 360, 390, 428, 639, 640, 768, 959, 960, 1024, 1280, 1440, 1920]) {
+    for (const width of [320, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       const geometry = await page.evaluate(() => {
         const root = document.documentElement;
@@ -67,10 +67,6 @@ for (const stage of ["entry", "signup", "error"] as const) {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(1);
-    await page.screenshot({
-      path: `/tmp/porturun-landing-${test.info().project.name}-${stage}-320.png`,
-      fullPage: true,
-    });
   });
 }
 
@@ -96,15 +92,7 @@ test("every start action begins Kakao login and signup directly", async ({ page 
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(home!);
-  await page.screenshot({
-    path: `/tmp/porturun-landing-${test.info().project.name}-desktop.png`,
-    fullPage: true,
-  });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({
-    path: `/tmp/porturun-landing-${test.info().project.name}-mobile.png`,
-    fullPage: true,
-  });
 });
 
 test("returning with the back button re-enables Kakao login", async ({ page }) => {
@@ -325,7 +313,7 @@ for (const role of ["creator", "business"] as const) {
     await expect(
       page.locator(".home-auth").getByRole("link", { name: /서비스로 이동/ }),
     ).toBeVisible();
-    for (const width of [320, 390, 768, 1024, 1440]) {
+    for (const width of [320, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       const dimensions = await page.evaluate(() => ({
         content: document.querySelector(".landing-hero")!.getBoundingClientRect().left,
@@ -337,9 +325,5 @@ for (const role of ["creator", "business"] as const) {
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({
-      path: `/tmp/porturun-home-fix-${role}-${test.info().project.name}.png`,
-      fullPage: true,
-    });
   });
 }

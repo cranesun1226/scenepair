@@ -19,7 +19,6 @@ export const getCreatorSession = cache(async (): Promise<CreatorSession | null> 
   asCreatorSession(await readTransfer()),
 );
 
-/** 미들웨어가 전달한 광고주 세션. */
 export const getBusinessSession = cache(async (): Promise<BusinessSession | null> =>
   asBusinessSession(await readTransfer()),
 );

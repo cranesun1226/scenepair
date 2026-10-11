@@ -7,7 +7,6 @@ import { safeExternalUrl, youtubeThumbnail } from "@/lib/external-links";
 import { directoryExternalOpened } from "@/lib/directory-analytics";
 import { AdvertiserSourceLinks } from "./advertiser-source-links";
 
-/** 행마다 다른 전달 방식만 보인다. 공개가 협업 의사를 뜻하지 않는다는 고지는 목록 위에 한 번 둔다. */
 export function delivery(company: Advertiser) {
   if (company.contact_thread) return { label: "진행 중", tone: "wait" as const };
   if (!company.eligible) return { label: "지금은 전달할 수 없음", tone: "muted" as const };
@@ -52,7 +51,6 @@ export function EvidenceThumbnail({
   );
 }
 
-/** 탐색·홈의 우측 패널이 같은 상세를 보인다. */
 export function AdvertiserDetail({
   company,
   disabled,

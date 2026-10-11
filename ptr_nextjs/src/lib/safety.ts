@@ -114,7 +114,6 @@ export function creatorReputationLabel(
   return `완료한 협업 ${reputation.completed_collabs}건 · 진행 중 ${reputation.active_collabs}건`;
 }
 
-/** 담당자 전화번호를 숫자만 남기고 국내 형식으로 통일한다. 실패하면 빈 문자열을 반환한다. */
 export function normalizeWaitlistPhone(raw: string) {
   const digits = raw.replace(/\D/g, "");
   const compact = raw.replace(/[\s-]/g, "");

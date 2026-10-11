@@ -1,30 +1,42 @@
 """Exercise actual Bash recovery functions in conditional contexts, without Docker/DB."""
-import contextlib
-import io
+
 import os
 import re
-import runpy
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import types
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 PRODUCTION = Path(__file__).with_name("production")
 FUNCTIONS = (
     "require_auth_compatible_slot",
-    "active_slot", "deploy", "select_slot", "contract_preflight", "require_compatible_slot",
-    "protected_slot", "require_protected_slot", "require_collector_image", "old_worker_name",
-    "publish_route", "write_route", "container_present", "stop_container_if_present",
-    "stop_slot_workers", "drain_slot_http", "bootstrap_read_only",
-    "write_maintenance", "fail_closed_recovery", "reload_caddy", "rollback_on_error",
+    "active_slot",
+    "deploy",
+    "select_slot",
+    "contract_preflight",
+    "require_compatible_slot",
+    "protected_slot",
+    "require_protected_slot",
+    "require_collector_image",
+    "old_worker_name",
+    "publish_route",
+    "write_route",
+    "container_present",
+    "stop_container_if_present",
+    "stop_slot_workers",
+    "drain_slot_http",
+    "bootstrap_read_only",
+    "write_maintenance",
+    "fail_closed_recovery",
+    "reload_caddy",
+    "rollback_on_error",
 )
 
-MOCKS = r'''
+MOCKS = r"""
 scripts/time-step() { shift; "$@"; }
 DEPLOY_PROJECT=synthetic
 base=(synthetic_base)
@@ -152,33 +164,94 @@ require_official_schema() { synthetic_fail official_schema && return 42; return 
 restore_old_workers() { printf 'restore_old_workers\n' >> "$CASE_ROOT/trace"; }
 stop_old_workers() { stop_slot_workers "$old_slot"; }
 check_prerequisites() { printf 'check_prerequisites\n' >> "$CASE_ROOT/trace"; }
-'''
+"""
 
 
 def actual_functions():
     source = PRODUCTION.read_text()
     return "\n\n".join(
-        re.search(rf"^{name}\(\) \{{\n.*?(?=^[a-z_]+\(\) \{{|\Z)", source, re.M | re.S).group(0)
+        re.search(
+            rf"^{name}\(\) \{{\n.*?(?=^[a-z_]+\(\) \{{|\Z)",
+            source,
+            re.MULTILINE | re.DOTALL,
+        ).group(0)
         for name in FUNCTIONS
     )
 
 
 class RecoveryRoutingTests(unittest.TestCase):
+    def test_deploy_runs_each_gate_once_and_stops_before_backup_or_start_on_failure(
+        self,
+    ):
+        setup = r"""
+RELEASE_TAG=synthetic
+base=(deployment_base)
+deployment_base() {
+    [[ "$*" != *advertiser-route-mode* ]] || printf 'protected\n'
+    return 0
+}
+active_slot() { printf 'blue\n'; }
+protected_slot() { return 0; }
+select_slot() { release=(deployment_release); }
+deployment_release() {
+    printf 'release %s\n' "$*" >> "$CASE_ROOT/trace"
+    if [[ "$*" = *"$FAIL_POINT"* && "$FAIL_POINT" != none ]]; then return 42; fi
+    # End after observing the start boundary; no live route is changed.
+    [[ "$*" != 'up -d --wait --wait-timeout 180 django next gateway' ]] || return 91
+}
+backup() { printf 'backup\n' >> "$CASE_ROOT/trace"; }
+quiesce_legacy_writer() { :; }
+deploy transition
+"""
+        for failed in (
+            "nginx -t",
+            "release_check preflight",
+            "release_check migrated",
+            "none",
+        ):
+            with self.subTest(failed=failed):
+                result, files = self.run_case(setup, failed)
+                self.assertEqual(
+                    result.returncode, 91 if failed == "none" else 42, result.stderr
+                )
+                trace = files["trace"]
+                self.assertEqual(trace.count("gateway nginx -t"), 1)
+                if failed in ("nginx -t", "release_check preflight"):
+                    self.assertNotIn("backup\n", trace)
+                    self.assertNotIn("advertiser_schema --migrate-stage", trace)
+                else:
+                    self.assertEqual(trace.count("release_check preflight"), 1)
+                    self.assertEqual(trace.count("release_check migrated"), 1)
+                    self.assertNotIn("unified_auth_check", trace)
+                    self.assertNotIn("business_readiness_check", trace)
+                if failed != "none":
+                    self.assertNotIn("up -d --wait --wait-timeout 180", trace)
+
     def test_authentication_probe_uses_the_actual_legacy_container(self):
-        result, files = self.run_case("AUTH_ENABLED=1; require_auth_compatible_slot blue legacy")
+        result, files = self.run_case(
+            "AUTH_ENABLED=1; require_auth_compatible_slot blue legacy"
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("docker exec synthetic-django-1 python -c", files["trace"])
 
     def test_authentication_recovery_requires_both_slot_contracts(self):
         for requirement in ("AUTH_REQUIRED=1", "AUTH_ENABLED=1"):
-            for failure in ("auth_backend", "auth_frontend", "auth_state", "auth_probe"):
+            for failure in (
+                "auth_backend",
+                "auth_frontend",
+                "auth_state",
+                "auth_probe",
+            ):
                 with self.subTest(requirement=requirement, failure=failure):
                     result, _ = self.run_case(
-                        requirement + "; if require_auth_compatible_slot blue green; then exit 99; fi",
+                        requirement
+                        + "; if require_auth_compatible_slot blue green; then exit 99; fi",
                         failure,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
-        result, _ = self.run_case("AUTH_REQUIRED=1; require_auth_compatible_slot blue green")
+        result, _ = self.run_case(
+            "AUTH_REQUIRED=1; require_auth_compatible_slot blue green"
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_authentication_incompatible_automatic_recovery_keeps_maintenance(self):
@@ -189,36 +262,75 @@ class RecoveryRoutingTests(unittest.TestCase):
         self.assertEqual(files["published-mode"], "maintenance\n")
         self.assertNotIn("docker start", files["trace"])
 
-    def run_case(self, command, failure="none", once=False, running=True, filesystem=None,
-                 topology="release", slot_record="missing", caddy_present=True):
+    def run_case(
+        self,
+        command,
+        failure="none",
+        once=False,
+        running=True,
+        filesystem=None,
+        topology="release",
+        slot_record="missing",
+        caddy_present=True,
+    ):
         with tempfile.TemporaryDirectory() as work:
-            env = dict(os.environ, CASE_ROOT=work, FAIL_POINT=failure,
-                       FAIL_ONCE=str(int(once)), CADDY_RUNNING=str(int(running)),
-                       REAL_FILESYSTEM=str(int(filesystem is not None)), TOPOLOGY=topology,
-                       SLOT_RECORD=slot_record, CADDY_PRESENT=str(int(caddy_present)))
+            env = dict(
+                os.environ,
+                CASE_ROOT=work,
+                FAIL_POINT=failure,
+                FAIL_ONCE=str(int(once)),
+                CADDY_RUNNING=str(int(running)),
+                REAL_FILESYSTEM=str(int(filesystem is not None)),
+                TOPOLOGY=topology,
+                SLOT_RECORD=slot_record,
+                CADDY_PRESENT=str(int(caddy_present)),
+            )
             if filesystem and filesystem.endswith(".move"):
                 binary = Path(work) / "bin"
                 binary.mkdir()
                 mv = binary / "mv"
-                mv.write_text('#!/bin/sh\ncase "$2" in */"$FAIL_MV_DEST") exit 42;; esac\nexec /bin/mv "$@"\n')
+                mv.write_text(
+                    '#!/bin/sh\ncase "$2" in */"$FAIL_MV_DEST") exit 42;; esac\nexec /bin/mv "$@"\n'
+                )
                 mv.chmod(0o700)
-                env.update(PATH=str(binary) + os.pathsep + env["PATH"], FAIL_MV_DEST=filesystem[:-5])
+                env.update(
+                    PATH=str(binary) + os.pathsep + env["PATH"],
+                    FAIL_MV_DEST=filesystem[:-5],
+                )
             elif filesystem:
                 (Path(work) / filesystem).mkdir()
-            script = "set -euo pipefail\n" + actual_functions() + "\n" + MOCKS + "\n" + command
-            result = subprocess.run(["bash", "-c", script], env=env, text=True,
-                                    capture_output=True, timeout=10)
+            script = (
+                "set -euo pipefail\n"
+                + actual_functions()
+                + "\n"
+                + MOCKS
+                + "\n"
+                + command
+            )
+            result = subprocess.run(
+                ["bash", "-c", script],
+                env=env,
+                text=True,
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
             files = {p.name: p.read_text() for p in Path(work).iterdir() if p.is_file()}
             return result, files
 
     def test_actual_temp_file_creation_failure_cannot_report_route_success(self):
         for running in (True, False):
-            for target in ("route.caddy.tmp", "advertiser-route-mode.tmp",
-                           "route.caddy.move", "advertiser-route-mode.move"):
+            for target in (
+                "route.caddy.tmp",
+                "advertiser-route-mode.tmp",
+                "route.caddy.move",
+                "advertiser-route-mode.move",
+            ):
                 with self.subTest(running=running, target=target):
                     result, files = self.run_case(
                         "if write_route gateway-blue restricted; then exit 99; fi",
-                        running=running, filesystem=target,
+                        running=running,
+                        filesystem=target,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertNotIn("advertiser-route-mode", files)
@@ -230,7 +342,8 @@ class RecoveryRoutingTests(unittest.TestCase):
             for point in ("route", "mode", "ps"):
                 with self.subTest(running=running, point=point):
                     result, files = self.run_case(
-                        "if write_route gateway-blue restricted; then exit 99; fi", point,
+                        "if write_route gateway-blue restricted; then exit 99; fi",
+                        point,
                         running=running,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -241,7 +354,9 @@ class RecoveryRoutingTests(unittest.TestCase):
 
     def test_route_success_has_matching_mode(self):
         for running in (True, False):
-            result, files = self.run_case("write_route gateway-blue restricted", running=running)
+            result, files = self.run_case(
+                "write_route gateway-blue restricted", running=running
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(files["published-mode"], "restricted\n")
             self.assertIn("@recovery_api_read", files["published-route"])
@@ -254,7 +369,9 @@ class RecoveryRoutingTests(unittest.TestCase):
     def test_maintenance_failures_propagate_in_condition(self):
         for point in ("route", "mode", "ps", "validate", "reload"):
             with self.subTest(point=point):
-                result, files = self.run_case("if write_maintenance; then exit 99; fi", point)
+                result, files = self.run_case(
+                    "if write_maintenance; then exit 99; fi", point
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 if point == "validate":
                     self.assertNotIn("caddy reload", files["trace"])
@@ -266,81 +383,129 @@ class RecoveryRoutingTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("caddy reload", files["trace"])
 
-    def test_recovery_transient_route_and_mode_failure_installs_maintenance_without_restart(self):
+    def test_recovery_transient_route_and_mode_failure_installs_maintenance_without_restart(
+        self,
+    ):
         for point in ("route", "mode", "validate", "reload", "ps"):
             with self.subTest(point=point):
-                result, files = self.run_case("set +e; (exit 7); rollback_on_error", point, once=True)
+                result, files = self.run_case(
+                    "set +e; (exit 7); rollback_on_error", point, once=True
+                )
                 self.assertEqual(result.returncode, 7, result.stderr)
                 self.assertEqual(files["published-mode"], "maintenance\n")
-                self.assertIn('respond "서비스 업데이트 중입니다.', files["published-route"])
+                self.assertIn(
+                    'respond "서비스 업데이트 중입니다.', files["published-route"]
+                )
                 self.assertNotIn("docker start ", files["trace"])
                 self.assertNotIn("restore_old_workers", files["trace"])
                 for slot in ("blue", "green"):
-                    for worker in ("youtube-worker", "matching-worker", "advertiser-collector"):
-                        self.assertIn(f"docker stop synthetic-{slot}-{worker}-1", files["trace"])
+                    for worker in (
+                        "youtube-worker",
+                        "matching-worker",
+                        "advertiser-collector",
+                    ):
+                        self.assertIn(
+                            f"docker stop synthetic-{slot}-{worker}-1", files["trace"]
+                        )
 
     def test_persistent_route_mode_and_reload_errors_stop_ingress_and_backends(self):
         for point in ("route", "mode", "validate", "reload", "ps"):
             with self.subTest(point=point):
-                result, files = self.run_case("set +e; (exit 7); rollback_on_error", point)
+                result, files = self.run_case(
+                    "set +e; (exit 7); rollback_on_error", point
+                )
                 self.assertEqual(result.returncode, 7, result.stderr)
                 self.assertIn("docker stop synthetic-caddy-1", files["trace"])
                 for slot in ("blue", "green"):
-                    self.assertIn(f"docker stop synthetic-{slot}-django-1", files["trace"])
+                    self.assertIn(
+                        f"docker stop synthetic-{slot}-django-1", files["trace"]
+                    )
                 self.assertNotIn("docker start ", files["trace"])
                 self.assertNotIn("restore_old_workers", files["trace"])
 
     def test_worker_stop_failure_attempts_all_workers(self):
-        result, files = self.run_case("if stop_slot_workers blue; then exit 99; fi", "stop")
+        result, files = self.run_case(
+            "if stop_slot_workers blue; then exit 99; fi", "stop"
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         for worker in ("youtube-worker", "matching-worker", "advertiser-collector"):
             self.assertIn(f"docker stop synthetic-blue-{worker}-1", files["trace"])
 
     def test_failed_backend_stop_does_not_restart_it(self):
-        result, files = self.run_case("if drain_slot_http blue; then exit 99; fi", "stop")
+        result, files = self.run_case(
+            "if drain_slot_http blue; then exit 99; fi", "stop"
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("docker start ", files["trace"])
 
     def test_lookup_and_verification_failures_never_certify_worker_quiescence(self):
         for point in ("list", "inspect", "still_running"):
-            for command in ("stop_slot_workers blue", "drain_slot_http blue", "bootstrap_read_only"):
+            for command in (
+                "stop_slot_workers blue",
+                "drain_slot_http blue",
+                "bootstrap_read_only",
+            ):
                 with self.subTest(point=point, command=command):
-                    result, files = self.run_case(f"if {command}; then exit 99; fi", point)
+                    result, files = self.run_case(
+                        f"if {command}; then exit 99; fi", point
+                    )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertNotIn("docker start ", files["trace"])
                     if point != "list":
-                        self.assertIn("docker stop synthetic-blue-advertiser-collector-1", files["trace"])
+                        self.assertIn(
+                            "docker stop synthetic-blue-advertiser-collector-1",
+                            files["trace"],
+                        )
 
-    def test_successful_inventory_proves_absence_without_swallowing_control_errors(self):
+    def test_successful_inventory_proves_absence_without_swallowing_control_errors(
+        self,
+    ):
         result, files = self.run_case("stop_slot_workers blue", "absent")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("docker stop synthetic-blue-advertiser-collector-1", files["trace"])
+        self.assertNotIn(
+            "docker stop synthetic-blue-advertiser-collector-1", files["trace"]
+        )
         self.assertIn("docker stop synthetic-blue-youtube-worker-1", files["trace"])
 
     def test_unknown_writer_state_stops_backends_even_when_maintenance_succeeds(self):
         for point in ("list", "inspect", "still_running", "stop"):
             with self.subTest(point=point):
-                result, files = self.run_case("if fail_closed_recovery; then exit 99; fi", point)
+                result, files = self.run_case(
+                    "if fail_closed_recovery; then exit 99; fi", point
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(files["published-mode"], "maintenance\n")
                 for slot in ("blue", "green"):
-                    self.assertIn(f"docker stop synthetic-{slot}-django-1", files["trace"])
+                    self.assertIn(
+                        f"docker stop synthetic-{slot}-django-1", files["trace"]
+                    )
                 self.assertNotIn("docker start ", files["trace"])
 
     def test_drain_rechecks_every_writer_before_backend_restart(self):
         result, files = self.run_case("drain_slot_http blue")
         self.assertEqual(result.returncode, 0, result.stderr)
         trace = files["trace"]
-        last_worker = trace.index("docker inspect -f {{.State.Running}} synthetic-blue-advertiser-collector-1")
-        self.assertLess(last_worker, trace.index("docker start synthetic-blue-django-1"))
+        last_worker = trace.index(
+            "docker inspect -f {{.State.Running}} synthetic-blue-advertiser-collector-1"
+        )
+        self.assertLess(
+            last_worker, trace.index("docker start synthetic-blue-django-1")
+        )
 
-    def test_unreadable_active_slot_with_release_topology_aborts_before_deploy_mutation(self):
+    def test_unreadable_active_slot_with_release_topology_aborts_before_deploy_mutation(
+        self,
+    ):
         for running, present in ((True, True), (False, True), (False, False)):
             for bootstrap in ("", "--bootstrap-restricted"):
-                with self.subTest(running=running, present=present, bootstrap=bootstrap):
+                with self.subTest(
+                    running=running, present=present, bootstrap=bootstrap
+                ):
                     result, files = self.run_case(
-                        f"if deploy transition {bootstrap}; then exit 99; fi", "slot_read",
-                        running=running, caddy_present=present, slot_record="blue",
+                        f"if deploy transition {bootstrap}; then exit 99; fi",
+                        "slot_read",
+                        running=running,
+                        caddy_present=present,
+                        slot_record="blue",
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     trace = files["trace"]
@@ -361,7 +526,9 @@ class RecoveryRoutingTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, record + "\n")
         for record in ("", "corrupt", "blue\ngreen"):
-            result, _ = self.run_case("if active_slot; then exit 99; fi", slot_record=record)
+            result, _ = self.run_case(
+                "if active_slot; then exit 99; fi", slot_record=record
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, "")
 
@@ -369,60 +536,86 @@ class RecoveryRoutingTests(unittest.TestCase):
         for topology in ("fresh", "legacy"):
             for running, present in ((True, True), (False, True), (False, False)):
                 with self.subTest(topology=topology, running=running, present=present):
-                    result, _ = self.run_case("active_slot", topology=topology,
-                        running=running, caddy_present=present)
+                    result, _ = self.run_case(
+                        "active_slot",
+                        topology=topology,
+                        running=running,
+                        caddy_present=present,
+                    )
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout, "legacy\n")
-        result, files = self.run_case("if deploy transition; then exit 99; fi", topology="legacy")
+        result, files = self.run_case(
+            "if deploy transition; then exit 99; fi", topology="legacy"
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("base up", files["trace"])
 
-    def test_fresh_topology_control_errors_and_unreadable_existing_file_fail_closed(self):
+    def test_fresh_topology_control_errors_and_unreadable_existing_file_fail_closed(
+        self,
+    ):
         for point in ("list", "slot_inspect", "slot_directory", "slot_read"):
             with self.subTest(point=point):
-                result, files = self.run_case("if deploy transition; then exit 99; fi", point,
-                    topology="fresh", slot_record="blue" if point == "slot_read" else "missing")
+                result, files = self.run_case(
+                    "if deploy transition; then exit 99; fi",
+                    point,
+                    topology="fresh",
+                    slot_record="blue" if point == "slot_read" else "missing",
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn("base up", files["trace"])
                 self.assertNotIn("docker compose", files["trace"])
 
-    def test_contract_preflight_schema_or_inventory_error_propagates_inside_condition(self):
+    def test_contract_preflight_schema_or_inventory_error_propagates_inside_condition(
+        self,
+    ):
         for point in ("schema", "official", "official_schema", "list"):
-            result, files = self.run_case("if contract_preflight; then exit 99; fi", point)
+            result, files = self.run_case(
+                "if contract_preflight; then exit 99; fi", point
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             if point == "schema":
                 self.assertNotIn("docker inspect", files["trace"])
 
     def test_official_floor_rejects_unprotected_slot_before_route_or_build(self):
         for command in (
-            'if write_route gateway-blue protected; then exit 99; fi',
-            'if deploy transition; then exit 99; fi',
+            "if write_route gateway-blue protected; then exit 99; fi",
+            "if deploy transition; then exit 99; fi",
         ):
-            result, files = self.run_case(command, 'official', slot_record='blue')
+            result, files = self.run_case(command, "official", slot_record="blue")
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertNotIn('published-route', files)
-            self.assertNotIn('base up', files.get('trace', ''))
-            self.assertNotIn('docker compose', files.get('trace', ''))
-            self.assertNotIn('docker stop', files.get('trace', ''))
+            self.assertNotIn("published-route", files)
+            self.assertNotIn("base up", files.get("trace", ""))
+            self.assertNotIn("docker compose", files.get("trace", ""))
+            self.assertNotIn("docker stop", files.get("trace", ""))
 
     def test_protected_predicate_requires_official_capability(self):
         for official, expected in ((0, 0), (1, 1)):
-            command = f'official_protected() {{ return {official}; }}; protected_slot blue'
+            command = (
+                f"official_protected() {{ return {official}; }}; protected_slot blue"
+            )
             result, _ = self.run_case(command)
             self.assertEqual(result.returncode, expected, result.stderr)
 
     def test_bootstrap_stops_both_slot_workers_before_http_drain(self):
-        result, files = self.run_case('bootstrap_read_only')
+        result, files = self.run_case("bootstrap_read_only")
         self.assertEqual(result.returncode, 0, result.stderr)
-        trace = files['trace']
-        drain = trace.index('docker stop synthetic-blue-django-1')
-        for slot in ('blue', 'green'):
-            for worker in ('youtube-worker', 'matching-worker', 'advertiser-collector'):
-                self.assertLess(trace.index(f'docker stop synthetic-{slot}-{worker}-1'), drain)
+        trace = files["trace"]
+        drain = trace.index("docker stop synthetic-blue-django-1")
+        for slot in ("blue", "green"):
+            for worker in ("youtube-worker", "matching-worker", "advertiser-collector"):
+                self.assertLess(
+                    trace.index(f"docker stop synthetic-{slot}-{worker}-1"), drain
+                )
 
-    def test_failure_restore_checks_worker_and_optional_collector_images_before_any_start(self):
-        restore = re.search(r"^restore_old_workers\(\) \{\n.*?(?=^[a-z_]+\(\) \{)", PRODUCTION.read_text(), re.M | re.S).group(0)
-        mocks = r'''
+    def test_failure_restore_checks_worker_and_optional_collector_images_before_any_start(
+        self,
+    ):
+        restore = re.search(
+            r"^restore_old_workers\(\) \{\n.*?(?=^[a-z_]+\(\) \{)",
+            PRODUCTION.read_text(),
+            re.MULTILINE | re.DOTALL,
+        ).group(0)
+        mocks = r"""
 docker() {
     printf 'docker %s\n' "$*" >> "$CASE_ROOT/trace"
     if [[ "$1" = exec ]]; then
@@ -453,23 +646,52 @@ docker() {
     fi
     [[ "$1" = start ]]
 }
-'''
-        for point in ('none', 'worker_image', 'collector_image', 'inventory', 'pending_batch'):
-            result, files = self.run_case(restore + mocks + '\nrestore_old_workers', point)
-            if point == 'none':
+"""
+        for point in (
+            "none",
+            "worker_image",
+            "collector_image",
+            "inventory",
+            "pending_batch",
+        ):
+            result, files = self.run_case(
+                restore + mocks + "\nrestore_old_workers", point
+            )
+            if point == "none":
                 self.assertEqual(result.returncode, 0, result.stderr)
-                for worker in ('youtube-worker', 'matching-worker', 'advertiser-collector'):
-                    self.assertIn(f'docker start synthetic-blue-{worker}-1', files['trace'])
+                for worker in (
+                    "youtube-worker",
+                    "matching-worker",
+                    "advertiser-collector",
+                ):
+                    self.assertIn(
+                        f"docker start synthetic-blue-{worker}-1", files["trace"]
+                    )
             else:
                 self.assertNotEqual(result.returncode, 0)
-                self.assertNotIn('docker start', files['trace'])
+                self.assertNotIn("docker start", files["trace"])
 
 
 class CollectorResumeProtocolTests(unittest.TestCase):
     def test_previous_collector_cannot_replay_pending_batch_or_response(self):
-        code = re.search(r"import pathlib,sqlite3\n.*?(?=\n' \|\| return 1)", PRODUCTION.read_text(), re.S).group(0)
-        for protocol, pending in ((1, "batch"), (1, "staged"), (1, "started"), (1, "none"), (2, "batch"), (2, "staged"), (2, "started")):
-            with self.subTest(protocol=protocol, pending=pending), tempfile.TemporaryDirectory() as directory:
+        code = re.search(
+            r"import pathlib,sqlite3\n.*?(?=\n' \|\| return 1)",
+            PRODUCTION.read_text(),
+            re.DOTALL,
+        ).group(0)
+        for protocol, pending in (
+            (1, "batch"),
+            (1, "staged"),
+            (1, "started"),
+            (1, "none"),
+            (2, "batch"),
+            (2, "staged"),
+            (2, "started"),
+        ):
+            with (
+                self.subTest(protocol=protocol, pending=pending),
+                tempfile.TemporaryDirectory() as directory,
+            ):
                 path = Path(directory) / "jobs.sqlite3"
                 with sqlite3.connect(path) as db:
                     db.execute("CREATE TABLE llm_batch_groups (payload TEXT)")
@@ -478,64 +700,162 @@ class CollectorResumeProtocolTests(unittest.TestCase):
                     if pending == "batch":
                         db.execute("INSERT INTO llm_batch_groups VALUES ('{}')")
                     elif pending == "staged":
-                        db.execute("INSERT INTO automatic_cache VALUES ('llm-outcome:fingerprint','2999-01-01')")
+                        db.execute(
+                            "INSERT INTO automatic_cache VALUES ('llm-outcome:fingerprint','2999-01-01')"
+                        )
                     elif pending == "started":
-                        db.execute('INSERT INTO llm_calls VALUES (?)', ('{"status":"STARTED"}',))
+                        db.execute(
+                            "INSERT INTO llm_calls VALUES (?)",
+                            ('{"status":"STARTED"}',),
+                        )
                 module = types.ModuleType("automation.collector.server_worker")
-                module.capabilities = lambda: {"analysis_protocol_version": protocol}
-                with patch.dict(sys.modules, {module.__name__: module}), patch("pathlib.Path", return_value=path):
+                module.capabilities = lambda protocol=protocol: {
+                    "analysis_protocol_version": protocol
+                }
+                with (
+                    patch.dict(sys.modules, {module.__name__: module}),
+                    patch("pathlib.Path", return_value=path),
+                ):
                     if protocol == 1 and pending != "none":
                         with self.assertRaises(SystemExit):
-                            exec(code, {})
+                            exec(code, {})  # noqa: S102
                     else:
-                        exec(code, {})
+                        exec(code, {})  # noqa: S102
 
 
-class AdvertiserSmokeFixtureTests(unittest.TestCase):
-    def test_seed_emits_actor_marker_used_by_temporary_http_fixture(self):
-        class SyntheticValidationError(Exception):
+class DeploymentSmokeTests(unittest.TestCase):
+    def test_single_deployment_restore_and_fail_fast(self):
+        import runpy
+
+        exercise = runpy.run_path(str(PRODUCTION.with_name("test-production")))[
+            "exercise"
+        ]
+        for fail in (False, True):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as directory:
+                workspace = Path(directory)
+                env = {
+                    "DEPLOY_ENV_FILE": str(workspace / "synthetic.env"),
+                    "DEPLOY_PROJECT": "porturun-smoke-unit",
+                }
+                calls = []
+
+                def run(
+                    command, calls=calls, workspace=workspace, fail=fail, **options
+                ):
+                    calls.append(command)
+                    if command[-1] == "deploy" and fail:
+                        raise subprocess.CalledProcessError(42, command)
+                    if command[-1] == "backup":
+                        backup = workspace / "backups/current"
+                        backup.mkdir(parents=True)
+                        (backup / "COMPLETE").touch()
+                        (backup / "database.dump").write_bytes(b"synthetic")
+                    if "pg_restore" in command:
+                        self.assertEqual(options["stdin"].read(), b"synthetic")
+
+                if fail:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        exercise(workspace, env, None, run)
+                    self.assertEqual(len(calls), 1)
+                else:
+                    exercise(workspace, env, None, run)
+                    self.assertEqual(
+                        sum(command[-1] == "deploy" for command in calls), 1
+                    )
+                    self.assertEqual(
+                        sum("pg_restore" in command for command in calls), 1
+                    )
+                    self.assertFalse(any("rollback" in command for command in calls))
+
+    def test_cleanup_keeps_the_isolated_network_and_runs_after_failure(self):
+        import contextlib
+        import io
+        import runpy
+        from unittest.mock import Mock
+
+        main = runpy.run_path(str(PRODUCTION.with_name("test-production")))["main"]
+        for failure in (False, True):
+            exercise = Mock(
+                side_effect=subprocess.CalledProcessError(42, ["synthetic"])
+                if failure
+                else None
+            )
+            evidence = Mock(finish=lambda status: status)
+            with (
+                self.subTest(failure=failure),
+                patch.dict(
+                    main.__globals__,
+                    exercise=exercise,
+                    CheckEvidence=Mock(return_value=evidence),
+                ),
+                patch.dict(
+                    os.environ,
+                    PORTURUN_TEST_LOCK_HELD="1",
+                    PORTURUN_TEST_LOCK_SCOPE="global",
+                ),
+                patch("sys.argv", ["test-production"]),
+                patch("subprocess.check_output", return_value=b"a" * 40),
+                patch("subprocess.run", return_value=Mock(returncode=0)) as docker,
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(main(), 42 if failure else 0)
+            self.assertEqual(docker.call_count, 3)
+            for call in docker.call_args_list:
+                env = call.kwargs["env"]
+                self.assertTrue(env["DEPLOY_PROJECT"].startswith("porturun-smoke-"))
+                self.assertEqual(
+                    env["PRODUCTION_NETWORK"], env["DEPLOY_PROJECT"] + "_default"
+                )
+                self.assertIn("--volumes", call.args[0])
+
+    def test_predecessor_is_the_supplied_source_and_rollbacks_run_twice(self):
+        import io
+        import runpy
+        import tarfile
+
+        exercise = runpy.run_path(str(PRODUCTION.with_name("test-production")))[
+            "exercise"
+        ]
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w"):
             pass
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            env = {
+                "DEPLOY_ENV_FILE": str(workspace / "synthetic.env"),
+                "DEPLOY_PROJECT": "porturun-smoke-unit",
+                "RELEASE_TAG": "b" * 40,
+            }
+            calls = []
 
-        def module(name, **values):
-            value = types.ModuleType(name)
-            value.__dict__.update(values)
-            value.__path__ = []
-            return value
+            def run(command, **options):
+                calls.append((command, options))
+                if command[-1] == "backup":
+                    backup = workspace / "backups/current"
+                    backup.mkdir(parents=True)
+                    (backup / "COMPLETE").touch()
+                    (backup / "database.dump").write_bytes(b"synthetic")
 
-        actor, user = Mock(pk=999), Mock()
-        user.objects.get.return_value = actor
-        names = ("AutomaticDecision", "AutomaticEvidence", "AutomaticObservation",
-                 "BrandSuggestion", "CollectionBatch", "CollectionJob", "VideoSnapshot",
-                 "AdvertisingCandidate", "CompanyDirectoryEntry", "OperationLog")
-        models = {name: Mock() for name in names}
-        start = Mock(side_effect=SyntheticValidationError())
-        stubs = {name: module(name) for name in (
-            "accounts", "automation", "django", "django.contrib", "django.utils",
-            "django.core", "matching",
-        )}
-        stubs.update({
-            "accounts.operator_roles": module("accounts.operator_roles", OPERATIONS_MANAGER="synthetic"),
-            "automation.collection": module("automation.collection", start_job=start),
-            "automation.models": module("automation.models", **{name: models[name] for name in names[:7]}),
-            "django.contrib.auth": module("django.contrib.auth", get_user_model=lambda: user),
-            "django.contrib.auth.models": module("django.contrib.auth.models", Group=Mock()),
-            "django.core.exceptions": module("django.core.exceptions", ValidationError=SyntheticValidationError),
-            "django.utils.timezone": module("django.utils.timezone", now=lambda: datetime.now(timezone.utc)),
-            "matching.models": module("matching.models", **{name: models[name] for name in names[7:]}),
-        })
-        output = io.StringIO()
-        with (
-            patch.dict(sys.modules, stubs),
-            patch.dict(os.environ, SMOKE_PROJECT="porturun-smoke-unit", SMOKE_RESEARCH_STAGE="seed"),
-            contextlib.redirect_stdout(output),
-        ):
-            runpy.run_path(str(PRODUCTION.parent.parent / "deploy/smoke_advertiser_collection.py"))
-        # Execute the real seed branch while every Django/ORM dependency is an isolated fake.
-        marker = re.findall(r"^smoke-automatic-actor=([0-9]+)$", output.getvalue(), re.M)
-        self.assertEqual(marker, [str(actor.pk)])
-        user.objects.get.assert_called_once_with(username="smoke-research")
-        start.assert_called_once_with(actor)
-
+            with patch(
+                "subprocess.check_output", return_value=archive.getvalue()
+            ) as git:
+                exercise(workspace, env, "a" * 40, run)
+            git.assert_called_once_with(
+                ["git", "archive", "a" * 40], cwd=exercise.__globals__["ROOT"]
+            )
+            self.assertEqual(calls[0][1]["env"]["RELEASE_TAG"], "a" * 40)
+            self.assertEqual(
+                calls[0][0][0], str(workspace / "previous/scripts/production")
+            )
+            self.assertEqual(sum("rollback" in command for command, _ in calls), 2)
+            self.assertEqual(sum(command[-1] == "deploy" for command, _ in calls), 2)
+            self.assertTrue(
+                any(
+                    "SMOKE_CHAT_ROLLBACK_STAGE=withdraw" in command
+                    for command, _ in calls
+                )
+            )
 
 
 if __name__ == "__main__":

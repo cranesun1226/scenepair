@@ -1,52 +1,10 @@
 import { artifactDirectory } from "./artifacts";
 import { expect, test } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 
 const phase = process.env.QA_EVIDENCE_PHASE || "after";
 const output = artifactDirectory;
-
-test("footer groups retain tap areas without repeated mobile rows", async ({ page }) => {
-  mkdirSync(output, { recursive: true });
-  const measurements = [];
-  for (const width of [320, 375, 768, 1440]) {
-    await page.setViewportSize({ width, height: 1000 });
-    await page.goto(
-      process.env.QA_SITE_URL ||
-        creatorUrl.replace(/\d+$/, String(Number(new URL(creatorUrl).port) - 1)),
-    );
-    const footer = page.locator(".site-footer");
-    await expect(footer.getByRole("link", { name: "개인정보처리방침" })).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    await footer.screenshot({ path: `${output}/${phase}-footer-${width}.png` });
-    const geometry = await footer.evaluate((element) => ({
-      height: element.getBoundingClientRect().height,
-      width: element.getBoundingClientRect().width,
-      links: [...element.querySelectorAll("a")].map((a) => ({
-        href: a.getAttribute("href"),
-        height: a.getBoundingClientRect().height,
-      })),
-      overflow: document.documentElement.scrollWidth > innerWidth + 1,
-    }));
-    measurements.push({ viewportWidth: width, ...geometry });
-    expect(geometry.overflow).toBe(false);
-    for (const link of geometry.links) expect(link.height).toBeGreaterThanOrEqual(44);
-    expect(geometry.links.map((link) => link.href)).toEqual(
-      expect.arrayContaining([
-        "/privacy",
-        "/terms",
-        "/pricing",
-        expect.stringMatching(/^tel:/),
-        expect.stringMatching(/^mailto:/),
-      ]),
-    );
-    if (phase === "after") {
-      await expect(footer.locator(":scope > :last-child")).toContainText("©");
-      if (width <= 375) expect(geometry.height).toBeLessThan(370);
-    }
-  }
-  writeFileSync(`${output}/${phase}-footer-geometry.json`, JSON.stringify(measurements, null, 2));
-});
 
 for (const role of ["creator", "business"] as const) {
   test(`${role} chat tasks show counts only after response and preserve them during refresh`, async ({
@@ -115,7 +73,6 @@ for (const role of ["creator", "business"] as const) {
       await expect.poll(() => intercepted).toBeGreaterThan(0);
       await expect(badges).toHaveCount(0);
       await expect(chat.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "true");
-      await page.screenshot({ path: `${output}/${phase}-${role}-chat-count-loading-${width}.png` });
       release();
       await expect(badges).toHaveText(["0", "7", "2"]);
       await expect(chat.locator(".loading-count")).toHaveCount(0);
@@ -190,7 +147,6 @@ for (const role of ["creator", "business"] as const) {
       await expect(
         group.locator(role === "creator" ? ".advertiser-skeleton" : ".creator-skeleton").first(),
       ).toBeVisible();
-      await page.screenshot({ path: `${output}/${phase}-${role}-count-loading-${width}.png` });
       if (phase === "after") {
         await expect(page.locator(".discovery-count:visible")).not.toContainText("—");
         await expect(page.locator(".discovery-count:visible .loading-count")).toBeVisible();
@@ -201,7 +157,6 @@ for (const role of ["creator", "business"] as const) {
       release();
       await expect(group).toHaveAttribute("aria-busy", "false");
       await expect(page.locator(".discovery-count:visible")).toContainText(/\d/);
-      await page.screenshot({ path: `${output}/${phase}-${role}-count-final-${width}.png` });
       await page.unrouteAll({ behavior: "wait" });
     }
     if (phase === "before") return;

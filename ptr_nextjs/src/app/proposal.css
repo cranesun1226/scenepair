@@ -1,4 +1,3 @@
-/* 역제안은 모달·문의 화면 모두 실제 폼 너비에 맞춘다. */
 .creator-proposal {
   container: creator-proposal / inline-size;
   min-width: 0;

@@ -25,7 +25,6 @@ export const PPL_TYPES = [
   },
 ];
 
-/** 단일 확정가를 표시용 한 줄로 바꾼다. 비어 있으면 null. */
 export function feeWonLabel(value: number | string | null | undefined): string | null {
   if (value === "" || value == null || Number.isNaN(Number(value))) return null;
   const amount = Number(value);
@@ -33,7 +32,6 @@ export function feeWonLabel(value: number | string | null | undefined): string |
   return `${amount.toLocaleString("ko-KR")}원`;
 }
 
-/** CPV(원/회)를 표시용 한 줄로 바꾼다. 비어 있으면 null. */
 export function cpvLabel(value: number | string | null | undefined): string | null {
   if (value === "" || value == null || Number.isNaN(Number(value))) return null;
   return `${Number(value).toLocaleString("ko-KR")}원/회`;
@@ -48,7 +46,6 @@ export const AUDIENCE_AGE_OPTIONS = [
   { value: "age65-", label: "65세 이상" },
 ];
 
-/** 금액 범위(최소·최대)를 목록 표시용 한 줄로 바꾼다. 비어 있으면 null. */
 export function feeRangeLabel(
   min: number | string | null | undefined,
   max: number | string | null | undefined,

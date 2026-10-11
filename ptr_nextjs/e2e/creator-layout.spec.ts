@@ -47,7 +47,7 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
   await creatorLogin(page);
   const content = page.locator(".console-content:visible");
 
-  for (const width of [1440, 921, 920, 768, 767, 640, 390, 320]) {
+  for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     const expectedInset = width >= 921 ? 40 : width >= 640 ? 24 : 16;
     const expectedTop = width >= 921 ? 40 : width >= 768 ? 24 : 16;

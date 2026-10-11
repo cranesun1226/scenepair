@@ -1,8 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { artifactDirectory } from "./artifacts";
 import type { Offer } from "../src/lib/matching-api";
-const artifactPath = (name: string) =>
-  `${process.env.E2E_ARTIFACT_DIRECTORY || artifactDirectory}/${name}`;
 import {
   businessLogin,
   businessUrl,
@@ -120,7 +117,7 @@ async function openSeedRoom(
 }
 
 for (const side of ["creator", "business"] as const) {
-  test(`A 홈은 업무 탭과 공유 검색을 제공한다: ${side}`, async ({ page }, info) => {
+  test(`A 홈은 업무 탭과 공유 검색을 제공한다: ${side}`, async ({ page }) => {
     if (side === "creator") {
       await creatorLogin(page);
       await showCreatorChat(page);
@@ -134,18 +131,10 @@ for (const side of ["creator", "business"] as const) {
     await expect(home.getByRole("tab", { name: /^응답 대기/ })).toBeVisible();
     await expect(page.getByRole("searchbox", { name: "상대·협업 찾기" })).toHaveCount(1);
     await expect(home.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
-    await page.screenshot({
-      path: artifactPath(`stage-a-${side}-${info.project.name}-default.png`),
-      fullPage: true,
-    });
     await home.getByRole("button", { name: "전체 협업 보기" }).click();
     await page.getByRole("searchbox", { name: "상대·협업 찾기" }).fill("QA 조건 협의 · 양측 승인");
     const row = home.locator(".chat-overview-card").filter({ hasText: "QA 조건 협의 · 양측 승인" });
     await expect(row).toHaveCount(1);
-    await page.screenshot({
-      path: artifactPath(`stage-a-${side}-${info.project.name}-home.png`),
-      fullPage: true,
-    });
     await row.getByRole("button", { name: /대화 열기/ }).click();
     await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
   });
@@ -191,17 +180,13 @@ for (const side of ["creator", "business"] as const) {
   });
 }
 
-test("A 초안 제출은 이전 검수 맥락과 함께 넓은 작업 폼으로 열린다", async ({ page }, info) => {
+test("A 초안 제출은 이전 검수 맥락과 함께 넓은 작업 폼으로 열린다", async ({ page }) => {
   await creatorLogin(page);
   await openSeedRoom(page, "creator", "QA 초안 수정 · 의견 반영");
   await page.getByRole("button", { name: "초안 제출", exact: true }).click();
   const task = page.getByRole("dialog", { name: "협업 관리", exact: true });
   await expect(task.getByRole("heading", { name: "초안 제출", exact: true })).toBeVisible();
   await expect(task.getByText("제작 가이드", { exact: true })).toBeVisible();
-  await page.screenshot({
-    path: artifactPath(`stage-a-creator-${info.project.name}-task.png`),
-    fullPage: true,
-  });
   const width = await task.evaluate((node) => node.getBoundingClientRect().width);
   expect(width).toBeGreaterThan(Math.min(page.viewportSize()!.width - 48, 650));
 });

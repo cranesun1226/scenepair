@@ -1,4 +1,3 @@
-import { artifactDirectory } from "./artifacts";
 import { expect, test } from "@playwright/test";
 import {
   businessLogin,
@@ -8,8 +7,6 @@ import {
   djangoUrl,
   operatorLogin,
 } from "./qa";
-
-const artifacts = `${artifactDirectory}/room-refactor`;
 
 test("핀 이관 실패는 로컬 기록을 남기고 다음 진입에서 재시도한다", async ({ page }) => {
   await businessLogin(page);
@@ -55,7 +52,6 @@ test("핀 이관 실패는 로컬 기록을 남기고 다음 진입에서 재시
       page.evaluate(async () => (await (await fetch("/api/business/chat-pins/")).json()).pins),
     )
     .toContain(thread);
-  await page.screenshot({ path: `${artifacts}/pin-migration-retry.png` });
 });
 
 test("잘못된 로그인은 구체적인 오류와 입력값을 유지한다", async ({ page }) => {
@@ -66,7 +62,6 @@ test("잘못된 로그인은 구체적인 오류와 입력값을 유지한다", 
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page.locator("main")).toContainText("이메일 또는 비밀번호를 확인해 주세요.");
   await expect(page.getByLabel("이메일", { exact: true })).toHaveValue("qa-invalid@example.test");
-  await page.screenshot({ path: `${artifacts}/login-validation.png` });
 });
 
 test("관리자는 종료된 보강의 부분 완료·실패 사유와 사용량을 읽는다", async ({ page }) => {
@@ -83,7 +78,6 @@ test("관리자는 종료된 보강의 부분 완료·실패 사유와 사용량
     await expect(page.locator(".field-reason")).toContainText(reason);
     await expect(page.locator(".field-stats")).toContainText("api_calls");
     await expect(page.locator('input[name="_save"]')).toHaveCount(0);
-    await page.screenshot({ path: `${artifacts}/admin-enrich-${status.toLowerCase()}.png` });
   }
 });
 
@@ -91,7 +85,6 @@ test("채널이 없는 계정은 협업 콘솔 대신 채널 연결 관문을 �
   await creatorLogin(page, "qa-local-creator-empty");
   await expect(page.locator("main")).toContainText("채널");
   await expect(page.getByRole("navigation", { name: "인플루언서 메뉴" })).toHaveCount(0);
-  await page.screenshot({ path: `${artifacts}/channel-eligibility.png` });
 });
 
 test("미연결 기업 역제안은 전달 보장 없이 명시적인 동의를 받는다", async ({ page }) => {
@@ -111,5 +104,4 @@ test("미연결 기업 역제안은 전달 보장 없이 명시적인 동의를 
     .toBe(false);
   await expect(dialog.getByRole("checkbox", { name: /제안 내용과 공개 채널/ })).not.toBeChecked();
   await expect(dialog.getByRole("button", { name: "제안하기" })).toBeVisible();
-  await page.screenshot({ path: `${artifacts}/proposal-notice-consent.png` });
 });

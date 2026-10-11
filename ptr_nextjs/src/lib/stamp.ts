@@ -14,7 +14,6 @@ export function parseStampRoles(value: string | undefined | null): StampRole[] {
   return [...new Set(roles)];
 }
 
-/** 스탬프 요청을 쿠키 값에 반영한다. 잘못된 요청이면 null. */
 export function applyStampAction(
   current: string | undefined | null,
   role: string,
@@ -27,7 +26,6 @@ export function applyStampAction(
   return action === "remove" ? roles.filter((entry) => entry !== role) : roles;
 }
 
-/** 스탬프 복귀 주소가 두 콘솔 중 하나인지 확인한다. */
 export function isStampTarget(
   next: string | null,
   urls: { influencer: string; advertiser: string },

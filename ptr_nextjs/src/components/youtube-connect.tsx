@@ -17,7 +17,6 @@ export function YouTubeIcon() {
   );
 }
 
-/** YouTube OAuth 시작 폼. 콘솔 채널 탭과 인증 퍼널이 공유한다. */
 export function OAuthForm({
   csrf,
   configured,

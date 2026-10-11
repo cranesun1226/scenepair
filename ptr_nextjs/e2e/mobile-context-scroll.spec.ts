@@ -1,11 +1,8 @@
-import { artifactDirectory } from "./artifacts";
 import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
 
 for (const role of ["creator", "business"] as const) {
-  test(`${role}: 모바일 탐색 시트는 스크롤·높이 변경·닫기 후 위치를 보존한다`, async ({
-    page,
-  }, info) => {
+  test(`${role}: 모바일 탐색 시트는 스크롤·높이 변경·닫기 후 위치를 보존한다`, async ({ page }) => {
     await (role === "creator" ? creatorLogin(page) : businessLogin(page));
     // The creator login redirect must finish before navigating to discovery in WebKit.
     await page.waitForLoadState("networkidle");
@@ -79,9 +76,6 @@ for (const role of ["creator", "business"] as const) {
           panel.getByRole("button", { name: "탐색 조건 닫기", exact: true }),
         ).toBeInViewport({ ratio: 1 });
       }
-      await page.screenshot({
-        path: `${artifactDirectory}/mobile-scroll-${role}-${width}-${info.project.name}.png`,
-      });
       await page.keyboard.press("Escape");
       await expect(panel).not.toBeVisible();
       await expect(trigger).toBeFocused();
@@ -101,7 +95,7 @@ for (const role of ["creator", "business"] as const) {
 
   test(`${role}: 협업 관리 시트는 작은 높이에서도 대화 초안과 내부 스크롤을 보존한다`, async ({
     page,
-  }, info) => {
+  }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await (role === "creator" ? creatorLogin(page) : businessLogin(page));
     await openChat(page, "QA 가이드 전달 · 인플루언서 확인");
@@ -137,9 +131,6 @@ for (const role of ["creator", "business"] as const) {
       await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
       await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
     }
-    await page.screenshot({
-      path: `${artifactDirectory}/mobile-scroll-chat-${role}-${info.project.name}.png`,
-    });
     await page.keyboard.press("Escape");
     await expect(panel).not.toBeVisible();
     await expect(trigger).toBeFocused();

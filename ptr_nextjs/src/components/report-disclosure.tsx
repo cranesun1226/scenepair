@@ -1,7 +1,6 @@
 "use client";
 import { DisclosureCaret } from "./ui";
 import { useEffect, useId, useState, type ReactNode } from "react";
-/** Secondary reports remain expanded on desktop and can be opened independently on mobile. */
 export function ReportDisclosure({ title, children }: { title: string; children: ReactNode }) {
   const [wide, setWide] = useState(false);
   const [expanded, setExpanded] = useState(false);

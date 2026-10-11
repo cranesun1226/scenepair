@@ -36,14 +36,22 @@ def main():
     if os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
         os.execv(
             sys.executable,
-            [sys.executable, str(ROOT / "scripts/test-lock.py"), "--",
-             sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]],
+            [
+                sys.executable,
+                str(ROOT / "scripts/test-lock.py"),
+                "--",
+                sys.executable,
+                str(Path(__file__).resolve()),
+                *sys.argv[1:],
+            ],
         )
     interrupted = None
+
     def terminate(signum, _frame):
         nonlocal interrupted
         interrupted = signum
         raise KeyboardInterrupt
+
     previous_int = signal.getsignal(signal.SIGINT)
     previous = signal.signal(signal.SIGTERM, terminate)
     try:
@@ -59,26 +67,42 @@ def main():
     fingerprint = hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
     evidence = Path(tempfile.mkdtemp(prefix="porturun-e2e-metrics-", dir="/tmp"))
     (evidence / "empty.env").touch(mode=0o600)
-    env = check_environment((*PORTS, "PLAYWRIGHT_BROWSERS_PATH", "QA_UNIFIED_AUTH"))
+    env = check_environment(
+        (*PORTS, "PLAYWRIGHT_BROWSERS_PATH", "E2E_NEXT_COMMAND", "QA_UNIFIED_AUTH")
+    )
     env.update(
         PORTURUN_E2E_SANITIZED="1",
         DEVELOPMENT_IMAGE_PREFIX=f"porturun-e2e-{fingerprint}",
         PORTURUN_TIMING_FILE=str(evidence / "timings.jsonl"),
         E2E_BUILD_CACHE_VOLUME=f"porturun-e2e-{fingerprint}-next-cache",
     )
-    evidence_record = CheckEvidence(ROOT, evidence, "e2e", env, {"shards": shards, "unified_auth": env.get("QA_UNIFIED_AUTH") == "True", "selection_sha256": hashlib.sha256(json.dumps(sys.argv[1:]).encode()).hexdigest()})
+    evidence_record = CheckEvidence(
+        ROOT,
+        evidence,
+        "e2e",
+        env,
+        {
+            "shards": shards,
+            "unified_auth": env.get("QA_UNIFIED_AUTH") == "True",
+            "selection_sha256": hashlib.sha256(
+                json.dumps(sys.argv[1:]).encode()
+            ).hexdigest(),
+        },
+    )
     print(f"E2E evidence: {evidence}", flush=True)
     jobs = []
     preparations = []
     logs = []
     children = []
     status = 0
+
     def run_setup(command, **kwargs):
         process = subprocess.Popen(command, start_new_session=True, **kwargs)
         preparations.append(process)
         code = process.wait()
         if code:
             raise subprocess.CalledProcessError(code, command)
+
     try:
         # Build once, then run the same source snapshot in independent projects.
         compose = [
@@ -118,7 +142,12 @@ def main():
             cwd=ROOT,
             env=env,
         )
-        evidence_record.images([f"porturun-e2e-{fingerprint}-django-development", f"porturun-e2e-{fingerprint}-next-development"])
+        evidence_record.images(
+            [
+                f"porturun-e2e-{fingerprint}-django-development",
+                f"porturun-e2e-{fingerprint}-next-development",
+            ]
+        )
         ports = available_ports(shards * len(PORTS)) if shards > 1 else []
         for index in range(1, shards + 1):
             child_env = {

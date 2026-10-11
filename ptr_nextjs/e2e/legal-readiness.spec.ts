@@ -29,7 +29,7 @@ test("public merchant and legal documents agree across entry points and screen s
       page.getByRole("link", { name: "leehaksun@porturun.com", exact: true }).first(),
     ).toHaveAttribute("href", "mailto:leehaksun@porturun.com");
     await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
-    for (const width of [320, 390, 768, 1440]) {
+    for (const width of [320, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

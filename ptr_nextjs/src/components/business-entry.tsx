@@ -15,7 +15,6 @@ import { useWorkspaceRefresh } from "./use-workspace-refresh";
 
 const MODES = ["signup", "login", "reset", "verify"];
 
-/** 계정·광고주 신청을 한 번에 제출하고 인증 후 같은 신청으로 이어간다. */
 export function BusinessEntry({
   csrf,
   unified = false,

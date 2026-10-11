@@ -1,6 +1,5 @@
 import { legalContent } from "@/lib/legal";
 
-/** 국내 서비스의 일반적인 하단 순서: 약관 링크 → 사업자 정보 → 저작권. 값은 공개 원본(content.json)을 따른다. */
 export function MainFooter({
   serviceLink,
 }: { serviceLink?: { href: string; label: string } } = {}) {

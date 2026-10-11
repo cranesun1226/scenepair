@@ -15,7 +15,7 @@ if __name__ == "__main__":
 
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, tag
 from django.utils import timezone
 from psycopg import sql
 
@@ -122,6 +122,7 @@ def verify_fixture():
 
 
 @skipUnless(connection.vendor == "postgresql", "PostgreSQL migration contract")
+@tag("migration")
 class LogoMigrationTests(TransactionTestCase):
     def test_99_text_plus_original8_preserved_exactly_and_new_drafts_not_exempted(self):
         name = "test_logo_migration_" + uuid.uuid4().hex[:12]

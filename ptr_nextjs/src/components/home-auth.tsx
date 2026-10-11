@@ -58,7 +58,6 @@ export function HomeAuth({
   next?: string;
   fixedRole?: "creator" | "business";
   alternateServiceUrl?: string;
-  /** 홈 소개 화면은 첫 단계의 제목·설명을 화면 문구로 대신하고 시작 버튼만 보인다. */
   variant?: "landing";
 }) {
   const [step, setStep] = useState<Stage>("entry");

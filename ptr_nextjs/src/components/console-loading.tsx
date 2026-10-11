@@ -713,7 +713,6 @@ export function ChannelManagementLoading() {
   );
 }
 
-/** 홈의 머리말·카드 자리를 실제 화면과 같은 틀로 먼저 잡는다. */
 export function HomeLoading() {
   return (
     <Skeleton label="홈을 불러오고 있습니다…">

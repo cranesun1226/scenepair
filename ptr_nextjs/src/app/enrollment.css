@@ -1,9 +1,7 @@
-/* 가입·인증은 같은 정보 계층과 진행 순서를 사용한다. 콘솔에는 적용하지 않는다. */
 .console-entry-brand {
   width: min(1000px, calc(100% - 48px));
   padding-top: 20px;
 }
-/* 전체 묶음을 중앙에 두되 좌우 콘텐츠는 같은 시작선을 사용한다. 긴 폼은 자연스럽게 스크롤한다. */
 .console-entry-body {
   width: min(1000px, calc(100% - 48px));
   align-content: center;
@@ -409,7 +407,6 @@
   .console-entry-brand {
     padding-top: 16px;
   }
-  /* 작은 화면에서는 로고 아래 공백이 과해지지 않도록 시작 위치를 제한한다. */
   .console-entry-body {
     align-content: start;
     padding-block: clamp(40px, 12svh, 112px) 40px;
@@ -582,8 +579,6 @@
   }
 }
 
-/* 가입 후 콘솔 전 화면: 홈과 같은 어두운 면(제목·진행 단계)과 밝은 입력 면.
-   작은 화면에서는 어두운 면이 위쪽 머리말이 되고 진행 단계는 막대로 줄어든다. */
 .console-entry:has(.enrollment--split) .console-entry-brand {
   display: none;
 }
@@ -833,7 +828,6 @@
   margin-top: var(--space-8);
 }
 
-/* 채널 연결: 신뢰 포인트 */
 .enrollment-trust {
   display: grid;
   gap: var(--space-2);
@@ -871,7 +865,6 @@
   line-height: 1.5;
 }
 
-/* 채널 선택: 선택한 카드는 연한 브랜드 면으로 구분한다. */
 .enrollment--split .channel-choice {
   min-height: 72px;
   margin: 0 0 var(--space-2);
@@ -897,7 +890,6 @@
   margin-top: var(--space-4);
 }
 
-/* 단가 등록: 형식마다 켜고 끄는 카드와 큰 금액 칸 */
 .ppl-price-rows--cards .ppl-price-grid {
   gap: var(--space-2);
 }
@@ -974,7 +966,6 @@
   letter-spacing: -0.02em;
 }
 
-/* 단가 미리보기(어두운 면) */
 .enrollment-preview-tag {
   margin: 0 0 var(--space-3);
   color: var(--on-ink-muted);
@@ -1021,7 +1012,6 @@
   font-size: var(--text-sm);
 }
 
-/* 광고주 확인 진행 */
 .enrollment--split .enrollment-receipt {
   margin: 0 0 var(--space-5);
   padding: var(--space-5) var(--space-6);
@@ -1139,7 +1129,6 @@
   .enrollment-lead {
     font-size: var(--text-md);
   }
-  /* 진행 단계는 세 칸 막대와 이름으로 줄인다. */
   .enrollment-steps {
     display: flex;
     gap: var(--space-2);

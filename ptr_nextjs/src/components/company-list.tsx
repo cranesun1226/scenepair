@@ -38,7 +38,6 @@ type Props = {
   onConfigureChannel: (id: string) => void;
 };
 
-/** 검색했을 때 이 광고주가 나온 이유를 한 줄로 보인다. */
 function matchLabel(match: SearchMatch) {
   switch (match.field) {
     case "name":
@@ -56,7 +55,6 @@ function matchLabel(match: SearchMatch) {
   }
 }
 
-/** 목록 한 줄이 "왜 지금 이 광고주인가"를 PPL 근거로 답한다. */
 function pplSignal(company: Advertiser) {
   const latest = latestPplVideo(company.evidence);
   if (!company.ppl_videos && !latest) return null;

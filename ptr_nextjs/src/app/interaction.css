@@ -1,4 +1,3 @@
-/* 모든 진입점의 상호작용 기준. 구조선은 고정하고 면·부드러운 그림자로 상태를 표시한다. */
 :is(button, a, input, textarea, select, summary, [tabindex]):focus {
   outline: none;
 }
@@ -65,7 +64,6 @@
   color: var(--surface);
 }
 
-/* 링크는 텍스트 단위로, 버튼은 면 단위로 보인다. */
 a:not(.button):focus-visible {
   background-color: var(--focus-surface);
   text-decoration: underline;
@@ -80,7 +78,6 @@ select:focus {
   box-shadow: var(--shadow-focus);
 }
 
-/* 한 입력 그룹에 표시를 하나만 둔다. 내부 입력에는 그림자를 겹치지 않는다. */
 .chat-overview-search:focus-within,
 .chat-composer-dock .room-composer:has(textarea:focus),
 .file-field:has(input:focus-visible) {
@@ -93,7 +90,6 @@ select:focus {
   box-shadow: none;
 }
 
-/* 본문을 키보드로 선택할 때만 카드 전체에 깊이를 준다. 고정 버튼은 독립적이다. */
 .chat-overview-card:has(.chat-overview-card-main:focus-visible),
 .directory-card:has(h3 a:focus-visible) {
   background: var(--focus-surface);

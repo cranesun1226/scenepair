@@ -2,7 +2,6 @@
 
 export const PINNED_THREADS_KEY = "porturun:pinned-threads";
 
-/** 저장값을 스레드 id 목록으로 읽는다. 불량값은 버린다. */
 export function parsePinnedThreads(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
@@ -10,7 +9,6 @@ export function parsePinnedThreads(value: unknown): string[] {
   );
 }
 
-/** 고정 목록을 읽는다. 차단·불량 환경은 빈 목록으로 둔다. */
 export function readPinnedThreads(storage: Pick<Storage, "getItem">): string[] {
   try {
     const raw = storage.getItem(PINNED_THREADS_KEY);

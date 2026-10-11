@@ -1,13 +1,38 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
-const commands = ["lint", "format:check", "typecheck", "test:unit"];
-if (process.argv.includes("--build")) commands.push("build");
+const fileIndex = process.argv.indexOf("--files");
+const files = fileIndex === -1 ? [] : process.argv.slice(fileIndex + 1);
+if (
+  files.some(
+    (file) =>
+      file.startsWith("-") ||
+      file.startsWith("/") ||
+      file.split("/").includes("..") ||
+      !existsSync(file),
+  )
+) {
+  throw new Error("--files requires existing application-relative paths");
+}
+const scripts = files.filter((file) => /\.(?:[cm]?js|jsx|tsx?)$/.test(file));
+const commands = files.length
+  ? [
+      ...(scripts.length
+        ? [["lint", ["exec", "eslint", "--max-warnings=0", "--no-warn-ignored", ...scripts]]]
+        : []),
+      ["format:check", ["exec", "prettier", "--check", "--ignore-unknown", ...files]],
+    ]
+  : [
+      ["lint", ["lint"]],
+      ["format:check", ["format:check"]],
+    ];
+commands.push(["typecheck", ["typecheck"]], ["test:unit", ["test:unit"]]);
+if (process.argv.includes("--build")) commands.push(["build", ["build"]]);
 
-for (const command of commands) {
+for (const [command, args] of commands) {
   const started = performance.now();
   const startedAt = new Date().toISOString();
-  const result = spawnSync("pnpm", [command], { stdio: "inherit" });
+  const result = spawnSync("pnpm", args, { stdio: "inherit" });
   const status = result.status ?? 1;
   const record = {
     stage: `frontend.${command.replaceAll(":", "-")}`,

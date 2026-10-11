@@ -2,7 +2,11 @@
 services:
   postgres:
     ports: !override []
+    healthcheck: { interval: 1s, start_period: 5s, start_interval: 1s }
+  redis:
+    healthcheck: { interval: 1s, start_period: 5s, start_interval: 1s }
   django:
+    healthcheck: { interval: 1s, start_period: 5s, start_interval: 1s }
     ports: !override
       - "127.0.0.1:${QA_API_PORT:-18100}:8000"
     environment:
@@ -30,10 +34,11 @@ services:
   next:
     volumes:
       - e2e_build_cache:/app/.next/cache
-    # Each disposable node_modules volume is populated from the frozen deps image.
-    command: sh -c "pnpm build && pnpm exec next start --hostname 0.0.0.0 --port 3000"
+    command: sh -c "${E2E_NEXT_COMMAND:-pnpm exec next dev --hostname 0.0.0.0 --port 3000}"
     healthcheck:
-      start_period: 90s
+      start_period: 30s
+      interval: 1s
+      start_interval: 1s
     environment:
       UNIFIED_AUTH_ENABLED: ${QA_UNIFIED_AUTH:-False}
       NEXT_PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}

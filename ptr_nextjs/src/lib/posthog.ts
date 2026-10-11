@@ -126,7 +126,6 @@ export interface PostHogClientEnv {
   secure?: boolean;
 }
 
-/** 브라우저 초기화 옵션을 만든다. 키가 없으면 null을 돌려준다. */
 export function posthogClientOptions(env: PostHogClientEnv): Partial<PostHogConfig> | null {
   if (!env.key) return null;
   return {
@@ -152,12 +151,6 @@ export function posthogClientOptions(env: PostHogClientEnv): Partial<PostHogConf
 
 export type IdentifyTransition = "identify" | "reset" | "none";
 
-/**
- * 로그인 식별·로그아웃 리셋 전이를 정한다.
- * - 식별 ID가 있고 현재 distinct ID와 다르면 identify
- * - 식별 ID가 없는데 예전에 식별됐었으면 reset (새로고침 뒤 로그아웃 감지용)
- * - 그 외에는 none
- */
 export function identifyTransition(
   analyticsId: string | null,
   wasIdentified: boolean,

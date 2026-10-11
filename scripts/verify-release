@@ -17,6 +17,7 @@ from validation_policy import ROOT, plan
 RUNNER_ENV = (
     "CHECK_TEST_PROCESSES",
     "E2E_SHARDS",
+    "E2E_NEXT_COMMAND",
     "PLAYWRIGHT_BROWSERS_PATH",
     "QA_SITE_PORT",
     "QA_CREATOR_PORT",
@@ -40,33 +41,69 @@ def main():
     parser.add_argument(
         "--runtime-config", action="store_true", help="runtime settings also changed"
     )
+    parser.add_argument(
+        "--full", action="store_true", help="all regression suites; opt in"
+    )
+    parser.add_argument(
+        "--e2e", action="store_true", help="selected browser tests; opt in"
+    )
+    parser.add_argument(
+        "--smoke", action="store_true", help="isolated production deployment; opt in"
+    )
+    parser.add_argument(
+        "--compatibility",
+        action="store_true",
+        help="previous SHA deployment, migration, rollback and restore; requires --base",
+    )
+    parser.add_argument("--checks-only", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.compatibility and not args.base:
+        parser.error(
+            "--compatibility requires the actual previous deployment --base SHA"
+        )
+    if args.checks_only and (args.e2e or args.smoke or args.compatibility):
+        parser.error("--checks-only cannot be combined with runtime suites")
     try:
         selected = plan(ROOT, args.base)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
+    if args.full:
+        selected.update(check="full", commands=[["scripts/check", "full"]])
     if args.runtime_config:
-        selected.update(
-            check="full",
-            smoke="full",
-            reason="운영 환경 변경",
-            commands=[["scripts/check", "full", "--build-in-smoke"]],
-            previous_sha=selected["base"],
+        selected["reason"] += (
+            "; 운영 설정 변경: 필요한 배포 검사를 명시적으로 선택하세요"
         )
+    selected.update(
+        smoke="compatibility"
+        if args.compatibility
+        else "release"
+        if args.smoke
+        else "none",
+        e2e=args.e2e,
+        previous_sha=selected["base"] if args.compatibility else None,
+    )
+    if args.smoke or args.compatibility:
+        for command in selected["commands"]:
+            if command[:2] == ["scripts/check", "full"]:
+                command.append("--build-in-smoke")
     print(json.dumps(selected, ensure_ascii=False, indent=2), flush=True)
     if args.plan:
         return 0
+    shared_runtime = selected["smoke"] != "none" or selected["e2e"]
+    shared_checks = any(
+        command[0] == "scripts/check"
+        and command[1] not in ("tools", "frontend-fast", "backend-lint")
+        for command in selected["commands"]
+    )
     if (
         os.environ.get("PORTURUN_TEST_LOCK_HELD") == "1"
         and os.environ.get("PORTURUN_TEST_LOCK_SCOPE") == "worktree"
-        and (selected["smoke"] != "none" or selected["e2e"])
+        and (shared_runtime or shared_checks)
     ):
         parser.error("릴리스 런타임 검사는 worktree 잠금만으로 실행할 수 없습니다.")
-    if (
-        selected["smoke"] != "none"
-        or selected["e2e"]
-        or selected["check"] not in ("docs", "frontend")
-    ) and os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
+    if (shared_runtime or shared_checks) and os.environ.get(
+        "PORTURUN_TEST_LOCK_HELD"
+    ) != "1":
         tail = [] if args.base else ["--base", selected["base"]]
         os.execv(
             sys.executable,
@@ -95,26 +132,20 @@ def main():
         {
             "plan": selected,
             "runtime_config_changed": args.runtime_config,
-            "release_eligible": selected["smoke"] != "none"
-            and not selected["source"]["dirty"],
+            "checks_only": not (args.e2e or args.smoke or args.compatibility),
+            "full_regression": args.full,
         },
     )
     commands = selected["commands"][:]
     if selected["smoke"] != "none":
-        commands.append(
-            [
-                "scripts/test-production",
-                "--base",
-                selected["base"],
-            ]
-        )
-        if args.runtime_config:
-            commands[-1].append("--runtime-config")
+        commands.append(["scripts/test-production"])
+        if args.compatibility:
+            commands[-1].extend(["--base", selected["base"]])
     if selected["e2e"]:
         commands.append(
             [
                 "scripts/test-e2e",
-                "core-flow.spec.ts",
+                *(selected.get("e2e_specs") or ["core-flow.spec.ts"]),
                 "--project=desktop",
                 "--trace",
                 "retain-on-failure",

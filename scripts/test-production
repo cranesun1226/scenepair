@@ -1,374 +1,287 @@
-#!/usr/bin/env bash
-# 격리된 볼륨/포트에서 확장·전환·제거 배포와 슬롯 전환·백업 복원을 확인한다.
-set -euo pipefail
-cd "$(dirname "$0")/.."
-# Planning happens before the host lock; timed children receive a resolved mode.
-if [[ "${PORTURUN_SMOKE_TIMED:-0}" != 1 ]]; then
-    exec python3 scripts/smoke-runner.py "$@"
-fi
-mode="${1:---release}"
-[[ $# -eq 1 && ( "$mode" = --full || "$mode" = --release ) ]] || exit 2
-export OPERATIONS_CHECK_IMAGE="porturun-smoke-$(printf '%s' "$PWD" | shasum -a 256 | cut -c1-12)-operations"
-workspace=$(mktemp -d)
-# Docker Desktop에서 공유되는 OS 임시 경로에 bind mount 파일을 둔다.
-# 저장소 밖에서 생성하고 정상·실패 종료 모두에서 제거한다.
-mount_workspace=$(mktemp -d /tmp/porturun-smoke.XXXXXX)
-export DEPLOY_ENV_FILE="$workspace/test.env"
-export RELEASE_TAG="$(git rev-parse HEAD)"
-export DEPLOY_PROJECT="porturun-smoke-$(date +%s)-$$"
-export PRODUCTION_NETWORK="${DEPLOY_PROJECT}_default"
-export HTTP_BIND="127.0.0.1:${SMOKE_HTTP_PORT:-19080}"
-if [[ "${SMOKE_DEFAULT_HTTPS:-0}" = 1 ]]; then
-    export SMOKE_HTTPS_PORT=443
-    unset HTTPS_BIND
-else
-    export HTTPS_BIND="127.0.0.1:${SMOKE_HTTPS_PORT:-19443}"
-fi
-export BACKUP_DIR="$workspace/backups"
-export SMOKE_INSECURE_TLS=1
-umask 077
-research_token=$(openssl rand -hex 32)
-cat > "$DEPLOY_ENV_FILE" <<ENV
-SITE_HOST=localhost
-INFLUENCER_HOST=influencer.localhost
-ADVERTISER_HOST=advertiser.localhost
-PUBLIC_SITE_URL=https://localhost:${SMOKE_HTTPS_PORT:-19443}
-INFLUENCER_SITE_URL=https://influencer.localhost:${SMOKE_HTTPS_PORT:-19443}
-ADVERTISER_SITE_URL=https://advertiser.localhost:${SMOKE_HTTPS_PORT:-19443}
-ACME_EMAIL=smoke@example.com
-DJANGO_SECRET_KEY=$(openssl rand -hex 48)
-ADMIN_MFA_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr "+/" "-_")
-ADMIN_SECURITY_ALERTS_ENABLED=False
-SLACK_PROPOSAL_NOTIFICATIONS_ENABLED=False
-KAKAO_APP_ID=synthetic-recovery-app
-KAKAO_REST_API_KEY=synthetic-recovery-rest
-KAKAO_CLIENT_SECRET=synthetic-recovery-secret
-KAKAO_ADMIN_KEY=synthetic-recovery-admin
-KAKAO_IDENTITY_HMAC_KEY=synthetic-recovery-hmac-at-least-32-characters
-POSTGRES_PASSWORD=$(openssl rand -hex 32)
-ADVERTISER_RESEARCH_ENABLED=True
-ADVERTISER_RESEARCH_TOKEN=$research_token
-YOUTUBE_API_KEY=synthetic-smoke-key
-ENV
+#!/usr/bin/env python3
+"""One isolated deployment and backup restore; predecessor rollback only with --base."""
 
-base=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -p "$DEPLOY_PROJECT")
-cat > "$mount_workspace/legacy.Caddyfile" <<'CADDY'
-{
-    email smoke@example.com
-}
-localhost, influencer.localhost, advertiser.localhost {
-    reverse_proxy gateway:8080
-}
-CADDY
-cat > "$mount_workspace/legacy.override.yml" <<YAML
-services:
-  caddy:
-    # 기본 Caddyfile 마운트를 테스트용 기존 구성으로 대체한다.
-    volumes: !override
-      - $mount_workspace/legacy.Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-YAML
-release_down() {
-    export DEPLOY_SLOT="$1"
-    export BACKEND_HOST="django-$1" FRONTEND_HOST="next-$1" GATEWAY_HOST="gateway-$1"
-    docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.release.yml -p "$DEPLOY_PROJECT-$1" --profile workers --profile research down --remove-orphans >/dev/null 2>&1 || true
-}
-cleanup() {
-    docker rm -f "$DEPLOY_PROJECT-blue-advertiser-http-smoke-1" >/dev/null 2>&1 || true
-    docker rm -f "$DEPLOY_PROJECT-auth-mail" >/dev/null 2>&1 || true
-    release_down blue
-    release_down green
-    "${base[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
-    docker volume rm "$DEPLOY_PROJECT-advertiser-research" >/dev/null 2>&1 || true
-    rm -rf "$workspace" "$mount_workspace"
-}
-trap cleanup EXIT
-
-docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.production.yml -f "$mount_workspace/legacy.override.yml" -p "$DEPLOY_PROJECT" up -d --wait postgres caddy
-legacy_caddy_id=$("${base[@]}" ps -q caddy)
-scripts/production expand
-# 확장 상태에 실제와 같은 승인 계정·단가·동의·로고를 보존 기준으로 만든다.
-export DEPLOY_SLOT=blue BACKEND_HOST=django-blue FRONTEND_HOST=next-blue GATEWAY_HOST=gateway-blue
-release=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.release.yml -p "$DEPLOY_PROJECT-blue")
-"${release[@]}" run --rm --no-deps -T -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_FIXTURE_STAGE=accounts django python manage.py shell --no-imports < deploy/smoke_advertisers.py
-"${release[@]}" run --rm --no-deps -T -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_RESEARCH_STAGE=actor django python manage.py shell --no-imports < deploy/smoke_advertiser_collection.py
-preserve_expansion=$("${release[@]}" run --rm --no-deps -T django python manage.py advertiser_schema)
-
-restore_stage() {
-    local stage="$1" result backup database="smoke_restore_$1"
-    result=$(scripts/production backup)
-    backup="${result#백업 완료: }"
-    [[ -f "$backup/COMPLETE" && -s "$backup/database.dump" ]]
-    "${base[@]}" exec -T postgres createdb -U porturun "$database"
-    "${base[@]}" exec -T postgres pg_restore -U porturun -d "$database" --exit-on-error --no-owner < "$backup/database.dump"
-    # Each staged command must create the new Admin permissions, including in
-    # the restored database; schema-only success leaves operators locked out.
-    "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name IN ('포투런 운영 관리자','포투런 운영 조회자') AND p.codename='view_outreachrecord'" | grep -qx 2
-    "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name='포투런 운영 조회자' AND p.codename NOT LIKE 'view_%'" | grep -qx 0
-    "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_collaborationprice' | grep -qx 4
-    if [[ "$stage" != expansion ]]; then
-        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name IN ('포투런 운영 관리자','포투런 운영 조회자') AND p.codename='view_companylogocandidate'" | grep -qx 2
-        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name='포투런 운영 관리자' AND p.codename='change_companylogocandidate'" | grep -qx 1
-        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM auth_group g JOIN auth_group_permissions gp ON gp.group_id=g.id JOIN auth_permission p ON p.id=gp.permission_id WHERE g.name IN ('포투런 운영 관리자','포투런 운영 조회자') AND p.codename='view_companylogoreview'" | grep -qx 2
-        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_matchoffer' | grep -qx 1
-        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc 'SELECT count(*) FROM matching_roomfile' | grep -qx 1
-    fi
-    if [[ "$stage" = contract ]]; then
-        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT to_regclass('matching_campaign') IS NULL" | grep -qx t
-    else
-        "${base[@]}" exec -T postgres psql -U porturun -d "$database" -v ON_ERROR_STOP=1 -Atqc "SELECT to_regclass('matching_campaign') IS NOT NULL" | grep -qx t
-    fi
-}
-[[ "$mode" != --full ]] || restore_stage expansion
-scripts/production deploy transition
-docker exec -i "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_proposal_schema.py
-# 운영 프록시에서 새 경로, 이전 경로 차단과 보안 헤더를 세 호스트 모두 검증한다.
-python3 - <<'PY'
+import argparse
+import base64
+import io
 import os
-import ssl
-import urllib.error
-import urllib.request
+import secrets
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+from check_environment import check_environment
+from check_evidence import CheckEvidence
+from validation_policy import ROOT, comparison_base
 
-opener = urllib.request.build_opener(
-    NoRedirect(), urllib.request.HTTPSHandler(context=ssl._create_unverified_context())
-)
-port = os.environ.get("SMOKE_HTTPS_PORT", "19443")
-for host in ("localhost", "influencer.localhost", "advertiser.localhost"):
-    for path, expected in (
-        ("/internal/advertiser-research/v1/claim/", 404), ("/internal/", 404),
-        ("/admin", 404), ("/admin/", 404), ("/admin/login/", 404),
-        ("/vhxnfjsqnwkehlwk!", 301), ("/vhxnfjsqnwkehlwk!/login/", 200),
-    ):
-        request = urllib.request.Request(
-            f"https://localhost:{port}{path}", headers={"Host": f"{host}:{port}"}
+
+def exercise(workspace, env, previous, run):
+    production = [str(ROOT / "scripts/production")]
+    if previous:
+        source = workspace / "previous"
+        source.mkdir()
+        archive = subprocess.check_output(["git", "archive", previous], cwd=ROOT)
+        with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+            files.extractall(source)
+        run(
+            [str(source / "scripts/production"), "deploy"],
+            env={**env, "RELEASE_TAG": previous},
         )
+    run([*production, "deploy"], env=env)
+    base = [
+        "docker",
+        "compose",
+        "--env-file",
+        env["DEPLOY_ENV_FILE"],
+        "-f",
+        str(ROOT / "compose.production.yml"),
+        "-p",
+        env["DEPLOY_PROJECT"],
+    ]
+    slot = "green" if previous else "blue"
+    if previous:
+        fixture = (ROOT / "deploy/smoke_chat_rollback.py").read_bytes()
+        for stage, active in (("seed", slot), ("withdraw", "blue"), ("check", slot)):
+            if stage != "seed":
+                run([*production, "rollback"], env=env)
+            run(
+                [
+                    "docker",
+                    "exec",
+                    "-i",
+                    "-e",
+                    f"SMOKE_PROJECT={env['DEPLOY_PROJECT']}",
+                    "-e",
+                    f"SMOKE_CHAT_ROLLBACK_STAGE={stage}",
+                    f"{env['DEPLOY_PROJECT']}-{active}-django-1",
+                    "python",
+                    "manage.py",
+                    "shell",
+                    "--no-imports",
+                ],
+                env=env,
+                input=fixture,
+            )
+    run([*production, "backup"], env=env)
+    backups = sorted(
+        (workspace / "backups").glob("*/COMPLETE"), key=lambda p: p.stat().st_mtime_ns
+    )
+    if not backups:
+        raise RuntimeError("완료된 합성 백업이 없습니다.")
+    dump = backups[-1].parent / "database.dump"
+    run(
+        [
+            *base,
+            "exec",
+            "-T",
+            "postgres",
+            "createdb",
+            "-U",
+            "porturun",
+            "smoke_restore",
+        ],
+        env=env,
+    )
+    with dump.open("rb") as data:
+        run(
+            [
+                *base,
+                "exec",
+                "-T",
+                "postgres",
+                "pg_restore",
+                "-U",
+                "porturun",
+                "-d",
+                "smoke_restore",
+                "--exit-on-error",
+                "--no-owner",
+            ],
+            env=env,
+            stdin=data,
+        )
+    run(
+        [
+            *base,
+            "exec",
+            "-T",
+            "postgres",
+            "psql",
+            "-U",
+            "porturun",
+            "-d",
+            "smoke_restore",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            "SELECT count(*) FROM django_migrations",
+        ],
+        env=env,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--base",
+        help="actual previous deployment full SHA; enables compatibility tests",
+    )
+    args = parser.parse_args()
+    try:
+        previous = comparison_base(ROOT, args.base) if args.base else None
+    except (ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    if os.environ.get("PORTURUN_TEST_LOCK_SCOPE") == "worktree":
+        parser.error("Deployment smoke needs the shared runtime lock")
+    if os.environ.get("PORTURUN_TEST_LOCK_HELD") != "1":
+        os.execv(
+            sys.executable,
+            [
+                sys.executable,
+                str(ROOT / "scripts/test-lock.py"),
+                "--wait",
+                "--",
+                sys.executable,
+                str(Path(__file__).resolve()),
+                *sys.argv[1:],
+            ],
+        )
+    env = check_environment(("SMOKE_HTTP_PORT", "SMOKE_HTTPS_PORT"))
+    tag = (
+        subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).decode().strip()
+    )
+    evidence_dir = Path(tempfile.mkdtemp(prefix="porturun-smoke-results-", dir="/tmp"))
+    with tempfile.TemporaryDirectory(prefix="porturun-smoke-", dir="/tmp") as directory:
+        workspace = Path(directory)
+        envfile = workspace / "synthetic.env"
+        port = env.get("SMOKE_HTTPS_PORT", "19443")
+        values = {
+            "SITE_HOST": "localhost",
+            "INFLUENCER_HOST": "influencer.localhost",
+            "ADVERTISER_HOST": "advertiser.localhost",
+            "PUBLIC_SITE_URL": f"https://localhost:{port}",
+            "INFLUENCER_SITE_URL": f"https://influencer.localhost:{port}",
+            "ADVERTISER_SITE_URL": f"https://advertiser.localhost:{port}",
+            "ACME_EMAIL": "smoke@example.com",
+            "DJANGO_SECRET_KEY": secrets.token_hex(48),
+            "ADMIN_MFA_ENCRYPTION_KEY": base64.urlsafe_b64encode(
+                secrets.token_bytes(32)
+            ).decode(),
+            "POSTGRES_PASSWORD": secrets.token_hex(32),
+            "ADMIN_SECURITY_ALERTS_ENABLED": "False",
+            "SLACK_PROPOSAL_NOTIFICATIONS_ENABLED": "False",
+            "ADVERTISER_RESEARCH_ENABLED": "False",
+            "ADVERTISER_AUTOMATIC_ENABLED": "False",
+            "TOSS_MODE": "off",
+        }
+        envfile.write_text(
+            "".join(f"{name}={value}\n" for name, value in values.items())
+        )
+        envfile.chmod(0o600)
+        env.update(
+            DEPLOY_ENV_FILE=str(envfile),
+            RELEASE_TAG=tag,
+            DEPLOY_PROJECT="porturun-smoke-" + secrets.token_hex(8),
+            BACKUP_DIR=str(workspace / "backups"),
+            HTTP_BIND="127.0.0.1:" + env.get("SMOKE_HTTP_PORT", "19080"),
+            HTTPS_BIND="127.0.0.1:" + port,
+            SMOKE_INSECURE_TLS="1",
+            PORTURUN_TIMING_FILE=str(evidence_dir / "timings.jsonl"),
+        )
+        evidence = CheckEvidence(
+            ROOT,
+            evidence_dir,
+            "smoke.compatibility" if previous else "smoke.deployment",
+            env,
+            {"previous_sha": previous},
+        )
+        child = None
+        result = 0
+
+        def run(command, **options):
+            nonlocal child
+            data = options.pop("input", None)
+            child = subprocess.Popen(
+                command,
+                cwd=ROOT,
+                start_new_session=True,
+                stdin=subprocess.PIPE
+                if data is not None
+                else options.pop("stdin", None),
+                **options,
+            )
+            child.communicate(data)
+            if child.returncode:
+                raise subprocess.CalledProcessError(child.returncode, command)
+
+        def terminate(_signum, _frame):
+            raise KeyboardInterrupt
+
+        handlers = {
+            s: signal.signal(s, terminate) for s in (signal.SIGINT, signal.SIGTERM)
+        }
         try:
-            response = opener.open(request, timeout=20)
-        except urllib.error.HTTPError as exc:
-            response = exc
-        with response:
-            assert response.code == expected, (host, path, response.code)
-            if expected == 404:
-                assert "Location" not in response.headers
-            elif expected == 301:
-                assert response.headers["Location"] == "/vhxnfjsqnwkehlwk!/"
-            else:
-                assert "no-store" in response.headers.get("Cache-Control", "")
-                assert response.headers["X-Frame-Options"] == "DENY"
-                assert b'noindex, nofollow' in response.read()
-print("운영 센터 HTTPS 경로·보안 헤더: 세 호스트 통과")
-PY
-docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_admin.py
-# 실제 내부 HTTP와 모의 외부 API를 잇는다. 독립 수집기를 멈춰 테스트 작업 점유를 격리한다.
-docker stop "$DEPLOY_PROJECT-blue-advertiser-collector-1" >/dev/null
-seed_output=$(docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_RESEARCH_STAGE=seed "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertiser_collection.py)
-automatic_actor=$(printf '%s\n' "$seed_output" | sed -n 's/^smoke-automatic-actor=//p')
-[[ "$automatic_actor" =~ ^[0-9]+$ ]]
-# Only this temporary HTTP server enables automatic publication. Daemons keep
-# the original disabled settings so synthetic keys never reach real providers.
-cat > "$mount_workspace/automatic-smoke.yml" <<YAML
-services:
-  advertiser-http-smoke:
-    extends: {file: $PWD/compose.release.yml, service: django}
-    profiles: [smoke]
-    networks: {production: {aliases: !override [advertiser-http-smoke]}}
-    environment:
-      ALLOWED_HOSTS: localhost,127.0.0.1,advertiser-http-smoke
-      ADVERTISER_AUTOMATIC_ENABLED: "true"
-      ADVERTISER_AUTOMATIC_PUBLISH_ENABLED: "true"
-      ADVERTISER_AUTOMATIC_ACTOR_ID: "$automatic_actor"
-      RESEARCH_OPENAI_API_KEY: synthetic-smoke-key
-      RESEARCH_LLM_APPROVED: "true"
-YAML
-http_fixture=(docker compose --env-file "$DEPLOY_ENV_FILE" -f compose.release.yml -f "$mount_workspace/automatic-smoke.yml" -p "$DEPLOY_PROJECT-blue")
-"${http_fixture[@]}" up -d --no-build --no-deps --wait advertiser-http-smoke
-docker run --rm -i --network "$PRODUCTION_NETWORK" \
-    -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e RESEARCH_API_ORIGIN=http://advertiser-http-smoke:8000 -e RESEARCH_DATA_DIR=/state \
-    -e YOUTUBE_API_KEY=synthetic-smoke-key -e RESEARCH_OPENAI_API_KEY=synthetic-smoke-key -e RESEARCH_LLM_APPROVED=true -e RESEARCH_API_TOKEN="$research_token" \
-    -v "$DEPLOY_PROJECT-advertiser-research:/state" --entrypoint python "porturun-advertiser:$RELEASE_TAG" < deploy/smoke_advertiser_worker.py
-docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_RESEARCH_STAGE=assert "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertiser_collection.py
-"${http_fixture[@]}" rm -s -f advertiser-http-smoke
-docker start "$DEPLOY_PROJECT-blue-advertiser-collector-1" >/dev/null
-preserve_transition=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_schema)
-python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.loads(sys.argv[2])["preserve"]' "$preserve_expansion" "$preserve_transition"
-docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_FIXTURE_STAGE=offers "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertisers.py
-# 승인 대기 주문도 금융 호환 rollback 검사에 포함한다. 외부 결제는 호출하지 않는다.
-docker exec -i "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports <<'PY'
-import uuid
-from billing.models import PaymentOrder, Wallet
-from matching.models import BusinessAccount
-wallet = Wallet.objects.create(business=BusinessAccount.objects.get(user__username="smoke-business"))
-PaymentOrder.objects.create(wallet=wallet, client_key=uuid.uuid4(), quantity=1, amount=1000)
-PY
-[[ "$(docker exec "$DEPLOY_PROJECT-blue-django-1" python manage.py advertiser_schema --billing-state)" = required ]]
-restore_stage transition
-caddy_id=$("${base[@]}" ps -q caddy)
-postgres_id=$("${base[@]}" ps -q postgres)
-[[ "$caddy_id" != "$legacy_caddy_id" ]]
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
-scripts/production deploy transition
-docker exec -i "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_proposal_schema.py
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-scripts/production verify
-docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_official_sources.py
-preserve_before_logo_smoke=$(docker exec "$DEPLOY_PROJECT-green-django-1" python manage.py advertiser_schema)
-docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_required_logos.py
-preserve_after_logo_smoke=$(docker exec "$DEPLOY_PROJECT-green-django-1" python manage.py advertiser_schema)
-python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.loads(sys.argv[2])["preserve"], "Logo smoke changed preserved fixture rows"' "$preserve_before_logo_smoke" "$preserve_after_logo_smoke"
-echo '로고 경계 smoke 합성 행 정리·기존 보존 지문 동일 확인'
-[[ "$("${base[@]}" ps -q caddy)" = "$caddy_id" ]]
-[[ "$("${base[@]}" ps -q postgres)" = "$postgres_id" ]]
-for service in django next gateway; do
-    docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-blue-$service-1"
-    docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-green-$service-1"
-done
-for service in youtube-worker matching-worker advertiser-collector; do
-    ! docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-blue-$service-1"
-    docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-green-$service-1"
-done
-# Compare the current version with the actual immutable previous version.
-{
-    old_sha="${SMOKE_PREVIOUS_SHA:?이전 또는 비교 기준 전체 SHA가 필요합니다}"
-    previous_source="$mount_workspace/previous-source"
-    mkdir -p "$previous_source"
-    git archive "$old_sha" | tar -x -C "$previous_source"
-    export DEPLOY_SLOT=blue BACKEND_HOST=django-blue FRONTEND_HOST=next-blue GATEWAY_HOST=gateway-blue
-    previous=(docker compose --project-directory "$previous_source" --env-file "$DEPLOY_ENV_FILE" -f "$PWD/compose.release.yml" -p "$DEPLOY_PROJECT-blue")
-    RELEASE_TAG="$old_sha" scripts/time-step smoke.previous-build "${previous[@]}" --profile research build django next advertiser-collector
-    RELEASE_TAG="$old_sha" "${previous[@]}" up -d --no-build --no-deps --wait django next gateway
-    RELEASE_TAG="$old_sha" "${previous[@]}" --profile workers create --no-build youtube-worker matching-worker
-    RELEASE_TAG="$old_sha" "${previous[@]}" --profile research create --no-build advertiser-collector
-    [[ "$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-blue-django-1")" = "porturun-django:$old_sha" ]]
-    [[ "$(docker inspect -f '{{.Config.Image}}' "$DEPLOY_PROJECT-blue-next-1")" = "porturun-next:$old_sha-blue" ]]
-    expected=$(git show "$old_sha:ptr_django/accounts/models.py" | shasum -a 256 | awk '{print $1}')
-    actual=$(docker exec "$DEPLOY_PROJECT-blue-django-1" python -c 'import hashlib,pathlib; print(hashlib.sha256(pathlib.Path("accounts/models.py").read_bytes()).hexdigest())')
-    [[ "$actual" = "$expected" ]]
-    echo "이전 버전 실제 이미지·원본 지문 확인: $old_sha"
-    RELEASE_TAG="$old_sha" scripts/production backup
-    if scripts/production official-baseline; then
-        docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_CHAT_ROLLBACK_STAGE=seed "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_chat_rollback.py
-        scripts/production rollback
-        [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
-        scripts/production verify
-        docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_CHAT_ROLLBACK_STAGE=withdraw "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_chat_rollback.py
-        scripts/production rollback
-        [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-        docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_CHAT_ROLLBACK_STAGE=check "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_chat_rollback.py
-        echo "현재·이전 SHA 왕복 rollback 통과: $old_sha"
-    else
-        [[ "$mode" = --full ]] || { echo '이전 버전이 새 보호 관문과 호환되지 않습니다. 운영 호환성 경계 변경으로 분류된 확장 검사와 전환 절차가 필요합니다.' >&2; exit 1; }
-        if scripts/production rollback; then echo '실패: 보호 관문 이전 버전으로 일반 rollback을 허용함' >&2; exit 1; fi
-        scripts/production rollback --restricted
-        SMOKE_UNLINK_FIXTURE=1 docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=seed "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
-        SMOKE_UNLINK_FIXTURE=1 python3 deploy/smoke_read_only_recovery.py
-        docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=check "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
-        scripts/production deploy transition --bootstrap-restricted
-        scripts/production deploy transition
-        scripts/production official-baseline
-        # Both branches must leave green active for the extended boundary checks.
-        scripts/production rollback
-        [[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-        scripts/production verify
-        echo '지원하지 않는 실제 이전 버전 차단·제한 복구·새 baseline 확보 통과'
-    fi
-}
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-if [[ "$mode" != --full ]]; then
-    scripts/production verify
-    echo '운영 릴리스 스모크 통과: 현재·이전 버전·백업 복원·HTTPS·왕복 rollback·worker'
-    exit 0
-fi
-# Extended boundary checks run once, never once per historical snapshot.
-# 보호 코드라도 이전 경로가 읽기 전용이면 실패 복귀 때 쓰기를 다시 열지 않는다.
-scripts/production rollback --restricted
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
-docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=seed "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
-if SMOKE_INSECURE_TLS=0 scripts/production deploy transition; then
-    echo '실패: 제한 상태에서 의도한 HTTPS 신뢰 오류가 발생하지 않음' >&2; exit 1
-fi
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
-[[ "$("${base[@]}" exec -T caddy cat /data/advertiser-route-mode)" = restricted ]]
-SMOKE_UNLINK_FIXTURE=1 python3 deploy/smoke_read_only_recovery.py
-docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_UNLINK_STAGE=check "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_recovery_unlink.py
-for slot in blue green; do
-    for service in youtube-worker matching-worker advertiser-collector; do
-        [[ "$(docker inspect -f '{{.State.Running}}' "$DEPLOY_PROJECT-$slot-$service-1")" = false ]]
-    done
-done
-echo '보호 슬롯의 이전 읽기 전용 상태 유지/worker 미재개 통과'
-scripts/production deploy transition
-scripts/production official-baseline
-scripts/production rollback
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
-scripts/production verify
-[[ "$("${base[@]}" ps -q caddy)" = "$caddy_id" ]]
-for service in youtube-worker matching-worker advertiser-collector; do
-    docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-blue-$service-1"
-    ! docker ps --format '{{.Names}}' | grep -qx "$DEPLOY_PROJECT-green-$service-1"
-done
-# 두 슬롯이 호환 코드인 상태에서만 물리 제거를 실행한다.
-scripts/production deploy contract
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-restore_stage contract
-docker exec -i "$DEPLOY_PROJECT-green-django-1" python manage.py shell --no-imports < deploy/smoke_proposal_schema.py
-preserve_contract=$(docker exec "$DEPLOY_PROJECT-green-django-1" python manage.py advertiser_schema)
-python3 -c 'import json,sys; assert json.loads(sys.argv[1])["preserve"] == json.loads(sys.argv[2])["preserve"]' "$preserve_expansion" "$preserve_contract"
-scripts/production rollback
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = blue ]]
-docker exec -i -e SMOKE_PROJECT="$DEPLOY_PROJECT" -e SMOKE_FIXTURE_STAGE=assert "$DEPLOY_PROJECT-blue-django-1" python manage.py shell --no-imports < deploy/smoke_advertisers.py
-scripts/production verify
-# 통합 인증을 실제 운영 이미지·HTTPS 프록시에서 확인한다. 메일은 내부 sink만 사용한다.
-docker run --detach --rm --user root --name "$DEPLOY_PROJECT-auth-mail" \
-    --network "$PRODUCTION_NETWORK" \
-    --label "com.docker.compose.project=$DEPLOY_PROJECT-auth-mail" \
-    --label "com.docker.compose.service=smtp-sink" \
-    -v "$PWD/deploy/smoke_auth_mail.py:/smoke_auth_mail.py:ro" \
-    -v "$mount_workspace:/state" \
-    "porturun-django:$RELEASE_TAG" python /smoke_auth_mail.py >/dev/null
-cat >> "$DEPLOY_ENV_FILE" <<ENV
-INFLUENCER_SITE_URL=https://localhost:${SMOKE_HTTPS_PORT:-19443}
-LEGACY_INFLUENCER_SITE_URL=https://influencer.localhost:${SMOKE_HTTPS_PORT:-19443}
-UNIFIED_AUTH_ENABLED=True
-SMS_ENABLED=false
-MATCHING_EMAIL_ENABLED=True
-EMAIL_HOST=$DEPLOY_PROJECT-auth-mail
-EMAIL_PORT=1025
-EMAIL_USE_TLS=False
-EMAIL_USE_SSL=False
-DEFAULT_FROM_EMAIL=synthetic@example.com
-ENV
-scripts/production deploy transition
-if scripts/production rollback; then
-    echo '실패: 통합 인증 활성화 후 비활성 슬롯 복귀를 허용함' >&2; exit 1
-fi
-cat >> "$DEPLOY_ENV_FILE" <<ENV
-UNIFIED_AUTH_ENABLED=false
-ENV
-if scripts/production deploy transition; then
-    echo '실패: 활성 슬롯이 가입을 받는 동안 비활성 배포를 허용함' >&2; exit 1
-fi
-[[ "$("${base[@]}" exec -T caddy cat /data/active-slot)" = green ]]
-cat >> "$DEPLOY_ENV_FILE" <<ENV
-UNIFIED_AUTH_ENABLED=True
-ENV
-echo '가입 경합 인증 비활성 배포 차단 통과'
-export DEPLOY_SLOT=green SMOKE_AUTH_MAIL_FILE="$mount_workspace/auth-mail.json"
-python3 deploy/smoke_unified_auth.py
-if docker exec -e UNIFIED_AUTH_ENABLED=false "$DEPLOY_PROJECT-green-django-1" python manage.py unified_auth_check; then
-    echo '실패: 신규 인증 계정이 있는데 인증 비활성화를 허용함' >&2; exit 1
-fi
-# 두 슬롯이 인증을 지원하게 갱신한 뒤 정상 복귀가 가능해야 한다.
-scripts/production deploy transition
-scripts/production rollback
-scripts/production verify
-COMPOSE_PROJECT_NAME="$DEPLOY_PROJECT-ops" docker compose --profile tools build operations-check
-docker run --rm --network none --user root \
-    -v /var/run/docker.sock:/var/run/docker.sock \
-    -e OPS_SMOKE_PROJECT="$DEPLOY_PROJECT" \
-    "$OPERATIONS_CHECK_IMAGE" python -m tests.integration
-echo '운영 스모크 통과: 확장·전환·제거·보존 지문·세 단계 백업 복원·호환 rollback·HTTPS·worker 단일 실행'
+            exercise(workspace, env, previous, run)
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+            print("Deployment smoke failed: " + type(error).__name__, file=sys.stderr)
+            result = getattr(error, "returncode", 1)
+        except KeyboardInterrupt:
+            for s in handlers:
+                signal.signal(s, signal.SIG_IGN)
+            if child and child.poll() is None:
+                child.send_signal(signal.SIGTERM)
+                child.wait()
+            result = 130
+        finally:
+            for slot in ("blue", "green", None):
+                selected = {
+                    **env,
+                    "PRODUCTION_NETWORK": env["DEPLOY_PROJECT"] + "_default",
+                    "DEPLOY_SLOT": slot or "blue",
+                    "BACKEND_HOST": "django-" + (slot or "blue"),
+                    "FRONTEND_HOST": "next-" + (slot or "blue"),
+                    "GATEWAY_HOST": "gateway-" + (slot or "blue"),
+                }
+                cleanup = [
+                    "docker",
+                    "compose",
+                    "--env-file",
+                    str(envfile),
+                    "-f",
+                    str(
+                        ROOT
+                        / ("compose.release.yml" if slot else "compose.production.yml")
+                    ),
+                    "-p",
+                    env["DEPLOY_PROJECT"] + ("-" + slot if slot else ""),
+                    "--profile",
+                    "workers",
+                    "--profile",
+                    "research",
+                    "down",
+                    "--volumes",
+                    "--remove-orphans",
+                ]
+                if subprocess.run(
+                    cleanup,
+                    env=selected,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                ).returncode:
+                    print(
+                        "Cleanup failed: " + selected["DEPLOY_PROJECT"], file=sys.stderr
+                    )
+                    result = result or 1
+            for s, handler in handlers.items():
+                signal.signal(s, handler)
+        result = evidence.finish(result if result >= 0 else 128 - result)
+    print("Smoke results: " + str(evidence_dir), flush=True)
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,4 +1,3 @@
-import { artifactDirectory } from "./artifacts";
 import { expect, test } from "@playwright/test";
 import { businessUrl } from "./qa";
 
@@ -26,10 +25,6 @@ test("brand-logo requirement preserves separate legal checkboxes on desktop and 
         }),
       )
       .toBe(true);
-    await page.screenshot({
-      path: `${artifactDirectory}/required-logo-signup-${width}.png`,
-      fullPage: true,
-    });
     await expect(page.locator(".legal-signup").getByRole("checkbox")).toHaveCount(2);
     await file.setInputFiles({
       name: "corrupt.png",

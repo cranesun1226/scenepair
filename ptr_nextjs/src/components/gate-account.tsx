@@ -6,7 +6,6 @@ import { isKeyboardActivation } from "@/lib/focus-origin";
 import { AnchoredPopover } from "./anchored-popover";
 import { DisclosureCaret, ConfirmDialog } from "./ui";
 
-/** 인증 퍼널 하단의 최소 계정 탈출구. 양 역할 게이트가 공유한다. */
 export function GateAccountActions({
   csrf,
   busy,

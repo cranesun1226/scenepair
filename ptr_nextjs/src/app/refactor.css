@@ -1,4 +1,3 @@
-/* 공통 밀도: 크기·패딩은 선택/포커스 상태와 무관하게 유지한다. */
 :root {
   --control-inset: var(--space-4);
   --group-inset: var(--space-5);
@@ -470,7 +469,6 @@
   }
 }
 
-/* 작은 화면의 저장 영역이 가격 입력을 덮지 않도록 동작을 같은 행에 둔다. */
 @media (max-width: 639px) {
   .creator-matching .form-actions {
     flex-direction: row;
@@ -488,7 +486,6 @@
   }
 }
 
-/* 터치 화면에서도 짧은 레이블을 누르기 쉽고 네이티브 입력을 읽기 쉽게 한다. */
 @media (pointer: coarse) {
   .chip,
   .inline-action {

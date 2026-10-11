@@ -1,8 +1,4 @@
-/* Porturun 공용 디자인 토큰. 색·테두리·반경·서체·간격·그림자의 단일 기준이다.
-   globals.css와 console.css는 이 값을 참조하고, 화면별 CSS는 새 리터럴을 두지 않는다. */
-
 :root {
-  /* 색: 잉크·본문·보조·선·면 */
   --ink: #171717;
   --body: #333333;
   --muted: #6b6b6b;
@@ -13,7 +9,6 @@
   --neutral-soft: #f7f7f7;
   --sidebar-bg: #ffffff;
 
-  /* 주 동작과 선택: 무채색. 상태 색은 안내가 필요할 때만 쓴다. */
   --action: #171717;
   --action-hover: #333333;
   --selection: var(--brand-soft);
@@ -26,7 +21,6 @@
   --info: #4c4c4c;
   --info-soft: #f7f7f7;
 
-  /* 색: 브랜드 */
   --brand: #d4f884;
   --brand-hover: #c6ec75;
   --brand-soft: #f3fae6;
@@ -45,10 +39,8 @@
   --youtube-deep: #bd0000;
   --on-youtube: #fff;
 
-  /* 오버레이 */
   --overlay: rgb(0 0 0 / 0.32);
 
-  /* 면: 최소 내비 반투명 (뒤 배경을 살짝 비추는 고정 바) */
   --surface-veil: rgb(255 255 255 / 0.92);
 
   /* 상호작용: 선의 굵기 대신 면과 부드러운 깊이로 상태를 구분한다.
@@ -57,14 +49,12 @@
   --focus-surface: var(--focus-surface-default);
   --focus-surface-on-ink: rgb(255 255 255 / 0.12);
 
-  /* 반경 */
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
   --radius-xl: 12px;
   --radius-pill: 999px;
 
-  /* 서체 크기 */
   --text-xs: 12px;
   --text-sm: 13px;
   --text-md: 14px;
@@ -72,7 +62,6 @@
   --text-xl: 22px;
   --text-2xl: 32px;
 
-  /* 간격 */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -82,17 +71,14 @@
   --space-8: 32px;
   --space-12: 48px;
 
-  /* 그림자 */
   --shadow-pop: 0 8px 32px rgb(0 0 0 / 0.1);
   --shadow-card: none;
   --shadow-focus-default: 0 2px 12px rgb(0 0 0 / 0.16), 0 4px 8px rgb(0 0 0 / 0.08);
   --shadow-focus: var(--shadow-focus-default);
   --shadow-focus-on-ink: 0 0 0 4px rgb(212 248 132 / 0.28), 0 6px 18px rgb(0 0 0 / 0.4);
 
-  /* 터치 대상 최소 높이 */
   --control-height: 44px;
 
-  /* 홈 소개 화면 전용 표현. 콘솔 업무 화면에는 쓰지 않는다. */
   --ink-deep: #0f0f0f;
   --on-ink: #ffffff;
   --on-ink-muted: #b5b5b5;

@@ -116,7 +116,9 @@ export async function openChat(page: Page, title: string) {
   }
   await expect(page.locator(".chat-panel input[aria-label='상대·협업 찾기']")).toHaveCount(1);
   const search = page.locator(".chat-panel").getByRole("searchbox", { name: "상대·협업 찾기" });
-  if (!(await search.isVisible())) await openSidebar();
+  if ((page.viewportSize()?.width || 1440) <= 920 && !(await search.isVisible()))
+    await openSidebar();
+  await expect(search).toBeVisible();
   await search.fill(title);
   const selected = page.locator(".workspace-room-item").filter({ hasText: title });
   await selected.click();

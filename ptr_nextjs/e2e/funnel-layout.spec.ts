@@ -37,10 +37,6 @@ async function checkLayout(page: Page, name: string, heading: string) {
           .join(", "),
       };
     });
-    await page.screenshot({
-      path: `/tmp/porturun-funnel-${name}-${test.info().project.name}-${width}.png`,
-      fullPage: true,
-    });
     expect(geometry.overflow, `${name} overflow at ${width}: ${geometry.wide}`).toBeLessThanOrEqual(
       1,
     );

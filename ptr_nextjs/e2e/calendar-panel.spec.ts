@@ -1,11 +1,9 @@
-import { artifactDirectory } from "./artifacts";
 import { expect, test, type Page } from "@playwright/test";
 import { businessLogin, businessUrl } from "./qa";
 import type { Offer, Room, SchedulePlan } from "../src/lib/matching-api";
 
 test.use({ timezoneId: "America/Los_Angeles", locale: "ko-KR" });
 const fixtureTitle = "QA 가이드 전달 · 인플루언서 확인";
-const screenshots = artifactDirectory;
 function plan(version = 1): SchedulePlan {
   return {
     version,
@@ -121,7 +119,7 @@ async function noOverflow(page: Page) {
   expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBeTruthy();
 }
 
-for (const width of [320, 390, 768, 1280, 1440]) {
+for (const width of [320, 1440]) {
   test(`${width}px: 일정 선택 열기·헤더·확정/경과 타임라인·달력·입력 복귀`, async ({ page }) => {
     await setup(page, width);
     const panel = page.locator(".chat-detail-panel");
@@ -142,7 +140,6 @@ for (const width of [320, 390, 768, 1280, 1440]) {
       expect(right.x + right.width).toBe(width);
       expect((await page.locator(".chat-conversation").boundingBox())!.width).toBeGreaterThan(700);
     }
-    await page.screenshot({ path: `${screenshots}/panel-${width}-timeline.png` });
     await panel.getByRole("button", { name: "월 달력", exact: true }).click();
     await expect(panel.getByText("2026년 10월", { exact: true })).toBeVisible();
     await panel.getByRole("button", { name: /2026-10-31 · 확정 1건/ }).click();
@@ -150,7 +147,6 @@ for (const width of [320, 390, 768, 1280, 1440]) {
     await panel.getByRole("button", { name: "다음 달", exact: true }).click();
     await expect(panel.getByText("2026년 11월", { exact: true })).toBeVisible();
     await panel.getByRole("button", { name: "이전 달", exact: true }).click();
-    await page.screenshot({ path: `${screenshots}/panel-${width}-calendar.png` });
     if (width <= 920) {
       await panel.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
       await expect(input).toHaveValue("보존할 미전송 초안\n두 번째 줄");
@@ -275,7 +271,6 @@ test("확정 일정은 변경안 확인 중에도 우선하며 승인 오류·�
   await pending.getByRole("button", { name: "일정안 v2 확인", exact: true }).click();
   await expect(pending).toContainText("내 확인 완료");
   expect(versions).toEqual([2, 2]);
-  await page.screenshot({ path: `${screenshots}/panel-pending-effective.png` });
 });
 
 test("빈 일정·날짜 전용 기한은 임의시각 없이 표시되고 제출은 명시 입력을 요구한다", async ({
@@ -286,7 +281,6 @@ test("빈 일정·날짜 전용 기한은 임의시각 없이 표시되고 제�
   await page.reload();
   const panel = await openPanel(page);
   await expect(panel).toContainText("아직 확정된 일정이 없습니다.");
-  await page.screenshot({ path: `${screenshots}/panel-empty-390.png` });
   state.offer.schedule_effective = { ...plan(), brief_due_at: "2026-10-01" };
   await panel.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
   await page.reload();

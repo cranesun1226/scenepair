@@ -6,7 +6,6 @@ import { AppShell } from "./app-shell";
 import { EnrollmentLayout } from "./enrollment-layout";
 import { matchingApi, type BusinessSession } from "@/lib/matching-api";
 
-/** 재설정 메일 링크 목적지. 광고주 진입점에서만 열린다. */
 export function ResetPasswordForm({
   uid,
   token,

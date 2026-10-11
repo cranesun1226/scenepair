@@ -4,7 +4,6 @@ import { ConsoleLoadingContext } from "./console-loading-context";
 import { Select } from "./ui";
 import { LoadingCount } from "./loading-state";
 
-/** 청크·API 로딩 모두 최종 탐색의 프레임과 반응형 행을 사용한다. */
 export function AdvertiserPlaceholderRows() {
   return Array.from({ length: 4 }, (_, index) => (
     <div className="discovery-row company-row advertiser-skeleton" aria-hidden="true" key={index}>

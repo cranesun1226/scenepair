@@ -626,10 +626,6 @@ deploy() {
     "${release[@]}" config --quiet
     # Django and collector share the production stage with separate image contracts.
     scripts/time-step production.build "${release[@]}" --profile research build django next advertiser-collector
-    "${release[@]}" run --rm --no-deps gateway nginx -t
-    "${release[@]}" run --rm --no-deps django python manage.py check --deploy --fail-level WARNING
-    "${release[@]}" run --rm --no-deps django python manage.py unified_auth_check
-    "${release[@]}" run --rm --no-deps django python manage.py official_source_check --compatible | grep -qx official-review-v5
     scripts/time-step production.gateway-check "${release[@]}" run --rm --no-deps gateway nginx -t
     scripts/time-step production.preflight "${release[@]}" run --rm --no-deps django python manage.py release_check preflight
     backup
@@ -639,9 +635,6 @@ deploy() {
     quiesce_legacy_writer
     scripts/time-step production.legacy-check "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --check-legacy-empty
     scripts/time-step production.migrate "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage "$stage" --check-legacy-empty
-    "${release[@]}" run --rm --no-deps django python manage.py unified_auth_check
-    "${release[@]}" run --rm --no-deps django python manage.py official_source_check --schema-compatible | grep -qx official-review-schema-v3
-    "${release[@]}" run --rm --no-deps django python manage.py business_readiness_check --gate-if-live --record-advertising
     scripts/time-step production.post-migration "${release[@]}" run --rm --no-deps django python manage.py release_check migrated
     scripts/time-step production.start "${release[@]}" up -d --wait --wait-timeout 180 django next gateway
     require_auth_compatible_slot "$new_slot" "$new_slot" || return 1

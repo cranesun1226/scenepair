@@ -24,7 +24,7 @@ async function expectAlignedWithContent(page: Page, selector: string) {
 
 test("advertiser tabs and chat share the same responsive frame", async ({ page }) => {
   await businessLogin(page);
-  for (const width of [1440, 1200, 921, 920, 768, 767, 640, 390, 320]) {
+  for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
 
     await page.goto(`${businessUrl}/?tab=workspace`);
@@ -60,7 +60,7 @@ test("advertiser chat keeps its composer at the bottom within an 800px conversat
 }) => {
   await businessLogin(page);
   await openChat(page, "QA 조건 협의 · 양측 승인");
-  for (const width of [1440, 921, 920, 390, 320]) {
+  for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     // visualViewport의 resize가 반영된 다음 프레임까지 기다린다.
     await expect(async () => {

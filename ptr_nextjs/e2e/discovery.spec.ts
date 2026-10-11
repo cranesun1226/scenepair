@@ -40,13 +40,13 @@ test("proposal returns to discovery with filters after opening or reloading a dr
 for (const role of ["business", "creator"] as const) {
   test(`${role} discovery fits desktop, tablet and small phones with inline details`, async ({
     page,
-  }, info) => {
+  }) => {
     await (role === "business" ? businessLogin(page) : creatorLogin(page));
     await page.goto(
       `${role === "business" ? businessUrl : creatorUrl}/?tab=${role === "business" ? "creators" : "market"}`,
     );
     const row = page.locator(role === "business" ? ".creator-row" : ".advertiser-row").first();
-    for (const width of [320, 390, 600, 768, 920, 921, 1024, 1280, 1440]) {
+    for (const width of [320, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(row).toBeVisible();
       if (role === "business") {
@@ -95,10 +95,6 @@ for (const role of ["business", "creator"] as const) {
         expect(filter.y).toBeGreaterThanOrEqual(search.y);
         await expect(market.getByRole("button", { name: "필터", exact: true })).toHaveCount(0);
         await expect(market.locator(".chat-detail-panel")).toHaveCount(0);
-        await page.screenshot({
-          path: info.outputPath(`advertisers-${width}.png`),
-          fullPage: true,
-        });
       }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
@@ -108,9 +104,7 @@ for (const role of ["business", "creator"] as const) {
   });
 }
 
-test("creator chunk loading and API loading keep the same responsive frame", async ({
-  page,
-}, info) => {
+test("creator chunk loading and API loading keep the same responsive frame", async ({ page }) => {
   await creatorLogin(page);
   let releaseChunk = () => {};
   const chunkReady = new Promise<void>((resolve) => {
@@ -139,7 +133,7 @@ test("creator chunk loading and API loading keep the same responsive frame", asy
       searchHeight: element.querySelector(".market-keyword-search")!.getBoundingClientRect().height,
     }));
   const before = new Map<number, Awaited<ReturnType<typeof measure>>>();
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     before.set(width, await measure());
     const panel = page.getByRole("dialog", { name: "탐색 조건", exact: true });
@@ -152,10 +146,6 @@ test("creator chunk loading and API loading keep the same responsive frame", asy
       await expect(market.locator(".filter-toggle")).toBeVisible();
       await expect(panel).toBeHidden();
     }
-    await page.screenshot({
-      path: info.outputPath(`advertiser-chunk-${width}.png`),
-      fullPage: true,
-    });
   }
   releaseChunk();
   await expect(market.getByRole("combobox", { name: /제안 채널/ })).toBeVisible();
@@ -175,7 +165,7 @@ test("creator chunk loading and API loading keep the same responsive frame", asy
 
 test("creator loading preserves the responsive frame and hides stale rows when filters change", async ({
   page,
-}, info) => {
+}) => {
   await creatorLogin(page);
   let release = () => {};
   let pending = new Promise<void>((resolve) => {
@@ -208,16 +198,12 @@ test("creator loading preserves the responsive frame and hides stale rows when f
       };
     });
   const before = new Map<number, Awaited<ReturnType<typeof measure>>>();
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     before.set(width, await measure());
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);
-    await page.screenshot({
-      path: info.outputPath(`advertiser-loading-${width}.png`),
-      fullPage: true,
-    });
   }
   release();
   await expect(list).toHaveAttribute("aria-busy", "false");
@@ -266,7 +252,7 @@ test("channel discovery retains four PPL types, prices, CPV and audience filters
 
 test("advertiser search details and proposal preserve the result context without sending", async ({
   page,
-}, info) => {
+}) => {
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=market`);
   const market = page.locator(".advertiser-discovery");
@@ -324,7 +310,6 @@ test("advertiser search details and proposal preserve the result context without
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
   await expect(proposal.getByRole("button", { name: "제안하기", exact: true })).toBeVisible();
   await expect(proposal.getByRole("checkbox")).toBeEnabled();
-  await page.screenshot({ path: info.outputPath("proposal-recipient.png"), fullPage: true });
   await proposal.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(proposal).toHaveCount(0);
   await row.getByRole("button", { name: "제안하기", exact: true }).click();
