@@ -164,6 +164,44 @@ def actual_functions():
 
 
 class RecoveryRoutingTests(unittest.TestCase):
+    def test_deploy_runs_each_gate_once_and_stops_before_backup_or_start_on_failure(self):
+        setup = r'''
+RELEASE_TAG=synthetic
+base=(deployment_base)
+deployment_base() {
+    [[ "$*" != *advertiser-route-mode* ]] || printf 'protected\n'
+    return 0
+}
+active_slot() { printf 'blue\n'; }
+protected_slot() { return 0; }
+select_slot() { release=(deployment_release); }
+deployment_release() {
+    printf 'release %s\n' "$*" >> "$CASE_ROOT/trace"
+    if [[ "$*" = *"$FAIL_POINT"* && "$FAIL_POINT" != none ]]; then return 42; fi
+    # End after observing the start boundary; no live route is changed.
+    [[ "$*" != 'up -d --wait --wait-timeout 180 django next gateway' ]] || return 91
+}
+backup() { printf 'backup\n' >> "$CASE_ROOT/trace"; }
+quiesce_legacy_writer() { :; }
+deploy transition
+'''
+        for failed in ("nginx -t", "release_check preflight", "release_check migrated", "none"):
+            with self.subTest(failed=failed):
+                result, files = self.run_case(setup, failed)
+                self.assertEqual(result.returncode, 91 if failed == "none" else 42, result.stderr)
+                trace = files["trace"]
+                self.assertEqual(trace.count("gateway nginx -t"), 1)
+                if failed in ("nginx -t", "release_check preflight"):
+                    self.assertNotIn("backup\n", trace)
+                    self.assertNotIn("advertiser_schema --migrate-stage", trace)
+                else:
+                    self.assertEqual(trace.count("release_check preflight"), 1)
+                    self.assertEqual(trace.count("release_check migrated"), 1)
+                    self.assertNotIn("unified_auth_check", trace)
+                    self.assertNotIn("business_readiness_check", trace)
+                if failed != "none":
+                    self.assertNotIn("up -d --wait --wait-timeout 180", trace)
+
     def test_authentication_probe_uses_the_actual_legacy_container(self):
         result, files = self.run_case("AUTH_ENABLED=1; require_auth_compatible_slot blue legacy")
         self.assertEqual(result.returncode, 0, result.stderr)
