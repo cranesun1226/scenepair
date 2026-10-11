@@ -603,8 +603,8 @@
 .home-data-overview {
   padding: var(--space-5);
   border-radius: var(--radius-2xl);
-  border: 1px solid #e5ebdf;
-  background: linear-gradient(135deg, #f2f6eb, #fafbf7);
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, var(--surface) 40%, #f7f8fa);
   color: var(--ink);
 }
 .home-data-overview h3 {
@@ -622,8 +622,8 @@
   width: 24px;
   height: 24px;
   border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--brand-ink);
+  background: var(--brand);
+  color: var(--on-brand);
   font-size: var(--text-lg);
 }
 .home-data-overview dl {
@@ -648,7 +648,7 @@
   grid-column: 1 / -1;
 }
 .home-data-total dd {
-  color: var(--brand-ink);
+  color: #29323d;
   font-size: 36px;
 }
 .home-data-total small {
@@ -660,7 +660,7 @@
 }
 .home-data-overview dl > div:not(.home-data-total) {
   padding-top: var(--space-3);
-  border-top: 1px solid #dce4d3;
+  border-top: 1px solid var(--line);
 }
 .home-analysis-section {
   display: flex;
