@@ -64,7 +64,7 @@ def test_1064_official_channels_complete_without_search_or_llm(tmp_path):
         assert api.playlistItems.return_value.list.call_count == 1064
 
 
-def test_every_channel_collected_before_model_configuration_failure(tmp_path, monkeypatch):
+def test_model_failure_does_not_wait_for_every_channel_to_be_collected(tmp_path, monkeypatch):
     monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
     monkeypatch.setattr(
         "automation.collector.automatic_worker.creator_comments", lambda *args: ([], [])
@@ -78,7 +78,7 @@ def test_every_channel_collected_before_model_configuration_failure(tmp_path, mo
         )
 
         def unavailable(self, *args):
-            assert store.get_run(run["id"])["uploads_intake"]["completed_channels"] == 3
+            assert store.get_run(run["id"])["uploads_intake"]["completed_channels"] == 1
             raise LLMError("llm_auth_failed")
 
         monkeypatch.setattr(ResearchLLM, "advertisers", unavailable)
@@ -92,7 +92,7 @@ def test_every_channel_collected_before_model_configuration_failure(tmp_path, mo
             remote, job, store, api, AutomaticBudget(lambda *args: None), lambda *args: None
         ) == ("FAILED", "llm_auth_failed")
         assert not store.job(run["id"], "analysis:seed")["done"]
-        assert api.playlistItems.return_value.list.call_count == 3
+        assert api.playlistItems.return_value.list.call_count == 1
 
 
 def test_two_pages_cutoff_and_unpaid_filter_with_restart(tmp_path):

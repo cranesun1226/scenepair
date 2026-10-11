@@ -1,20 +1,35 @@
 """알려진 채널의 원문 확보 단계. 검색·댓글·LLM·공개 접수는 호출하지 않는다."""
 
+from datetime import datetime, timedelta
+
 from automation.collector.automatic_discovery import ready
 from automation.collector.automatic_uploads import fresh_playlist, schedule_uploads, seed_channels
-from automation.collector.research_store import stamp
+from automation.collector.research_store import stamp, utcnow
 
 
-def collect_known_uploads(store, run, client, budget, cache, days, step):
+def collect_known_uploads(store, run, client, budget, cache, days, step, max_steps=None):
     # 한 수집 단계 동안 채널 집합/작업을 한 번 구성한다. SQLite는 기존
     # 단일 소유 스레드와 저장소 잠금 안에서만 사용한다.
-    channels = seed_channels(store, cache, run)
-    schedule_uploads(store, run, cache, days, channels)
+    previous = run.get("uploads_intake", {})
+    if (
+        max_steps is not None
+        and previous.get("prepared_at")
+        and datetime.fromisoformat(previous["prepared_at"]) > utcnow() - timedelta(minutes=15)
+    ):
+        channels = set(previous["channel_ids"])
+        prepared_at = previous["prepared_at"]
+    else:
+        channels = seed_channels(store, cache, run)
+        schedule_uploads(store, run, cache, days, channels)
+        prepared_at = stamp()
     intake = {"started_at": stamp(), "channels": len(channels), "phase": "collecting"}
+    if max_steps is not None:
+        intake.update(prepared_at=prepared_at, channel_ids=sorted(channels))
     run["uploads_intake"] = intake
     store.save_run(run)
     reason = ""
-    while True:
+    attempts = 0
+    while max_steps is None or attempts < max_steps:
         budget.check()
         pause = cache.get("youtube-pause:other")
         if pause:
@@ -22,6 +37,7 @@ def collect_known_uploads(store, run, client, budget, cache, days, step):
             break
         before = budget.stats.get("discovery_steps", 0)
         result = step(store, run, client, budget, cache, days, channels, True)
+        attempts += 1
         reason = result or reason
         if budget.stats.get("discovery_steps", 0) == before:
             # 일시 실패한 페이지를 제외하고 다른 채널은 계속 수집한다.
