@@ -216,6 +216,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     if options.get("target_language", "ko") not in {"ko", "all"}:
         raise LLMError("invalid_language")
     cache = AutomaticCache(store)
+    # 전문 댓글/필드 ID를 이해하지 못하는 수집기로 공유 상태를 재개하지 않는다.
+    cache.set("collector-protocol:v3", True, days=30)
     checkpoint = job.get("checkpoint", {})
     try:
         run = store.get_run(checkpoint["run_id"]) if checkpoint else None

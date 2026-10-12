@@ -165,7 +165,7 @@ class LimitedClient:
 
 def capabilities():
     return {
-        "analysis_protocol_version": 2,
+        "analysis_protocol_version": 3,
         "policy_version": POLICY_VERSION,
         "video_links_version": 2,
         "refresh_feed_version": 1,

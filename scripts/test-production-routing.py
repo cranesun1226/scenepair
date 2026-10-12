@@ -710,6 +710,8 @@ class CollectorResumeProtocolTests(unittest.TestCase):
             (2, "batch"),
             (2, "staged"),
             (2, "started"),
+            (2, "full_fields"),
+            (3, "full_fields"),
         ):
             with (
                 self.subTest(protocol=protocol, pending=pending),
@@ -731,6 +733,8 @@ class CollectorResumeProtocolTests(unittest.TestCase):
                             "INSERT INTO llm_calls VALUES (?)",
                             ('{"status":"STARTED"}',),
                         )
+                    elif pending == "full_fields":
+                        db.execute("INSERT INTO automatic_cache VALUES ('collector-protocol:v3','2999-01-01')")
                 module = types.ModuleType("automation.collector.server_worker")
                 module.capabilities = lambda protocol=protocol: {
                     "analysis_protocol_version": protocol
@@ -739,7 +743,7 @@ class CollectorResumeProtocolTests(unittest.TestCase):
                     patch.dict(sys.modules, {module.__name__: module}),
                     patch("pathlib.Path", return_value=path),
                 ):
-                    if protocol == 1 and pending != "none":
+                    if protocol == 1 and pending != "none" or protocol < 3 and pending == "full_fields":
                         with self.assertRaises(SystemExit):
                             exec(code, {})  # noqa: S102
                     else:
