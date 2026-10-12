@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from automation.automatic_contract import MODEL, fingerprint, korean_video, video_language
 from automation.collector.analysis_rate import RateGate
 from automation.collector.automatic_analysis import (
+    TRANSIENT_SOURCES,
     analysis_fingerprint,
     cached_comments,
     completed_result,
@@ -419,7 +420,10 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     record, page, llm, cache, store, budget.stats, CACHE_VERSION
                 )
                 # 기본은 설명 먼저. 미식별·부분 실패·댓글 안내·10% 표본은 댓글을 확장한다.
-                probe = not reused and needs_comment_probe(record, analyzed)
+                source_pending = page.get("retry_reason") == "source_retry_pending" or bool(
+                    set(prior_comments.get("errors", [])) & TRANSIENT_SOURCES
+                )
+                probe = source_pending or (not reused and needs_comment_probe(record, analyzed))
                 sources, errors = record["supplemental_sources"], []
                 if probe:
                     sources, errors, source_retry_at = cached_comments(
@@ -443,7 +447,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 record["supplemental_sources"] = sources
                 result["diagnostics"] = {"comments": {"sources": len(sources), "errors": errors}}
                 result["diagnostics"]["comments"]["scope"] = (
-                    "reused" if reused else "expanded" if probe else "deferred"
+                    "expanded" if probe else "reused" if reused else "deferred"
                 )
                 if changed_sources:
                     previous_analyzed = analyzed

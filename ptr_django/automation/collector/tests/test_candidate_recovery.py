@@ -346,8 +346,9 @@ def test_comment_location_and_fetch_time_do_not_change_old_analysis_fingerprint(
     llm.client.close()
 
 
-def test_already_completed_sampled_video_does_not_probe_comments_or_pay_again(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize("pending", [None, "page", "cache"])
+def test_completed_analysis_only_retries_pending_comments_without_paying_again(
+    tmp_path, monkeypatch, pending
 ):
     from automation.automatic_contract import fingerprint
     from automation.collector import automatic_worker
@@ -363,7 +364,7 @@ def test_already_completed_sampled_video_does_not_probe_comments_or_pay_again(
         "refresh_step",
     ):
         monkeypatch.setattr(automatic_worker, name, lambda *args: "")
-    probe = Mock(side_effect=AssertionError("completed result must not fetch new comments"))
+    probe = Mock(return_value=([], []))
     monkeypatch.setattr(automatic_worker, "creator_comments", probe)
     video = record()
     video["video_id"] = next(
@@ -378,13 +379,29 @@ def test_already_completed_sampled_video_does_not_probe_comments_or_pay_again(
         llm.before_dispatch, llm.observe = ledger.start, ledger.finish
         initial, _ = evaluate(video, {}, llm, cache, store, {}, CACHE_VERSION)
         run, job = queue(store, [video])
+        if pending == "page":
+            page = store.job(run["id"], "analysis:" + video["video_id"])
+            page["retry_reason"] = "source_retry_pending"
+            store.save_job(run["id"], page)
+        elif pending == "cache":
+            cache.set(
+                "comments:" + video["video_id"],
+                {
+                    "sources": [],
+                    "errors": ["network_error"],
+                    "expanded": True,
+                    "next_at": (utcnow() - timedelta(seconds=1)).isoformat(),
+                },
+            )
         remote = Mock()
         remote.post.return_value = {"completed": 1}
         assert automatic_worker.run_automatic(
             remote, job, store, Mock(), AutomaticBudget(lambda *args: None), lambda *args: None
         ) == ("COMPLETE", "")
-        probe.assert_not_called()
+        assert probe.call_count == (1 if pending else 0)
         assert len(calls) == ledger.totals()["llm_calls"] == 1
         sent = remote.post.call_args.args[1]["result"]
         assert sent["advertisers"] == initial["advertisers"]
-        assert sent["diagnostics"]["comments"]["scope"] == "reused"
+        assert sent["diagnostics"]["comments"]["scope"] == (
+            "expanded" if pending else "reused"
+        )
