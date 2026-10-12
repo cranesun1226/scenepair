@@ -16,6 +16,8 @@ class CategoryProjectionMigrationTests(TransactionTestCase):
         previous = [
             ("advertiser_research", "0010_youtube_advertiser_sources")
             if node[0] == "advertiser_research"
+            else ("matching", "0060_ppl_identity_merge")
+            if node[0] == "matching"
             else node
             for node in latest
         ]

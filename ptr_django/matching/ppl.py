@@ -53,8 +53,8 @@ def canonical_evidence(evidence):
     return evidence.annotate(_video_id=CanonicalVideoId(corrections))
 
 
-def video_page_plan(evidence, *, offset=0, limit=9, matches=None):
-    """Count and select from one materialized set of public video representatives."""
+def video_relations_sql(evidence, matches):
+    """Compile independent search/topic memberships on the same public relations."""
     evidence = canonical_evidence(evidence)
     annotations = {
         key: Case(When(condition, then=True), default=False, output_field=BooleanField())
@@ -75,7 +75,7 @@ def video_page_plan(evidence, *, offset=0, limit=9, matches=None):
     try:
         sql, parameters = relations.query.get_compiler(using=evidence.db).as_sql()
     except EmptyResultSet:
-        return {"total": 0, "video_ids": []}
+        return None
     membership = (
         " AND ".join(
             f"video_key IN (SELECT video_key FROM eligible WHERE {connections[evidence.db].ops.quote_name(key)})"
@@ -83,6 +83,15 @@ def video_page_plan(evidence, *, offset=0, limit=9, matches=None):
         )
         or "TRUE"
     )
+    return sql, parameters, membership
+
+
+def video_page_plan(evidence, *, offset=0, limit=9, matches=None):
+    """Count and select from one materialized set of public video representatives."""
+    compiled = video_relations_sql(evidence, matches)
+    if compiled is None:
+        return {"total": 0, "video_ids": []}
+    sql, parameters, membership = compiled
     statement = f"""
         WITH eligible AS MATERIALIZED ({sql}),
         videos AS MATERIALIZED (
@@ -100,6 +109,97 @@ def video_page_plan(evidence, *, offset=0, limit=9, matches=None):
         cursor.execute(statement, (*parameters, limit, offset))
         total, video_ids = cursor.fetchone()
     return {"total": total, "video_ids": video_ids}
+
+
+def video_membership_plan(evidence, *, matches=None):
+    """Cache membership/date buckets; confirmation timestamps stay in the DB.
+
+    A video's representative is its greatest visible publication date followed
+    by confirmation time/PK. Only relations at that greatest date can represent
+    it. Keeping their IDs lets repeated verification reorder the requested date
+    buckets without recalculating the full public catalog or its total.
+    """
+    compiled = video_relations_sql(evidence, matches)
+    if compiled is None:
+        return {"total": 0, "buckets": []}
+    sql, parameters, membership = compiled
+    statement = f"""
+        WITH eligible AS MATERIALIZED ({sql}),
+        videos AS MATERIALIZED (
+            SELECT video_key, max(published) AS published
+            FROM eligible WHERE {membership} GROUP BY video_key
+        )
+        SELECT v.published, count(DISTINCT v.video_key), array_agg(e.relation_pk)
+        FROM videos v JOIN eligible e ON e.video_key = v.video_key
+            AND e.published IS NOT DISTINCT FROM v.published
+        GROUP BY v.published ORDER BY v.published DESC NULLS LAST
+    """
+    with connections[evidence.db].cursor() as cursor:
+        cursor.execute(statement, parameters)
+        rows = cursor.fetchall()
+    return {
+        "total": sum(row[1] for row in rows),
+        "buckets": [{"size": size, "relations": ids} for _, size, ids in rows],
+    }
+
+
+def current_video_page_ids(plan, *, offset=0, limit=9, using="default"):
+    """Read the current representative/order for only the requested date buckets."""
+    from django.db.models import DateTimeField
+    from django.db.models.expressions import RawSQL
+    from django.db.models.functions import Cast, Coalesce
+
+    from .models import CompanyAdvertisingEvidence
+
+    relation_ids, positions = [], []
+    remaining, skip, local_offset = limit, offset, 0
+    for position, bucket in enumerate(plan["buckets"]):
+        if skip >= bucket["size"]:
+            skip -= bucket["size"]
+            continue
+        if not relation_ids:
+            local_offset = skip
+        relation_ids.extend(bucket["relations"])
+        positions.extend([position] * len(bucket["relations"]))
+        remaining -= bucket["size"] - skip
+        skip = 0
+        if remaining <= 0:
+            break
+    if not relation_ids:
+        return []
+    relations = (
+        canonical_evidence(
+            CompanyAdvertisingEvidence.objects.using(using).filter(
+                pk__in=RawSQL("SELECT unnest(%s::bigint[])", (relation_ids,))
+            )
+        )
+        .order_by()
+        .annotate(
+            confirmed=Coalesce(
+                "automatic_context__verified_at",
+                "research_context__reviewed_at",
+                Cast("checked_on", DateTimeField()),
+            )
+        )
+        .values(video_key=F("_video_id"), relation_pk=F("pk"), confirmed=F("confirmed"))
+    )
+    sql, parameters = relations.query.get_compiler(using=using).as_sql()
+    statement = f"""
+        WITH ordering_rows AS ({sql}),
+        representatives AS (
+            SELECT DISTINCT ON (r.video_key) r.video_key, b.position, r.confirmed, r.relation_pk
+            FROM ordering_rows r
+            JOIN unnest(%s::bigint[], %s::integer[]) b(relation_pk, position)
+                ON b.relation_pk = r.relation_pk
+            WHERE r.video_key IS NOT NULL
+            ORDER BY r.video_key, r.confirmed DESC, r.relation_pk DESC
+        )
+        SELECT video_key FROM representatives
+        ORDER BY position, confirmed DESC, relation_pk DESC LIMIT %s OFFSET %s
+    """
+    with connections[using].cursor() as cursor:
+        cursor.execute(statement, (*parameters, relation_ids, positions, limit, local_offset))
+        return [row[0] for row in cursor.fetchall()]
 
 
 def video_count(evidence):

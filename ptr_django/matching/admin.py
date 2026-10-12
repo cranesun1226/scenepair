@@ -37,6 +37,7 @@ from .models import (
     CollaborationProfile,
     CompanyDirectoryEntry,
     ContactPreference,
+    DiscoveryRevision,
     InquiryThread,
     MatchOffer,
     Message,
@@ -1773,6 +1774,11 @@ class QuickPhraseAdmin(ReadOnlyAdmin):
     @admin.display(description="회원")
     def user_link(self, obj):
         return admin_change_link(obj.user)
+
+
+@admin.register(DiscoveryRevision)
+class DiscoveryRevisionAdmin(ReadOnlyAdmin):
+    list_display = ["key", "catalog", "search"]
 
 
 @admin.register(OperationLog)

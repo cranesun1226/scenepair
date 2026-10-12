@@ -274,6 +274,34 @@ class CompanyIdentityHandoffReview(models.Model):
         verbose_name_plural = verbose_name
 
 
+class DiscoveryRevision(models.Model):
+    """Opaque per-source change tokens; never public content or viewer permissions.
+
+    Tokens update in the source transaction. Keeping the latest token per source
+    avoids a shared counter lock; hashing all tokens detects late commits too. Deleted
+    source tombstones retain their token so the revision cannot move backwards.
+    """
+
+    key = models.CharField(max_length=64, primary_key=True, editable=False)
+    catalog = models.BigIntegerField(default=0, editable=False)
+    search = models.BigIntegerField(default=0, editable=False)
+
+    class Meta:
+        default_permissions = ()
+        indexes = [
+            models.Index(
+                fields=["catalog"],
+                condition=Q(catalog__gt=0) & ~Q(key="generation"),
+                name="discovery_catalog_revision",
+            ),
+            models.Index(
+                fields=["search"],
+                condition=Q(search__gt=0) & ~Q(key="generation"),
+                name="discovery_search_revision",
+            ),
+        ]
+
+
 class CompanyAdvertisingEvidence(models.Model):
     @advertiser_write()
     def save(self, *args, **kwargs):

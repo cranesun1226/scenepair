@@ -26,7 +26,7 @@ from .advertisers import (
 from .api import surface_api
 from .home_market import category_counts, market_data, ranking_page, topic_match_q
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
-from .ppl import canonical_evidence, video_page_plan
+from .ppl import canonical_evidence, current_video_page_ids, video_membership_plan, video_page_plan
 from .search import evidence_match_q, search_terms, title_visible_q
 from .video_identity import canonical_video_id
 
@@ -384,16 +384,17 @@ def video_search_view(request):
             )
         if topic:
             matches["topic_match"] = topic_match_q(evidence, topic)
-        return video_page_plan(evidence, offset=offset, limit=limit, matches=matches)
+        return video_membership_plan(evidence, matches=matches)
 
     plan = shared_discovery(
         request.user,
         "videos",
-        {"q": term, "topic": topic, "limit": limit, "offset": offset},
+        {"q": term, "topic": topic},
         compute,
     )
+    video_ids = current_video_page_ids(plan, offset=offset, limit=limit)
     category = topic[len(PREFIX) :] if topic.startswith(PREFIX) else ""
-    groups = current_video_groups(request.user, plan["video_ids"], category=category)
+    groups = current_video_groups(request.user, video_ids, category=category)
     return JsonResponse(
         {
             "videos": [video_item(items, category) for items in groups],

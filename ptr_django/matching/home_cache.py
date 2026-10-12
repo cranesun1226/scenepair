@@ -1,10 +1,10 @@
 """Share derived discovery data, never card content or viewer access decisions.
 
-PostgreSQL row versions cover ORM, bulk and previous-slot writes without write
-triggers or a collector-wide lock. The revision scan reads IDs/xmin only, not
-evidence payloads or the expensive public-policy joins. xmin plus ctid also
-distinguish multiple edits inside one transaction. Wall-clock policy
-transitions bound each cached result as well as ordinary writes.
+DB triggers record meaningful ORM, bulk and previous-slot writes in per-source
+tokens without a collector-wide counter lock. Renewing current metadata or
+confirmation timestamps keeps membership cached; ordering/content stay live.
+Requests read only the small token ledger, checking source time boundaries on
+misses. No raw payload is stored in the ledger or cached.
 """
 
 import hashlib
@@ -23,11 +23,8 @@ from .models import CompanyDirectoryEntry
 
 CACHE_SECONDS = 30
 COALESCE_SECONDS = 1.0
-
-# These are the input tables read by visible_advertisers, visible_ppl_q,
-# title_visible_q, canonical identity, classification and ranking. User login
-# timestamps are deliberately excluded: only linked advertisers' active state
-# can change the public catalog. IDs and row versions never leave the server.
+# Clock boundaries used by public eligibility, metadata and channel counts.
+# Ordinary changes are recorded by migration 0061; only misses scan these dates.
 SOURCES = (
     ("matching_companydirectoryentry", (), ""),
     ("matching_companyadvertisingevidence", (), ""),
@@ -49,36 +46,76 @@ SOURCES = (
     ("matching_businessaccount", (), ""),
 )
 
+# The two candidate links are intentionally independent. Previous-slot/manual
+# writes may leave the displayed evidence and its automatic source on different
+# candidates; either one's policy/metadata changes can affect discovery.
+DEPENDENCIES = """
+WITH discovery_candidates AS MATERIALIZED (
+    SELECT candidate_id AS id FROM matching_companyadvertisingevidence
+    WHERE source = 'YOUTUBE' AND candidate_id IS NOT NULL
+    UNION
+    SELECT a.candidate_id AS id FROM advertiser_research_automaticevidence a
+    JOIN matching_companyadvertisingevidence e ON e.id = a.evidence_id
+    WHERE e.source = 'YOUTUBE'
+)
+"""
 
-def catalog_revision():
-    now = timezone.now()
-    queries = []
-    for table, boundaries, where in SOURCES:
-        future = [f"CASE WHEN {value} > %(now)s THEN {value} END" for value in boundaries]
-        deadline = f"MIN(LEAST({', '.join(future)}))" if future else "NULL::timestamptz"
-        queries.append(
-            f"SELECT '{table}', md5(COALESCE(string_agg(id::text || ':' || xmin::text || ':' || ctid::text, "
-            f"',' ORDER BY id), 'empty')), {deadline} FROM {table} {where}"
-        )
-    queries.append(
-        "SELECT 'linked_users', md5(COALESCE(string_agg(u.id::text || ':' || u.is_active::text, "
-        "',' ORDER BY u.id), 'empty')), NULL::timestamptz FROM auth_user u "
-        "WHERE EXISTS (SELECT 1 FROM matching_businessaccount b "
-        "JOIN matching_companydirectoryentry e ON e.linked_business_id=b.id WHERE b.user_id=u.id)"
+
+def catalog_revision(kind="", parameters=None):
+    parameters = parameters or {}
+    topic = parameters.get("topic", "")
+    search = kind == "videos" and (
+        bool(parameters.get("q")) or bool(topic and not topic.startswith("category:"))
     )
+    column = "search" if search else "catalog"
+    # Tokens are globally unique and permanently belong to one source. A maximum
+    # would miss earlier-assigned tokens committing later; hash the visible set.
+    # The partial index supports this small, content-free scan.
+    # Zero catalog tokens from title-only writes cannot invalidate topic counts.
     with connection.cursor() as cursor:
-        cursor.execute(" UNION ALL ".join(queries), {"now": now})
-        rows = sorted(cursor.fetchall())
-    signature = hashlib.sha256(json.dumps([(row[0], row[1]) for row in rows]).encode()).hexdigest()
-    # A published-date order/legacy daily count can change at local midnight.
+        cursor.execute(
+            "SELECT (SELECT ROW(catalog, search)::text FROM matching_discoveryrevision "
+            "WHERE key='generation'), "
+            f"(SELECT md5(COALESCE(string_agg({column}::text, "
+            f"',' ORDER BY {column}), 'empty')) FROM matching_discoveryrevision "
+            f"WHERE {column} > 0 AND key <> 'generation')"
+        )
+        generation, tokens = cursor.fetchone()
+        if generation is None:
+            # Isolated test flushes remove the migration's generation marker.
+            # Include source keys too when sequence histories can be reset.
+            cursor.execute(
+                f"SELECT md5(COALESCE(string_agg(key || ':' || {column}::text, "
+                f"',' ORDER BY key), 'empty')) FROM matching_discoveryrevision WHERE {column} > 0"
+            )
+            tokens = cursor.fetchone()[0]
+        signature = f"{generation}:{tokens}"
+    now = timezone.now()
     tomorrow = timezone.localdate(now) + timedelta(days=1)
     midnight = timezone.make_aware(
         timezone.datetime.combine(tomorrow, timezone.datetime.min.time())
     )
-    deadline = min(
-        [now + timedelta(seconds=CACHE_SECONDS), midnight, *[r[2] for r in rows if r[2]]]
-    )
-    return signature, deadline.timestamp()
+    return signature, min(now + timedelta(seconds=CACHE_SECONDS), midnight).timestamp()
+
+
+def catalog_deadline():
+    """Check clock-only transitions once per miss, before caching a fresh result."""
+    now = timezone.now()
+    queries = []
+    for table, boundaries, where in SOURCES:
+        if not boundaries:
+            continue
+        source = table
+        if table == "matching_advertisingcandidate":
+            source += " JOIN discovery_candidates USING (id)"
+        elif table == "advertiser_research_videosnapshot":
+            source += " WHERE candidate_id IN (SELECT id FROM discovery_candidates)"
+        future = [f"CASE WHEN {value} > %(now)s THEN {value} END" for value in boundaries]
+        queries.append(f"SELECT MIN(LEAST({', '.join(future)})) FROM {source} {where}")
+    with connection.cursor() as cursor:
+        cursor.execute(DEPENDENCIES + " UNION ALL ".join(queries), {"now": now})
+        deadlines = [row[0].timestamp() for row in cursor.fetchall() if row[0]]
+    return min([now.timestamp() + CACHE_SECONDS, *deadlines])
 
 
 def shared_discovery(user, kind, parameters, compute):
@@ -88,7 +125,7 @@ def shared_discovery(user, kind, parameters, compute):
     wait briefly for the first computation, then fall back rather than depending
     on Redis availability or an abandoned lock.
     """
-    revision, deadline = catalog_revision()
+    revision, deadline = catalog_revision(kind, parameters)
     excluded = list(
         CompanyDirectoryEntry.objects.filter(linked_business__user=user)
         .order_by("pk")
@@ -97,7 +134,7 @@ def shared_discovery(user, kind, parameters, compute):
     identity = json.dumps(
         [revision, CLASSIFICATION_VERSION, excluded, kind, parameters], default=str
     )
-    key = "matching:discovery:v1:" + hashlib.sha256(identity.encode()).hexdigest()
+    key = "matching:discovery:v3:" + hashlib.sha256(identity.encode()).hexdigest()
     lock_key = key + ":loading"
     owner = str(uuid.uuid4())
 
@@ -130,6 +167,7 @@ def shared_discovery(user, kind, parameters, compute):
     if acquired is None:
         return compute()
     try:
+        deadline = min(deadline, catalog_deadline())
         data = compute()
         remaining = deadline - timezone.now().timestamp()
         if remaining > 0:
