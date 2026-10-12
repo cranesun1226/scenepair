@@ -83,6 +83,7 @@ def public_advertiser_ids(*, entry_ids=None, user=None):
         automatic_context__brand__company_id=F("entry_id"),
         automatic_context__brand__identity_key=F("entry__observed_identity_key"),
         automatic_context__source_field__in=[
+            "title",
             "description",
             "creator_comment:0",
             "creator_comment:1",

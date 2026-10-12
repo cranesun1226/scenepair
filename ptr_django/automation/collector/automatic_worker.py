@@ -1,5 +1,6 @@
 """YouTube 원문 판정과 영속 재개. 외부 기업 조사나 서비스 DB에 접근하지 않는다."""
 
+import copy
 import json
 import os
 import re
@@ -8,12 +9,15 @@ import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 
-from automation.automatic_contract import MODEL, fingerprint, korean_video
+from automation.automatic_contract import MODEL, fingerprint, korean_video, video_language
 from automation.collector.analysis_rate import RateGate
 from automation.collector.automatic_analysis import (
+    analysis_fingerprint,
     cached_comments,
     evaluate_steps,
+    preserve_verified,
     relation_retention_days,
+    valid_sources,
 )
 from automation.collector.automatic_backlog import inherit_analysis
 from automation.collector.automatic_batch import BatchQueue
@@ -23,14 +27,27 @@ from automation.collector.automatic_llm import CallOutcome, LLMError, ResearchLL
 from automation.collector.automatic_refresh import refresh_step, schedule_refresh
 from automation.collector.automatic_uploads import uploads_step
 from automation.collector.automatic_usage import TOKEN_FIELDS, CallLedger, clean_measurement
+from automation.collector.candidate_recovery import schedule_recovery
 from automation.collector.config import analysis_concurrency
 from automation.collector.relationship_sources import creator_comments
 from automation.collector.research import APIError
 from automation.collector.research_store import stamp, utcnow
+from automation.collector.supply_funnel import observe as observe_supply
+from automation.collector.supply_funnel import totals as funnel_totals
 from automation.youtube_advertiser_contract import VERSION
 
 RUN_VERSION = 4
 CACHE_VERSION = 19
+
+
+def needs_comment_probe(record, analyzed):
+    return (
+        not any(item["kind"] in {"PAID", "PROMOTION"} for item in analyzed["advertisers"])
+        or bool(analyzed.get("diagnostics", {}).get("rejected_count"))
+        or bool(re.search(r"댓글|comment", record.get("description", ""), re.I))
+        or int(fingerprint(record["video_id"])[:8], 16) % 10 == 0
+        or bool(record.get("supplemental_sources"))
+    )
 
 
 class AutomaticCache:
@@ -210,13 +227,22 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         raise LLMError("policy_changed")
     _upgrade_queue(store, run)
     inherit_analysis(store, run, CACHE_VERSION, budget.check)
+    run["collection_options"] = {
+        k: options.get(k, default)
+        for k, default in (("days", 90), ("target_language", "ko"), ("min_views", 0))
+    }
+    store.save_run(run)
+    schedule_recovery(store, run, cache, CACHE_VERSION, options, budget.stats, budget.check)
     if options["min_views"] == 0 and not cache.get("below-views-requeued:v4"):
         for (payload,) in store.connection.execute("SELECT payload FROM videos"):
             record = json.loads(payload)
             if not (
                 record.get("available")
                 and record.get("paid_promotion") is True
-                and korean_video(record)
+                and (
+                    options.get("target_language", "ko") == "all"
+                    or video_language(record) != "outside"
+                )
                 and record.get("views", 0) < 10000
                 and relation_retention_days(record) > 0
             ):
@@ -330,6 +356,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         latest = store.video(record["video_id"])
         if latest and latest["fetched_at"] > record["fetched_at"]:
             record = page["records"][index] = latest
+        # 새 서버가 만든 작업에서만 확장 출처를 전송한다. 이전 작업의 설명/댓글 계약은 유지한다.
+        record["title_source_version"] = options.get("title_source_version", 0)
         store.save_video(record)
         repair_retry_at = source_retry_at = None
         result = {
@@ -363,7 +391,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 "unavailable" if not record.get("available") else "paid_marker_removed"
             )
         elif options.get("target_language", "ko") == "ko" and not korean_video(record):
-            result["reason"] = "outside_language"
+            result["reason"] = (
+                "language_uncertain"
+                if video_language(record) == "uncertain"
+                else "outside_language"
+            )
         elif record["views"] < options["min_views"]:
             result["reason"] = "below_views"
         else:
@@ -376,9 +408,25 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     and datetime.fromisoformat(comment_circuit["retry_at"]) > utcnow()
                 ):
                     blocked = blocked or "circuit_open"
-                sources, errors, source_retry_at = cached_comments(
-                    record, cache, lambda: creator_comments(record, client), blocked
+                prior_comments = cache.get("comments:" + record["video_id"]) or {}
+                record["supplemental_sources"] = valid_sources(
+                    record,
+                    record.get("supplemental_sources", []) or prior_comments.get("sources", []),
                 )
+                analyzed, repair_retry_at = yield from evaluate_steps(
+                    record, page, llm, cache, store, budget.stats, CACHE_VERSION
+                )
+                # 기본은 설명 먼저. 미식별·부분 실패·댓글 안내·10% 표본은 댓글을 확장한다.
+                probe = needs_comment_probe(record, analyzed)
+                sources, errors = record["supplemental_sources"], []
+                if probe:
+                    sources, errors, source_retry_at = cached_comments(
+                        record,
+                        cache,
+                        lambda: creator_comments(record, client),
+                        blocked,
+                        expanded=True,
+                    )
                 if "videoNotFound" in errors:
                     store.save_job(
                         run["id"],
@@ -388,11 +436,40 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                             "done": False,
                         },
                     )
+                changed_sources = sources != record["supplemental_sources"]
+                previous_record = copy.deepcopy(record)
                 record["supplemental_sources"] = sources
                 result["diagnostics"] = {"comments": {"sources": len(sources), "errors": errors}}
-                analyzed, repair_retry_at = yield from evaluate_steps(
-                    record, page, llm, cache, store, budget.stats, CACHE_VERSION
-                )
+                result["diagnostics"]["comments"]["scope"] = "expanded" if probe else "deferred"
+                if changed_sources:
+                    previous_analyzed = analyzed
+                    analyzed, repair_retry_at = yield from evaluate_steps(
+                        record, page, llm, cache, store, budget.stats, CACHE_VERSION
+                    )
+                    analyzed = preserve_verified(
+                        previous_record, record, previous_analyzed, analyzed
+                    )
+                    analysis_key = analysis_fingerprint(record, CACHE_VERSION)
+                    analysis_state = {
+                        **(cache.get("analysis-state:" + analysis_key) or {}),
+                        **ledger.state(analysis_key),
+                    }
+                    analysis_state[
+                        "repair_result"
+                        if analysis_state.get("repair_completed")
+                        else "initial_result"
+                    ] = analyzed
+                    ledger.save_state(analysis_key, analysis_state)
+                    cache.set(
+                        "analysis-state:" + analysis_key,
+                        analysis_state,
+                        days=relation_retention_days(record),
+                    )
+                    cache.set(
+                        "advertisers:" + analysis_key,
+                        analyzed,
+                        days=relation_retention_days(record),
+                    )
                 result["advertisers"] = analyzed["advertisers"]
                 result["diagnostics"].update(analyzed.get("diagnostics", {}))
                 # 네트워크 대기 중 수집된 새 원문을 오래된 사본으로 덮어쓰지 않는다.
@@ -473,6 +550,30 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         page.pop("retry_at", None)
         page.pop("retry_reason", None)
         page.pop("retry_attempts", None)
+        analysis_state = (
+            "excluded"
+            if result["reason"]
+            in {"unavailable", "paid_marker_removed", "outside_language", "below_views"}
+            else "language_pending"
+            if result["reason"] == "language_uncertain"
+            else "partial"
+            if repair_retry_at
+            else "identified"
+            if result["advertisers"] and not result["reason"]
+            else "unidentified"
+        )
+        result.setdefault("diagnostics", {})["collection"] = {
+            "video": "acquired"
+            if record.get("available") and record.get("paid_promotion") is True
+            else "excluded",
+            "language": video_language(record),
+            "analysis": analysis_state,
+        }
+        observe_supply(store, record, "analysis", analysis_state, result["reason"])
+        processed = budget.stats.get("analysis_processed", 0) + 1
+        budget.stats["analysis_processed"] = processed
+        if processed == 1 or processed % 100 == 0:
+            budget.stats["supply_funnel"] = funnel_totals(store)
         page["outbox"] = {"key": str(uuid.uuid4()), "result": result}
         page["outbox_algorithm"] = CACHE_VERSION
         store.save_job(run["id"], page)
@@ -485,11 +586,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             "temporary_api_error",
             "circuit_open",
         }
-        if (
-            result.get("diagnostics", {}).get("rejected_count")
-            and repair_retry_at
-            or transient_sources
-        ):
+        if repair_retry_at or transient_sources:
             # 정상 결과의 영수증은 확정하고 잘못된 후보는 별도 재판정 기한을 둔다.
             pause = cache.get("youtube-pause:other") if transient_sources else None
             retry_at = (
@@ -523,6 +620,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     gate = RateGate(concurrency)
     pool = ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="ppl-http")
     pending = {}
+    continuations = []
     deferred = set()
     final = None
     waiting = None
@@ -534,6 +632,13 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         budget.bind_cache(cache)
     ledger.recover_started()
     budget.stats["analysis_concurrency"] = concurrency
+
+    def resume(page_key, steps, value=None, error=None):
+        result = advance(steps, value, error)
+        if isinstance(result, dict):
+            continuations.append((page_key, steps, result))
+            return None
+        return result
 
     def stage_outcome(outcome, original):
         measurement = json.loads(outcome.measurement)
@@ -562,9 +667,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         try:
             value = llm.finish(outcome)
             analyzed = advance(parse, value)
-            result = advance(steps, analyzed)
+            result = resume(page_key, steps, analyzed)
         except LLMError as exc:
-            result = advance(steps, error=exc)
+            result = resume(page_key, steps, error=exc)
         cache.set(key, {}, days=0)
         deferred.clear()
         budget.stats["analysis_inflight"] = len(pending)
@@ -575,17 +680,19 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     def submit(item):
         page, video_id, steps, parse, specification, context, original = item
         if not relation_retention_days(original):
-            return True, advance(steps, error=LLMError("expired_source"))
+            return True, resume(page["key"], steps, error=LLMError("expired_source"))
         try:
             tokens = gate.estimate(llm.plan(*specification))
             if gate.oversized(tokens):
-                return True, advance(steps, error=LLMError("llm_input_exceeds_rate_limit"))
+                return True, resume(
+                    page["key"], steps, error=LLMError("llm_input_exceeds_rate_limit")
+                )
             if not gate.allowed(len(pending), tokens):
                 return False, None
             llm.context = context
             prepared = llm.prepare(*specification)
         except LLMError as exc:
-            return True, advance(steps, error=exc)
+            return True, resume(page["key"], steps, error=exc)
         gate.dispatched(tokens)
         future = pool.submit(llm.send, prepared)
         pending[future] = (page["key"], video_id, steps, parse, original)
@@ -659,8 +766,13 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             if len(pending) >= concurrency:
                 wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
                 continue
-            page = store.next_analysis(
-                run, excluded=tuple([item[0] for item in pending.values()] + list(deferred))
+            continued = continuations.pop(0) if continuations else None
+            page = (
+                store.job(run["id"], continued[0])
+                if continued
+                else store.next_analysis(
+                    run, excluded=tuple([item[0] for item in pending.values()] + list(deferred))
+                )
             )
             if page is None:
                 if pending:
@@ -682,8 +794,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 deferred.add(page["key"])
                 continue
             store.save_run(run)
-            steps = process_page(page)
-            request = advance(steps)
+            if continued:
+                _, steps, request = continued
+            else:
+                steps = process_page(page)
+                request = advance(steps)
             if not isinstance(request, dict):
                 final = request or final
                 continue
@@ -705,9 +820,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                         if request["feedback"]
                         else llm.advertisers(request["record"])
                     )
-                    final = advance(steps, value) or final
+                    final = resume(page["key"], steps, value) or final
                 except LLMError as exc:
-                    final = advance(steps, error=exc) or final
+                    final = resume(page["key"], steps, error=exc) or final
                 finally:
                     llm.stage = None
                 cache.set(staged_key, {}, days=0)
@@ -715,7 +830,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             parse = llm.advertisers_steps(request["record"], request["feedback"])
             specification = advance(parse)
             if isinstance(specification, dict):
-                final = advance(steps, specification) or final
+                final = resume(page["key"], steps, specification) or final
                 continue
             if staged and staged.get("purpose") == request["context"]["purpose"]:
                 try:
@@ -725,20 +840,20 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                         LLMError(staged["error"], staged["feedback"]) if staged["error"] else None,
                     )
                     analyzed = advance(parse, llm.finish(outcome))
-                    final = advance(steps, analyzed) or final
+                    final = resume(page["key"], steps, analyzed) or final
                     if json.loads(outcome.measurement).get(
                         "processing_mode"
                     ) == "batch" and not analyzed.get("diagnostics", {}).get("rejected_count"):
                         cache.set("batch-canary-verified", True, days=30)
                 except LLMError as exc:
-                    final = advance(steps, error=exc) or final
+                    final = resume(page["key"], steps, error=exc) or final
                 cache.set(staged_key, {}, days=0)
                 continue
             if batches.eligible(request):
                 try:
                     batches.enqueue(page, request, specification)
                 except LLMError as exc:
-                    final = advance(steps, error=exc) or final
+                    final = resume(page["key"], steps, error=exc) or final
                 finally:
                     steps.close()
                     parse.close()
@@ -753,6 +868,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 request["record"],
             )
         count, analysis_pending, retrying = store.queue_totals(run["id"])
+        budget.stats["supply_funnel"] = funnel_totals(store)
         budget.stats["analysis_pending"] = analysis_pending
         budget.stats["analysis_retrying"] = retrying
         if count:
@@ -763,6 +879,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         cache.set("watermark", {"covered_until": run["until"]}, days=3650)
         return "COMPLETE", ""
     finally:
+        for _, steps, _ in continuations:
+            steps.close()
+        if waiting is not None:
+            waiting[2].close()
+            waiting[3].close()
         # 강제 중단 전 완료 측정과 outbox를 먼저 기록한다. 임대 손실 때의 결과 전송은 재개 후 처리한다.
         pool.shutdown(wait=True)
         for future in list(pending):

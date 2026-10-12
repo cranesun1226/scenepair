@@ -176,6 +176,7 @@ def schedule_if_due():
         "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
         "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
         "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,
+        "title_source_version": 1,
     }
     CollectionJob.objects.create(
         requested_by=actor, kind="automatic", options=options, checkpoint=checkpoint
@@ -243,7 +244,15 @@ def public_relation_ids(candidate):
 
 def supply_totals(receipts):
     """정식 접수 영수증의 공급량. worker heartbeat/completed는 공급 지표가 아니다."""
-    result = {key: 0 for key in ("newly_public_videos", "updated_public_videos", "new_relations")}
+    result = {
+        key: 0
+        for key in (
+            "newly_acquired_videos",
+            "newly_public_videos",
+            "updated_public_videos",
+            "new_relations",
+        )
+    }
     for _, counts in receipts.order_by("pk").values_list("pk", "counts").distinct():
         for key in result:
             number = counts.get(key, 0)
@@ -312,8 +321,16 @@ def ingest(job, body):
         diagnostics["normalization"] = normalization_reasons
     comments = diagnostics.get("comments", {})
     comments = comments if isinstance(comments, dict) else {}
+    collection = diagnostics.get("collection", {})
+    collection = collection if isinstance(collection, dict) else {}
     partial = bool(
-        diagnostics.get("rejected_count") or comments.get("errors") or normalization_reasons
+        diagnostics.get("rejected_count")
+        or comments.get("errors")
+        or normalization_reasons
+        or not advertisers
+        and valid_video(record)
+        or comments.get("scope") == "deferred"
+        or collection.get("analysis") == "partial"
     )
     # 댓글 호출 실패는 댓글 삭제를 뜻하지 않는다. 이전의 아직 유효한 제작자 댓글만
     # 원래 checked_at을 유지해 다음 재시도까지 보존한다. 확인 기한은 연장하지 않는다.
@@ -575,6 +592,9 @@ def ingest(job, body):
     )
     public_after = public_relation_ids(candidate)
     counts = {
+        "newly_acquired_videos": int(
+            valid_video(record) and not (old and valid_video(old.payload))
+        ),
         "newly_public_videos": int(not public_before and bool(public_after)),
         "updated_public_videos": int(bool(public_before) and bool(public_after)),
         "new_relations": len(public_after - prior_relations),

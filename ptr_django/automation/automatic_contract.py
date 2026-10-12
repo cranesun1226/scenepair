@@ -100,11 +100,21 @@ def valid_video(record):
     )
 
 
-def korean_video(record):
-    """선언된 음성 언어를 우선하고 없으면 제목·설명의 한글 비중을 확인한다."""
+def video_language(record):
+    """충돌·짧은 한국어 근거는 보존하되 한국어로 확정하지 않는다."""
     language = record.get("default_audio_language") or record.get("default_language")
-    if language:
-        return isinstance(language, str) and language.lower().split("-")[0] == "ko"
     title = record.get("title", "")
     description = record.get("description", "")
-    return bool(re.search(r"[가-힣]", title)) or len(re.findall(r"[가-힣]", description)) >= 30
+    title_korean = bool(re.search(r"[가-힣]", title))
+    description_korean = len(re.findall(r"[가-힣]", description))
+    if language:
+        if isinstance(language, str) and language.lower().split("-")[0] == "ko":
+            return "confirmed"
+        return "uncertain" if title_korean or description_korean else "outside"
+    if title_korean or description_korean >= 30:
+        return "confirmed"
+    return "uncertain" if description_korean else "outside"
+
+
+def korean_video(record):
+    return video_language(record) == "confirmed"

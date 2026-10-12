@@ -1,0 +1,32 @@
+{
+  "previous_sha": "a0dc74eca6beb591625b7d7704f4e37a43421c77",
+  "mode": "synthetic_previous_sha_sqlite_reopen",
+  "existing_calls_unchanged": 4,
+  "outbox_unchanged": true,
+  "recovery_jobs": 2,
+  "results": {
+    "BASEGOOD001": {
+      "extra_calls": 0,
+      "advertisers": [
+        "브랜드A"
+      ],
+      "dispatches": 1
+    },
+    "BASEEMPTY01": {
+      "extra_calls": 1,
+      "advertisers": [
+        "브랜드A"
+      ],
+      "dispatches": 2
+    },
+    "BASEHASH001": {
+      "extra_calls": 1,
+      "advertisers": [
+        "브랜드A"
+      ],
+      "dispatches": 3
+    }
+  },
+  "old_sha_reopen_normal_extra_calls": 0,
+  "old_sha_reopen_history_unchanged": true
+}

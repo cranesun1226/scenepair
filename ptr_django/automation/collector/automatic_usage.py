@@ -118,6 +118,7 @@ class CallLedger:
             "initial_completed",
             "repair_completed",
             "batch_pending",
+            "recovery_attempted",
         }
         clean = {k: v for k, v in state.items() if k in allowed}
         count = self.dispatches(fingerprint)

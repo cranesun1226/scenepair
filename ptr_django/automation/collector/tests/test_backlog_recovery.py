@@ -19,6 +19,9 @@ from automation.collector.tests.test_automatic import model, queue, raw, record
 def independent_schedulers(monkeypatch):
     monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
     monkeypatch.setenv("RESEARCH_ANALYSIS_CONCURRENCY", "8")
+    monkeypatch.setattr(
+        "automation.collector.automatic_worker.needs_comment_probe", lambda *args: True
+    )
     for name in ("extend_window", "schedule_refresh", "collect_known_uploads", "refresh_step"):
         monkeypatch.setattr("automation.collector.automatic_worker." + name, lambda *args: "")
     monkeypatch.setattr(
@@ -253,6 +256,9 @@ def test_batch_result_uses_inherited_page_and_duplicate_output_does_not_add_usag
 
 
 def test_real_schedulers_keep_eight_llm_requests_while_youtube_is_blocked(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "automation.collector.automatic_worker.needs_comment_probe", lambda *args: True
+    )
     import threading
 
     import httpx
