@@ -406,3 +406,34 @@ def test_metadata_circuit_never_uses_expired_playlist_or_loops(tmp_path):
         api.channels.assert_not_called()
         assert run["uploads_intake"]["completed_channels"] == 0
         assert run["uploads_intake"]["pending_channels"] == 1
+
+
+def test_compact_completed_checkpoint_rehydrates_without_recollecting(tmp_path):
+    with Store(tmp_path) as store:
+        run, cache = seed(store, 1)
+        channel = "UC" + "0" * 22
+        key = f"uploads:{channel}:backfill:initial:90"
+        compact = {
+            "key": key,
+            "scope": "backfill",
+            "since": run["since"],
+            "done": True,
+            "completed_at": utcnow().isoformat(),
+            "persistent": True,
+        }
+        cache.set("discovery:" + key, compact, days=3650)
+        cache.set(
+            "channel:" + channel,
+            {**cache.get("channel:" + channel), "last_success": utcnow().isoformat()},
+        )
+        api, budget = client(), AutomaticBudget(lambda *args: None)
+        uploads_step(store, run, api, budget, cache, 90, channels={channel}, restrict_pages=True)
+        page = store.job(run["id"], key)
+        assert page["done"] and page["channel_id"] == channel
+        api.playlistItems.return_value.list.assert_not_called()
+        page.pop("channel_id")
+        page.pop("playlist_id")
+        store.save_job(run["id"], page)
+        uploads_step(store, run, api, budget, cache, 90, channels={channel}, restrict_pages=True)
+        assert store.job(run["id"], key)["done"]
+        api.playlistItems.return_value.list.assert_not_called()
