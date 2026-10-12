@@ -25,8 +25,23 @@ from .models import (
     AutomaticObservation,
     BrandSuggestion,
     CollectionJob,
+    YouTubeChannelCandidate,
 )
 from .services import review_brand
+
+
+@admin.register(YouTubeChannelCandidate)
+class YouTubeChannelCandidateAdmin(ReadOnlyAdmin):
+    list_display = (
+        "channel_id",
+        "language_hint",
+        "source",
+        "status",
+        "last_scan_at",
+        "next_scan_at",
+    )
+    list_filter = ("language_hint", "source", "status")
+    search_fields = ("channel_id",)
 
 
 class ReviewForm(forms.ModelForm):

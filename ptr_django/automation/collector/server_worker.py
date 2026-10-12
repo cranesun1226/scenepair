@@ -203,6 +203,7 @@ def process(
                 "uploads_channels",
                 "uploads_backfill_completed",
                 "uploads_backfill_pending",
+                "channel_seed_inflight",
             }
             values = {**public_progress(baseline), "analysis_inflight": 0}
             for key, value in public_progress(stats).items():

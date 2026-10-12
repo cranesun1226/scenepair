@@ -177,6 +177,8 @@ def schedule_if_due():
         "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
         "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,
         "title_source_version": 1,
+        "channel_discovery_version": 1,
+        "source_collection_version": 1,
     }
     CollectionJob.objects.create(
         requested_by=actor, kind="automatic", options=options, checkpoint=checkpoint
@@ -216,7 +218,9 @@ def validate_record(record, *, refresh=False):
     if fetched <= timezone.now() - timedelta(days=30):
         raise ValidationError("영상 원문이 만료되었습니다.")
     sources = record.get("supplemental_sources", [])
-    if not isinstance(sources, list) or len(sources) > 4:
+    from .automatic_contract import MAX_CREATOR_SOURCES
+
+    if not isinstance(sources, list) or len(sources) > MAX_CREATOR_SOURCES:
         raise ValidationError("제작자 댓글 원문 크기를 확인해 주세요.")
     from .automatic_contract import relation_source
 

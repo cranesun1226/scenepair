@@ -212,7 +212,7 @@ def test_oversized_request_does_not_block_smaller_ready_pages_or_burn_dispatches
         large = {
             **record(),
             "video_id": "LARGEV00001",
-            "description": record()["description"] + " 큰 원문" * 6000,
+            "description": record()["description"] + " 큰 원문" * 8000,
         }
         _, job = queue(store, [record(), large, {**record(), "video_id": "SMALLV00001"}])
         result, remote, _ = invoke(store, job, handler, monkeypatch)
