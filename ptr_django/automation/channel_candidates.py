@@ -36,7 +36,7 @@ def register(rows, source, *, limit=500):
             channel_id=k,
             source=source,
             language_hint=v,
-            priority=0 if v == "ko" else 2,
+            priority=(0 if source == "existing-paid" else 1) if v == "ko" else 2,
             next_scan_at=now,
         )
         for k, v in merged.items()
@@ -46,7 +46,9 @@ def register(rows, source, *, limit=500):
         korean = [k for k, v in merged.items() if v == "ko"]
         YouTubeChannelCandidate.objects.filter(channel_id__in=korean).exclude(
             language_hint="ko"
-        ).update(language_hint="ko", priority=0, next_scan_at=now)
+        ).update(language_hint="ko", priority=1, next_scan_at=now)
+        if source == "existing-paid":
+            YouTubeChannelCandidate.objects.filter(channel_id__in=korean).update(priority=0)
     return len(merged)
 
 

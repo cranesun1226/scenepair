@@ -45,6 +45,10 @@ class Command(BaseCommand):
             from automation.automatic_contract import video_language
             from automation.models import VideoSnapshot
 
+            # 기존 등록분도 동일한 우선순위로 정렬한다. 수집 진행·배정 토큰은 유지한다.
+            YouTubeChannelCandidate.objects.filter(language_hint="ko").exclude(priority=1).update(
+                priority=1
+            )
             rows = []
             for channel, payload in (
                 VideoSnapshot.objects.filter(available=True, paid_promotion=True)

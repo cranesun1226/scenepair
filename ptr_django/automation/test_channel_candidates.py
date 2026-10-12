@@ -20,6 +20,19 @@ def channel(n):
 
 
 class ChannelCandidateTests(TestCase):
+    def test_known_paid_channels_keep_daily_priority_over_bulk_seeds(self):
+        register([{"channel_id": channel(i), "language_hint": "ko"} for i in range(50)], "workbook")
+        register([{"channel_id": channel(40), "language_hint": "ko"}], "existing-paid")
+        item = YouTubeChannelCandidate.objects.get(pk=channel(40))
+        self.assertEqual((item.source, item.priority), ("workbook", 0))
+        first = claim_channels()[0]
+        self.assertEqual(first["channel_id"], channel(40))
+        complete_channel({**first, "state": "complete", "backfill": True})
+        YouTubeChannelCandidate.objects.filter(pk=channel(40)).update(
+            next_scan_at=timezone.now() - timedelta(seconds=1)
+        )
+        self.assertEqual(claim_channels()[0]["channel_id"], channel(40))
+
     def test_import_deduplicates_and_keeps_progress(self):
         register(
             [{"channel_id": channel(1)}, {"channel_id": channel(1), "language_hint": "ko"}],
