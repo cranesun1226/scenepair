@@ -252,13 +252,15 @@ def uploads_step(
                 None if ordered and dates and dates[-1] < since else response.get("nextPageToken")
             )
             save_scan(store, run, page, cache)
-        # 최신/과거 커서의 겹친 ID는 하루 내 확보한 공식 상세를 재사용한다.
+        # 초기 확보에서는 보관 기간 내 원문을 재사용해 신규 ID에 호출을 쓴다.
+        # 최근 업로드 갱신은 하루 기준을 유지한다.
         # 재사용으로 원문의 fetched_at/30일 만료를 연장하지 않는다.
         records, missing = [], []
+        reuse_days = 30 if page["scope"] == "backfill" else 1
         for video_id in page["ids"]:
             previous = store.video(video_id)
             if previous and datetime.fromisoformat(previous["fetched_at"]) > utcnow() - timedelta(
-                days=1
+                days=reuse_days
             ):
                 records.append(previous)
             else:

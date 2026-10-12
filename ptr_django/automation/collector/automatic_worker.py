@@ -808,7 +808,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 )
             steps_before = budget.stats.get("discovery_steps", 0)
             initial_backfill = cache.get("channel-backfill-pending") is True
-            if concurrency == 1 or utcnow() >= next_discovery:
+            if (
+                not initial_backfill
+                and not acquisition_progress
+                and (concurrency == 1 or utcnow() >= next_discovery)
+            ):
                 schedule_refresh(store, run, remote, job, cache)
                 reason = (
                     (

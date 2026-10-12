@@ -4,6 +4,8 @@ from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import Mock
 
+import pytest
+
 from automation.collector.automatic_discovery import extend_window
 from automation.collector.automatic_intake import collect_known_uploads
 from automation.collector.automatic_limits import AutomaticBudget
@@ -218,6 +220,44 @@ def test_initial_bulk_cache_reuses_detail_without_extending_source_age(tmp_path)
         assert store.video("S0000000000")["fetched_at"] == original
         assert budget.stats["uploads_detail_cache_hits"] == 1
         api.videos.assert_not_called()
+
+
+@pytest.mark.parametrize("age_days", [2, 31])
+def test_initial_bulk_reuses_retained_detail_but_fetches_new_ids_in_one_batch(tmp_path, age_days):
+    api = client()
+    with Store(tmp_path) as store:
+        run, cache = seed(store, 1)
+        previous = store.video("S0000000000")
+        previous["fetched_at"] = (utcnow() - timedelta(days=age_days)).isoformat()
+        store.save_video(previous)
+        original = previous["fetched_at"]
+        ids = ["S0000000000"] + [f"N{i:010d}" for i in range(49)]
+        api.playlistItems.return_value.list.return_value.execute.return_value = {
+            "items": [
+                {"contentDetails": {"videoId": v, "videoPublishedAt": utcnow().isoformat()}}
+                for v in ids
+            ],
+        }
+        api.videos.return_value.list.return_value.execute.return_value = {"items": []}
+        schedule_uploads(store, run, cache, 90)
+        for page in store.jobs(run["id"], "uploads:"):
+            if page["scope"] == "recent":
+                page["done"] = True
+                store.save_job(run["id"], page)
+        budget = AutomaticBudget(lambda *args: None)
+        uploads_step(store, run, api, budget, cache, 90, scheduled=True)
+        assert api.playlistItems.return_value.list.call_args.kwargs["maxResults"] == 50
+        retained = age_days < 30
+        assert api.videos.return_value.list.call_args.kwargs["id"].split(",") == (
+            ids[1:] if retained else ids
+        )
+        assert api.videos.return_value.list.call_count == 1
+        assert budget.stats["uploads_detail_cache_hits"] == int(retained)
+        if retained:
+            assert store.video(ids[0])["fetched_at"] == original
+        else:
+            assert store.video(ids[0])["fetched_at"] != original
+        assert all(store.video(v) is not None for v in ids)
 
 
 def test_legacy_90_day_cursor_is_transferred_without_restarting_playlist(tmp_path):
