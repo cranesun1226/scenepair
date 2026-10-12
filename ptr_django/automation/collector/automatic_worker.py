@@ -302,6 +302,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     next_schedule = utcnow()
     next_intake = utcnow()
     next_candidates = utcnow()
+    next_progress = utcnow()
     discovery_reason = ""
 
     def transmit(page):
@@ -778,9 +779,14 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     break
                 final = None
             if utcnow() >= next_schedule:
+                cache.set("collector-protocol:v3", True, days=30)
                 if options.get("channel_discovery_version") != 1:
                     extend_window(store, run, options, cache)
                 next_schedule = utcnow() + timedelta(hours=1)
+            if utcnow() >= next_progress:
+                _, analysis_pending, retrying = store.queue_totals(run["id"])
+                budget.stats.update(analysis_pending=analysis_pending, analysis_retrying=retrying)
+                next_progress = utcnow() + timedelta(seconds=30)
             if options.get("channel_discovery_version") == 1 and utcnow() >= next_candidates:
                 candidate_reason = collect_candidates(
                     store, run, remote, job, client, budget, cache
