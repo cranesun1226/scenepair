@@ -7,6 +7,8 @@ type Props = {
   categories?: HomeCategory[];
   legacyTopics?: { keyword: string; videos: number }[];
   loading: boolean;
+  error: string;
+  onRetry: () => void;
   topic: string;
   query: string;
   onSelect: (query: string, topic: string) => void;
@@ -17,6 +19,8 @@ export function HomeCategoryFilters({
   categories,
   legacyTopics,
   loading,
+  error,
+  onRetry,
   topic,
   query,
   onSelect,
@@ -111,6 +115,11 @@ export function HomeCategoryFilters({
             {loading ? "분야를 불러오는 중…" : "분야를 불러오지 못했어요"}
           </span>
         )}
+        {error ? (
+          <button className="inline-action" type="button" onClick={onRetry}>
+            분야 다시 불러오기
+          </button>
+        ) : null}
         {categories && (
           <button
             type="button"

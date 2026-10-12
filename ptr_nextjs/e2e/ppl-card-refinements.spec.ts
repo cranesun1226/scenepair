@@ -37,10 +37,7 @@ const video: PplVideo = {
 const home: CreatorHomeData = {
   updated_at: new Date().toISOString(),
   window_days: 7,
-  feed: { new_24h: 1, items: [video] },
-  brands: [],
-  new_brands: [],
-  keywords: { days: 7, sample: 1, minimum: 30, items: [] },
+  feed: { items: [video] },
 };
 
 test("홈 카드의 브랜드와 제품은 바로 보이고 광고 정보는 카드 크기를 바꾸지 않고 열린다", async ({

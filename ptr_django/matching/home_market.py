@@ -203,42 +203,39 @@ def category_counts(evidence):
     ]
 
 
-def market_data(evidence, *, user):
+def market_data(evidence, *, user, include_topics=True):
     from .home import visible_briefs
 
     now = timezone.now()
     brands = {}
     videos = set()
     channels = set()
-    dated = {}
     topics = defaultdict(set)
     spellings = defaultdict(set)
-    keyword_videos = set()
-    # 원문·조사 payload와 모델 인스턴스를 전부 만들지 않고 집계용 열만 읽는다.
-    for (
-        video_id,
-        entry_id,
-        published_on,
-        metadata_current,
-        keywords,
-        channel_id,
-        channel_available,
-        channel_expires_at,
-    ) in canonical_evidence(evidence).values_list(
+    fields = [
         "_video_id",
         "entry_id",
-        "visible_published_on",
         "metadata_current",
-        "automatic_context__keywords",
         "candidate__research_snapshot__channel_id",
         "candidate__research_snapshot__available",
         "candidate__research_snapshot__expires_at",
-    ):
+    ]
+    if include_topics:
+        fields.append("automatic_context__keywords")
+    # Current analysis needs totals/rankings only. Keyword rows are read solely
+    # for existing clients using the legacy combined/insights response.
+    for (
+        video_id,
+        entry_id,
+        metadata_current,
+        channel_id,
+        channel_available,
+        channel_expires_at,
+        *keyword_values,
+    ) in canonical_evidence(evidence).order_by().values_list(*fields):
         if not video_id:
             continue
         videos.add(video_id)
-        if published_on:
-            dated.setdefault(video_id, published_on)
         brand = brands.setdefault(
             entry_id,
             {
@@ -262,13 +259,13 @@ def market_data(evidence, *, user):
             brand["known"].add(video_id)
         else:
             brand["unknown"].add(video_id)
+        keywords = keyword_values[0] if keyword_values else []
         for word in keywords if metadata_current and isinstance(keywords, list) else []:
             key = keyword_key(word)
             if not key:
                 continue
             topics[key].add(video_id)
             spellings[key].add(word)
-            keyword_videos.add(video_id)
     rows = [
         {
             "entry_id": row["entry_id"],
@@ -296,32 +293,10 @@ def market_data(evidence, *, user):
             if row["entry_id"] in briefs
         ]
 
-    months = defaultdict(set)
-    for video_id, day in dated.items():
-        months[day.strftime("%Y-%m")].add(video_id)
-    keywords = sorted(
-        (
-            {
-                "keyword": min(
-                    (keyword_spelling(word) for word in spellings[key]),
-                    key=lambda word: (len(word), word.casefold(), word),
-                ),
-                "videos": len(found),
-            }
-            for key, found in topics.items()
-        ),
-        key=lambda row: (-row["videos"], row["keyword"]),
-    )[:12]
-    return {
+    result = {
         "videos": len(videos),
         "advertisers": len(brands),
         "channels": len(channels),
-        "published_from": min(dated.values()) if dated else None,
-        "published_to": max(dated.values()) if dated else None,
-        "undated_videos": len(videos - dated.keys()),
-        "keyword_videos": len(keyword_videos),
-        "brands": public_rows(by_channels[:5]),
-        "brands_by_videos": public_rows(by_videos[:5]),
         "rankings": {
             sort: {
                 "items": public_rows(ranked),
@@ -330,10 +305,25 @@ def market_data(evidence, *, user):
             }
             for sort, ranked in [("channels", by_channels), ("videos", by_videos)]
         },
-        "topics": keywords,
-        "categories": category_counts(evidence),
-        "category_version": CLASSIFICATION_VERSION,
-        "activity": [
-            {"month": month, "videos": len(found)} for month, found in sorted(months.items())
-        ],
     }
+    if include_topics:
+        result.update(
+            brands=public_rows(by_channels[:5]),
+            brands_by_videos=public_rows(by_videos[:5]),
+            topics=sorted(
+                (
+                    {
+                        "keyword": min(
+                            (keyword_spelling(word) for word in spellings[key]),
+                            key=lambda word: (len(word), word.casefold(), word),
+                        ),
+                        "videos": len(found),
+                    }
+                    for key, found in topics.items()
+                ),
+                key=lambda row: (-row["videos"], row["keyword"]),
+            )[:12],
+            categories=category_counts(evidence),
+            category_version=CLASSIFICATION_VERSION,
+        )
+    return result

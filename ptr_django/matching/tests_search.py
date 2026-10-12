@@ -318,7 +318,6 @@ class SearchTests(TestCase):
                 self.assertTrue(entries.exists())
 
     def test_video_search_and_weekly_keywords(self):
-        from .home import home_data
         from .search import weekly_keywords
 
         sun, (first,) = self.company("햇살화장품", [("EEEEEEEEEE1", "채널 마", self.today)])
@@ -340,7 +339,7 @@ class SearchTests(TestCase):
         self.assertEqual(ranked["sample"], 2)
         self.assertEqual(ranked["items"][0], {"keyword": "선크림", "videos": 2})
         # 표본이 기준보다 적으면 순위를 만들지 않는다.
-        self.assertEqual(home_data(self.user)["keywords"]["items"], [])
-        self.assertEqual(home_data(self.user)["keywords"]["sample"], 2)
+        self.assertEqual(weekly_keywords(entries, since)["items"], [])
+        self.assertEqual(weekly_keywords(entries, since)["sample"], 2)
         self.client.logout()
         self.assertEqual(self.client.get("/api/matching/videos/").status_code, 401)

@@ -5,7 +5,8 @@ import { readAdvertiserParams } from "./advertiser-params";
 export const DISCOVERY_CACHE_AGE = 60_000;
 export const INSIGHTS_CACHE_AGE = 300_000;
 export const HOME_FEED_PATH = "matching/home/?section=feed";
-export const HOME_INSIGHTS_PATH = "matching/home/?section=insights";
+export const HOME_INSIGHTS_PATH = "matching/home/?section=analysis";
+export const HOME_TOPICS_PATH = "matching/home/topics/";
 
 export function peekDiscovery<T>(path: string, scope: string, maxAge = DISCOVERY_CACHE_AGE) {
   return peekApi<T>(`/api/${path}`, { scope, maxAge });

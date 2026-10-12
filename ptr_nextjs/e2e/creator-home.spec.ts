@@ -41,7 +41,6 @@ async function homeFixture(page: Page) {
     updated_at: new Date().toISOString(),
     window_days: 7,
     feed: {
-      new_24h: 1,
       items: [
         {
           source: "YOUTUBE",
@@ -58,31 +57,19 @@ async function homeFixture(page: Page) {
         },
       ],
     },
-    brands: [{ advertiser, videos: 3, channels: 2, last_checked_on: today }],
-    new_brands: [{ advertiser, first_checked_on: today }],
-    keywords: {
-      days: 7,
-      sample: 40,
-      minimum: 30,
-      items: [
-        { keyword: "합성 선크림", videos: 12 },
-        { keyword: "가계부 앱", videos: 6 },
-      ],
-    },
   };
   data.market = {
     videos: 1,
-    published_from: today,
-    published_to: today,
-    undated_videos: 0,
-    keyword_videos: 1,
     brands: [{ advertiser, videos: 1, channels: 1, unknown_channel_videos: 0 }],
     brands_by_videos: [{ advertiser, videos: 1, channels: 1, unknown_channel_videos: 0 }],
     topics: [{ keyword: "합성 선크림", videos: 1 }],
-    activity: [{ month: today.slice(0, 7), videos: 1 }],
   };
   await page.route("**/api/matching/home/**", (route) =>
-    route.fulfill({ json: { ...data, total: data.market?.videos ?? data.feed.items.length } }),
+    new URL(route.request().url()).pathname.endsWith("/topics/")
+      ? route.fulfill({
+          json: { categories: data.market?.categories, topics: data.market?.topics },
+        })
+      : route.fulfill({ json: { ...data, total: data.market?.videos ?? data.feed.items.length } }),
   );
   return { brand, data };
 }
@@ -163,10 +150,13 @@ test("인플루언서는 홈에서 시작하고 유료광고 트렌드에서 제
 test("홈 상단은 제목만 두고 빈 검색은 안내한다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   const { data } = await homeFixture(page);
-  data.feed.new_24h = 0;
   data.feed.items[0].checked_on = "2026-10-01";
   await page.route("**/api/matching/home/**", (route) =>
-    route.fulfill({ json: { ...data, total: data.market?.videos ?? data.feed.items.length } }),
+    new URL(route.request().url()).pathname.endsWith("/topics/")
+      ? route.fulfill({
+          json: { categories: data.market?.categories, topics: data.market?.topics },
+        })
+      : route.fulfill({ json: { ...data, total: data.market?.videos ?? data.feed.items.length } }),
   );
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
@@ -216,14 +206,14 @@ test("존재하지 않는 대화 주소에서도 메뉴로 홈에 돌아간다",
 test("홈 집계가 실패해도 다시 불러올 수 있다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   let fail = true;
-  await page.route("**/api/matching/home/**", (route) =>
+  await page.route("**/api/matching/home/?section=feed", (route) =>
     fail ? route.fulfill({ status: 503, json: { error: "UNAVAILABLE" } }) : route.fallback(),
   );
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
   await expect(home.getByRole("alert")).toBeVisible();
   fail = false;
-  await home.getByRole("button", { name: "다시 불러오기" }).click();
+  await home.getByRole("button", { name: "다시 불러오기", exact: true }).click();
   await expect(home.getByRole("alert")).toHaveCount(0);
   await expect(home.getByRole("heading", { name: "유료광고 트렌드", exact: true })).toBeVisible();
 });
@@ -353,7 +343,11 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
     source_links: [],
   });
   await page.route("**/api/matching/home/**", (route) =>
-    route.fulfill({ json: { ...data, total: data.market?.videos ?? data.feed.items.length } }),
+    new URL(route.request().url()).pathname.endsWith("/topics/")
+      ? route.fulfill({
+          json: { categories: data.market?.categories, topics: data.market?.topics },
+        })
+      : route.fulfill({ json: { ...data, total: data.market?.videos ?? data.feed.items.length } }),
   );
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
@@ -436,7 +430,7 @@ test("더 보기 뒤 상세를 닫아도 추가 영상과 원래 버튼 초점�
 test("광고주 분석의 순위 기준과 선택 버튼 초점은 상세 복귀에서 유지된다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   const { data } = await homeFixture(page);
-  const current = { ...data.market!.brands[0], videos: 100, channels: 5 };
+  const current = { ...data.market!.brands![0], videos: 100, channels: 5 };
   const other = {
     advertiser: {
       ...current.advertiser,
@@ -499,7 +493,7 @@ test("분석이 늦어도 영상을 먼저 표시하고 홈 재방문은 요청 
     if (url.pathname === "/api/matching/home/" && url.searchParams.get("section") === "feed")
       feedRequests++;
   });
-  await page.route("**/api/matching/home/?section=insights", async (route) => {
+  await page.route("**/api/matching/home/?section=analysis", async (route) => {
     await insightsReady;
     await route.fallback();
   });
@@ -510,7 +504,7 @@ test("분석이 늦어도 영상을 먼저 표시하고 홈 재방문은 요청 
     await expect(home.locator(".home-card-title")).toHaveText("합성 홈 PPL 영상");
     const topics = home.getByRole("group", { name: "영상 주제" });
     await expect(topics.getByRole("button", { name: "전체", exact: true })).toBeVisible();
-    await expect(topics.getByRole("button", { name: "합성 선크림", exact: true })).toHaveCount(0);
+    await expect(topics.getByRole("button", { name: "합성 선크림", exact: true })).toBeVisible();
     firstVideoTop = (await home.locator(".home-card-media").first().boundingBox())!.y;
     const feed = home.getByRole("region", { name: "최근 PPL 영상" });
     await expect(feed.getByRole("status")).toHaveCount(0);
@@ -559,6 +553,127 @@ test("분석이 늦어도 영상을 먼저 표시하고 홈 재방문은 요청 
   });
   await expect(home.locator(".home-card-title")).toHaveText("합성 홈 PPL 영상");
   expect(feedRequests).toBe(1);
+});
+
+test("영상과 분석을 기다리지 않고 분야를 표시하고 필터링한다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  await page.goto("about:blank");
+  const { data } = await homeFixture(page);
+  const categories = [{ id: "beauty", label: "뷰티", videos: 1, channels: 1, default: true }];
+  let releaseFeed!: () => void;
+  const feedReady = new Promise<void>((resolve) => {
+    releaseFeed = resolve;
+  });
+  let feedFinished = false;
+  let analysisRequests = 0;
+  await page.route("**/api/matching/home/topics/", (route) =>
+    route.fulfill({ json: { categories, category_version: 1 } }),
+  );
+  await page.route("**/api/matching/home/?section=feed", async (route) => {
+    await feedReady;
+    feedFinished = true;
+    await route.fulfill({ json: { feed: data.feed, total: 1 } });
+  });
+  await page.route("**/api/matching/home/?section=analysis", (route) => {
+    analysisRequests++;
+    return route.fulfill({ status: 503, json: { error: "UNAVAILABLE" } });
+  });
+  await page.route(/\/api\/matching\/videos\/\?/, (route) =>
+    route.fulfill({ json: { videos: data.feed.items, total: 1 } }),
+  );
+  await page.goto(`${creatorUrl}/console`);
+  const home = page.getByRole("region", { name: "홈" });
+  const fields = home.getByRole("group", { name: "영상 주제" });
+  try {
+    await expect(fields.getByRole("button", { name: "뷰티", exact: true })).toBeEnabled();
+    expect(feedFinished).toBe(false);
+    expect(analysisRequests).toBe(0);
+    const mobileAnalysis = home.getByRole("button", { name: "광고주 분석 보기", exact: true });
+    if (await mobileAnalysis.isVisible()) await mobileAnalysis.click();
+    await expect(
+      page
+        .locator(".home-field-distribution:visible")
+        .getByRole("button", { name: "뷰티 1편", exact: true }),
+    ).toBeVisible();
+    await fields.getByRole("button", { name: "뷰티", exact: true }).click();
+    await expect(home.getByRole("heading", { name: "뷰티 PPL 영상", exact: true })).toBeVisible();
+    await expect(home.locator(".home-card-title")).toHaveText("합성 홈 PPL 영상");
+    expect(feedFinished).toBe(false);
+  } finally {
+    releaseFeed();
+  }
+  const reopenAnalysis = home.getByRole("button", { name: "광고주 분석 보기", exact: true });
+  if (await reopenAnalysis.isVisible()) await reopenAnalysis.click();
+  await expect(page.locator(".home-analysis:visible").getByRole("alert")).toBeVisible();
+  await expect(fields.getByRole("button", { name: "뷰티", exact: true })).toBeEnabled();
+  await expect(
+    page
+      .locator(".home-field-distribution:visible")
+      .getByRole("button", { name: "뷰티 1편", exact: true }),
+  ).toBeVisible();
+});
+
+test("분야 조회 실패는 영상과 분석을 유지하고 분야만 다시 요청한다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  await page.goto("about:blank");
+  const { data } = await homeFixture(page);
+  let feedRequests = 0;
+  let analysisRequests = 0;
+  let topicRequests = 0;
+  let topicsFail = true;
+  await page.route("**/api/matching/home/?section=feed", (route) => {
+    feedRequests++;
+    return route.fulfill({ json: { feed: data.feed, total: 1 } });
+  });
+  await page.route("**/api/matching/home/?section=analysis", (route) => {
+    analysisRequests++;
+    return route.fulfill({
+      json: { market: { videos: 1, advertisers: 1, channels: 1, rankings: {} } },
+    });
+  });
+  await page.route("**/api/matching/home/topics/", (route) => {
+    topicRequests++;
+    return topicsFail
+      ? route.fulfill({ status: 503, json: { error: "UNAVAILABLE" } })
+      : route.fulfill({
+          json: {
+            categories: [{ id: "beauty", label: "뷰티", videos: 1, channels: 1, default: true }],
+            category_version: 1,
+          },
+        });
+  });
+  await page.goto(`${creatorUrl}/console`);
+  const home = page.getByRole("region", { name: "홈" });
+  const fields = home.getByRole("group", { name: "영상 주제" });
+  await expect(home.locator(".home-card-title")).toHaveText("합성 홈 PPL 영상");
+  const mobileAnalysis = home.getByRole("button", { name: "광고주 분석 보기", exact: true });
+  if (await mobileAnalysis.isVisible()) await mobileAnalysis.click();
+  await expect(page.locator(".home-data-overview:visible")).toContainText("1편");
+  const before = { feedRequests, analysisRequests, topicRequests };
+  topicsFail = false;
+  await fields.getByRole("button", { name: "분야 다시 불러오기", exact: true }).click();
+  await expect(fields.getByRole("button", { name: "뷰티", exact: true })).toBeEnabled();
+  expect({ feedRequests, analysisRequests, topicRequests }).toEqual({
+    ...before,
+    topicRequests: before.topicRequests + 1,
+  });
+});
+
+test("이전 서버의 통합 분석 응답에서도 분야 필터를 유지한다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  const { data } = await homeFixture(page);
+  data.market!.categories = [
+    { id: "beauty", label: "뷰티", videos: 1, channels: 1, default: true },
+  ];
+  await page.route("**/api/matching/home/topics/", (route) =>
+    route.fulfill({ status: 404, json: { error: "NOT_FOUND" } }),
+  );
+  await page.goto(`${creatorUrl}/console`);
+  const fields = page.getByRole("region", { name: "홈" }).getByRole("group", { name: "영상 주제" });
+  await expect(fields.getByRole("button", { name: "뷰티", exact: true })).toBeEnabled();
+  await expect(fields.getByRole("button", { name: "분야 다시 불러오기", exact: true })).toHaveCount(
+    0,
+  );
 });
 
 test("접근 거절 뒤 보기 전환은 숨겨진 탐색 결과를 다시 노출하지 않는다", async ({ page }) => {
@@ -703,8 +818,14 @@ test("실제 API의 28개 분야를 펼치고 검색과 함께 적용한다", as
   await expect(home.locator(".home-card-title")).toHaveText("QA 분야 뷰티 영상");
   await page.goBack();
   await expect(home.locator(".home-card-title")).toHaveText("QA 분야 보험 영상");
-  await home.getByRole("textbox", { name: "광고주, 제품, 채널로 찾아보기" }).fill("없는 광고주");
-  await home.getByRole("button", { name: "검색", exact: true }).click();
+  await expect(fields.getByRole("button", { name: "보험", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const search = home.getByRole("textbox", { name: "광고주, 제품, 채널로 찾아보기" });
+  await search.fill("없는 광고주");
+  await expect(search).toHaveValue("없는 광고주");
+  await search.press("Enter");
   await expect(home.getByText(/일치하는 PPL 영상이 없어요/)).toBeVisible();
   await fields.getByRole("button", { name: "전체", exact: true }).click();
   expect(new URL(page.url()).searchParams.has("home_topic")).toBe(false);
@@ -789,7 +910,7 @@ test("광고주 순위를 반복해서 접고 펼쳐도 받은 페이지를 재�
   const { data } = await homeFixture(page);
   const items = Array.from({ length: 45 }, (_, index) => ({
     advertiser: {
-      ...data.market!.brands[0].advertiser,
+      ...data.market!.brands![0].advertiser,
       id: `rank-${index}`,
       name: `순위 광고주 ${index + 1}`,
     },

@@ -6,7 +6,7 @@
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
-from django.db.models import Case, Count, DateTimeField, F, Max, Min, Q, When
+from django.db.models import Case, DateTimeField, F, Q, When
 from django.db.models.functions import Cast, Coalesce
 from django.http import JsonResponse
 from django.utils import timezone
@@ -17,15 +17,13 @@ from creators.views import require_verified_creator
 
 from .advertisers import evidence_data, logo_url, visible_advertisers, visible_ppl_q
 from .api import surface_api
-from .home_market import market_data, ranking_page, topic_video_ids
+from .home_market import category_counts, market_data, ranking_page, topic_video_ids
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
 from .ppl import canonical_evidence, video_count, video_page_ids
-from .search import evidence_match_q, search_terms, title_visible_q, weekly_keywords
+from .search import evidence_match_q, search_terms, title_visible_q
 from .video_identity import canonical_video_id
 
 FEED_LIMIT = 9
-RANK_LIMIT = 5
-NEW_BRAND_LIMIT = 4
 WINDOW_DAYS = 7
 FEED_CANDIDATE_LIMIT = 128
 
@@ -187,20 +185,6 @@ def video_item(items, category=""):
     }
 
 
-def recent_confirmation(now):
-    """최근 24시간 확인. 확인일만 있는 근거는 오늘 확인한 경우만 센다."""
-    cut = now - timedelta(hours=24)
-    return (
-        Q(automatic_context__verified_at__gte=cut)
-        | Q(automatic_context__isnull=True, research_context__reviewed_at__gte=cut)
-        | Q(
-            automatic_context__isnull=True,
-            research_context__isnull=True,
-            checked_on__gte=timezone.localdate(now),
-        )
-    )
-
-
 def home_entries(user):
     # 공개 여부의 상관 서브쿼리는 요청당 한 번만 평가한다. 원문이나 계정 정보 없이
     # ID만 메모리에 두고 이후 영상/집계 쿼리가 동일한 공개 집합을 재사용한다.
@@ -245,23 +229,19 @@ def recent_home_feed(user):
     return feed_response(metadata, groups)
 
 
-def home_feed(evidence, now, *, user, cache_candidates=False):
+def home_feed(evidence, *, user, cache_candidates=False):
     from .home_candidates import current_video_groups, remember_candidates
 
-    counts = evidence.order_by().aggregate(
-        total=Count("_video_id", distinct=True),
-        recent=Count("_video_id", distinct=True, filter=recent_confirmation(now)),
-    )
+    total = video_count(evidence)
     metadata = {
         "updated_at": last_collection(),
         "window_days": WINDOW_DAYS,
-        "total": counts["total"],
-        "new_24h": counts["recent"],
+        "total": total,
     }
     # 선택한 기업이 집계 이후 비공개/탈퇴한 경우에도 원문 직전에 같은 정책을 검증한다.
     groups = current_video_groups(user, video_page_ids(evidence, limit=FEED_LIMIT))
     if cache_candidates:
-        metadata["has_more"] = bool(groups) and counts["total"] > len(groups)
+        metadata["has_more"] = bool(groups) and total > len(groups)
         remember_candidates(user, groups, metadata)
     return feed_response(metadata, groups)
 
@@ -269,61 +249,15 @@ def home_feed(evidence, now, *, user, cache_candidates=False):
 def feed_response(metadata, groups):
     return {
         **{key: value for key, value in metadata.items() if key != "new_24h"},
-        "feed": {
-            **({"new_24h": metadata["new_24h"]} if "new_24h" in metadata else {}),
-            "items": [video_item(items) for items in groups],
-        },
+        "feed": {"items": [video_item(items) for items in groups]},
     }
 
 
-def home_insights(entries, evidence, now, *, user):
-    since = timezone.localdate() - timedelta(days=WINDOW_DAYS - 1)
-    recent = Q(checked_on__gte=since)
-    ranked = list(
-        evidence.order_by()
-        .values("entry_id")
-        .annotate(
-            videos=Count("_video_id", filter=recent, distinct=True),
-            channels=Count("channel_name", filter=recent & ~Q(channel_name=""), distinct=True),
-            last_checked_on=Max("checked_on"),
-        )
-        .filter(videos__gt=0)
-        .order_by("-videos", "-channels", "-last_checked_on", "entry_id")[:RANK_LIMIT]
-    )
-    newcomers = list(
-        evidence.order_by()
-        .values("entry_id")
-        .annotate(first_checked_on=Min("checked_on"))
-        .filter(first_checked_on__gte=since)
-        .order_by("-first_checked_on", "-entry__published_at", "entry_id")[:NEW_BRAND_LIMIT]
-    )
-    briefs = visible_briefs(user, {row["entry_id"] for row in ranked + newcomers})
-    return {
-        "market": market_data(evidence, user=user),
-        "brands": [
-            {
-                "advertiser": briefs[row["entry_id"]],
-                "videos": row["videos"],
-                "channels": row["channels"],
-                "last_checked_on": row["last_checked_on"],
-            }
-            for row in ranked
-            if row["entry_id"] in briefs
-        ],
-        "keywords": {
-            "days": WINDOW_DAYS,
-            **weekly_keywords(entries, now - timedelta(days=WINDOW_DAYS)),
-        },
-        "new_brands": [
-            {"advertiser": briefs[row["entry_id"]], "first_checked_on": row["first_checked_on"]}
-            for row in newcomers
-            if row["entry_id"] in briefs
-        ],
-    }
+def home_insights(evidence, *, user, include_topics=False):
+    return {"market": market_data(evidence, user=user, include_topics=include_topics)}
 
 
 def home_data(user, section=""):
-    now = timezone.now()
     if section == "feed":
         from .home_candidates import current_candidates
 
@@ -335,13 +269,19 @@ def home_data(user, section=""):
             return recent
     entries = home_entries(user)
     evidence = canonical_evidence(feed_evidence(entries))
+    if section == "topics":
+        return {
+            "categories": category_counts(evidence),
+            "category_version": CLASSIFICATION_VERSION,
+        }
     if section == "feed":
-        return home_feed(evidence, now, user=user, cache_candidates=True)
-    if section == "insights":
-        return home_insights(entries, evidence, now, user=user)
+        return home_feed(evidence, user=user, cache_candidates=True)
+    if section in {"analysis", "insights"}:
+        # Existing open clients still request insights and read its topic fields.
+        return home_insights(evidence, user=user, include_topics=section == "insights")
     return {
-        **home_feed(evidence, now, user=user),
-        **home_insights(entries, evidence, now, user=user),
+        **home_feed(evidence, user=user),
+        **home_insights(evidence, user=user, include_topics=True),
     }
 
 
@@ -350,6 +290,13 @@ def home_data(user, section=""):
 def home_view(request):
     require_verified_creator(request.user)
     return JsonResponse(home_data(request.user, request.GET.get("section", "")))
+
+
+@surface_api("creator")
+@require_GET
+def home_topics_view(request):
+    require_verified_creator(request.user)
+    return JsonResponse(home_data(request.user, "topics"))
 
 
 @surface_api("creator")
