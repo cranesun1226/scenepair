@@ -281,9 +281,7 @@ def test_ninety_day_boundary_and_language_all_and_deduplication(tmp_path):
         )
 
 
-def test_api_circuit_closes_after_three_execute_units_probe_and_success_reset(
-    tmp_path, monkeypatch
-):
+def test_api_failure_cools_its_resource_then_probes_and_success_resets(tmp_path, monkeypatch):
     clock = [utcnow()]
     monkeypatch.setattr(automatic_limits, "utcnow", lambda: clock[0])
     monkeypatch.setattr("automation.collector.research.time.sleep", lambda _: None)
@@ -293,20 +291,19 @@ def test_api_circuit_closes_after_three_execute_units_probe_and_success_reset(
         cache, budget = AutomaticCache(store), AutomaticBudget(lambda *args: None)
         budget.bind_cache(cache)
         limited = LimitedClient(client, budget)
-        for _ in range(3):
-            with pytest.raises(APIError, match="network_error") as caught:
-                execute(limited.search().list())
-            assert caught.value.diagnostics["category"] == "timeout"
+        with pytest.raises(APIError, match="network_error") as caught:
+            execute(limited.search().list())
+        assert caught.value.diagnostics["category"] == "timeout"
         with pytest.raises(APIError, match="circuit_open"):
             execute(limited.search().list())
-        assert client.search.return_value.list.return_value.execute.call_count == 9
+        assert client.search.return_value.list.return_value.execute.call_count == 3
         assert execute(limited.videos().list())["items"] == []
-        clock[0] += timedelta(minutes=6)
+        clock[0] += timedelta(minutes=16)
         with pytest.raises(APIError, match="network_error"):
             execute(limited.search().list())
         state = cache.get("youtube-circuit:search")
-        assert datetime.fromisoformat(state["retry_at"]) == clock[0] + timedelta(minutes=30)
-        clock[0] += timedelta(minutes=31)
+        assert datetime.fromisoformat(state["retry_at"]) == clock[0] + timedelta(minutes=15)
+        clock[0] += timedelta(minutes=16)
         client.search.return_value.list.return_value.execute.side_effect = None
         execute(limited.search().list())
         assert cache.get("youtube-circuit:search") is None

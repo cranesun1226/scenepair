@@ -192,8 +192,6 @@ class ResearchLLM:
         if not self.key:
             raise LLMError("llm_not_configured")
         encoded = json.dumps(data, ensure_ascii=False)
-        if len(encoded) > 150000:
-            raise LLMError("llm_input_too_large")
         output_limit = (data.get("previous_attempt") or {}).get("output_token_limit", 6500)
         if type(output_limit) is not int:
             output_limit = 6500
@@ -281,6 +279,7 @@ class ResearchLLM:
             if response.status_code == 404:
                 raise LLMError("llm_model_unavailable")
             if response.status_code in {402, 429}:
+                measurement["executed"] = False
                 try:
                     code = result.get("error", {}).get("code", "")
                 except (ValueError, AttributeError):

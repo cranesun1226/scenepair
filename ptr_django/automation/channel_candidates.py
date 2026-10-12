@@ -53,13 +53,23 @@ def register(rows, source, *, limit=500):
 
 
 @transaction.atomic
-def claim_channels():
+def claim_channels(limit=50, exclude=()):
+    # channels.list의 ID 묶음 크기에 맞춘 전송 단위이며 총 수집 상한이 아니다.
+    if type(limit) is not int or not 1 <= limit <= 50:
+        raise ValidationError("채널 전송 단위를 확인해 주세요.")
+    if (
+        not isinstance(exclude, (list, tuple))
+        or len(exclude) > 50
+        or any(not isinstance(c, str) or not CHANNEL_ID.fullmatch(c) for c in exclude)
+    ):
+        raise ValidationError("진행 중 채널 식별자를 확인해 주세요.")
     now = timezone.now()
     rows = list(
         YouTubeChannelCandidate.objects.select_for_update(skip_locked=True)
-        .filter(language_hint="ko", next_scan_at__lte=now)
+        .filter(language_hint__in=("ko", "unknown"), next_scan_at__lte=now)
         .filter(Q(claim_until__isnull=True) | Q(claim_until__lte=now))
-        .order_by("priority", "next_scan_at", "channel_id")[:20]
+        .exclude(channel_id__in=exclude)
+        .order_by("priority", "next_scan_at", "channel_id")[:limit]
     )
     for row in rows:
         row.claim_token = uuid.uuid4()

@@ -42,7 +42,7 @@ def enqueue(queue, count=2):
             queue.run_id, {"key": f"page{i}", "records": [request["record"]], "done": False}
         )
         queue.enqueue({"key": f"page{i}"}, request, ("test", {}, {"type": "object"}))
-    group = queue.group()
+    group = queue.building_group()
     group["created"] = (utcnow() - timedelta(minutes=1)).isoformat()
     queue.save(group)
 
@@ -279,3 +279,55 @@ def test_unexecuted_provider_failure_holds_bulk_without_realtime_cost(tmp_path, 
             }
         )
         assert not queue.can_enqueue()
+
+
+def test_multiple_batches_submit_while_previous_is_processing(tmp_path, monkeypatch):
+    submitted = []
+
+    def handler(request):
+        if request.method == "POST" and request.url.path == "/v1/files":
+            return httpx.Response(200, json={"id": f"file{len(submitted)}"})
+        if request.method == "POST":
+            submitted.append(json.loads(request.content)["metadata"]["porturun_batch_key"])
+            return httpx.Response(200, json={"id": f"batch{len(submitted)}"})
+        return httpx.Response(200, json={"status": "in_progress"})
+
+    monkeypatch.setenv("RESEARCH_BATCH_SIZE", "2000")
+    with Store(tmp_path) as store:
+        queue, ledger, stage = batch(store, monkeypatch, handler)
+        enqueue(queue, count=1)
+        queue.tick()
+        assert queue.can_enqueue()
+        req = {
+            "record": {**record(), "published_at": (utcnow() - timedelta(days=2)).isoformat()},
+            "context": {"fingerprint": "second", "purpose": "initial", "attempt": 1},
+        }
+        store.save_job(queue.run_id, {"key": "second", "records": [req["record"]], "done": False})
+        queue.enqueue({"key": "second"}, req, ("test", {}, {"type": "object"}))
+        group = queue.building_group()
+        group["created"] = (utcnow() - timedelta(minutes=1)).isoformat()
+        queue.save(group)
+        queue.next_poll = 0
+        queue.tick()
+        assert len(submitted) == 2 and len(set(submitted)) == 2
+        assert store.connection.execute("SELECT count(*) FROM llm_batch_groups").fetchone()[0] == 2
+        assert ledger.dispatches("second") == 1
+        stage.assert_not_called()
+
+
+def test_provider_rejection_does_not_exhaust_paid_attempts(tmp_path, monkeypatch):
+    def handler(request):
+        if request.url.path == "/v1/files":
+            return httpx.Response(200, json={"id": "input"})
+        return httpx.Response(429)
+
+    with Store(tmp_path) as store:
+        queue, ledger, stage = batch(store, monkeypatch, handler)
+        for _ in range(5):
+            queue.cache.set("batch-disabled", {}, days=0)
+            enqueue(queue, count=1)
+            queue.next_poll = 0
+            queue.tick()
+            assert ledger.dispatches("fingerprint0") == 0
+            assert str(stage.call_args.args[0].error) == "llm_rate_limited"
+        assert store.connection.execute("SELECT count(*) FROM llm_calls").fetchone()[0] == 5

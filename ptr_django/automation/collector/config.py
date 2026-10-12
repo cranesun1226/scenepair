@@ -17,6 +17,6 @@ def load_settings() -> Settings:
 
 def analysis_concurrency():
     value = int(os.getenv("RESEARCH_ANALYSIS_CONCURRENCY", "1"))
-    if not 1 <= value <= 8:
-        raise ValueError("분석 동시성은 1~8이어야 합니다.")
+    if value < 1:
+        raise ValueError("분석 동시성은 양수여야 합니다.")
     return value

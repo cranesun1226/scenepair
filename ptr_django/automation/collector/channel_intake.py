@@ -1,4 +1,4 @@
-"""서버가 배정한 최대 20개 채널만 uploads 단계에 투입한다."""
+"""배정 채널을 uploads에 투입하며 완료한 슬롯을 계속 보충한다."""
 
 import re
 from datetime import datetime, timedelta
@@ -12,15 +12,26 @@ def collect_candidates(store, run, remote, job, client, budget, cache):
     rows = cache.get("channel-intake:v1") or []
     now = utcnow()
     credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
-    if not rows:
+    if len(rows) < 50:
         wait = cache.get("channel-intake-wait")
-        if wait and datetime.fromisoformat(wait["until"]) > now:
-            return ""
-        response = remote.post("channel-candidates", credentials)
-        rows = response.get("channels", [])
-        if not isinstance(rows, list) or len(rows) > 20:
-            raise ValueError("invalid_channel_feed")
-        for row in rows:
+        waiting = wait and datetime.fromisoformat(wait["until"]) > now
+        incoming = []
+        if not waiting:
+            response = remote.post(
+                "channel-candidates",
+                {
+                    **credentials,
+                    "limit": 50 - len(rows),
+                    "exclude": [r["channel_id"] for r in rows],
+                },
+            )
+            cache.set(
+                "channel-backfill-pending", response.get("backfill_pending", False) is True, days=30
+            )
+            incoming = response.get("channels", [])
+            if not isinstance(incoming, list) or len(incoming) > 50 - len(rows):
+                raise ValueError("invalid_channel_feed")
+        for row in incoming:
             if (
                 not isinstance(row, dict)
                 or not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", row.get("channel_id", ""))
@@ -39,13 +50,15 @@ def collect_candidates(store, run, remote, job, client, budget, cache):
             epoch = str(int(now.timestamp()) // 86400) if row["scope"] == "recent" else "initial:90"
             row["page_key"] = "uploads:" + channel + ":" + row["scope"] + ":" + epoch
             row["visited_at"] = ""
+        rows.extend(incoming)
         cache.set("channel-intake:v1", rows, days=30)
-        if not rows:
+        if not incoming and not waiting:
             cache.set(
                 "channel-intake-wait", {"until": (now + timedelta(minutes=5)).isoformat()}, days=1
             )
-            return ""
-    # 신규 후보의 uploads ID는 한 번에 최대 20개 조회한다.
+    if not rows:
+        return ""
+    # channels.list의 제공자 묶음 규격으로 uploads ID를 조회한다.
     uploads_step(
         store,
         run,
@@ -84,6 +97,8 @@ def collect_candidates(store, run, remote, job, client, budget, cache):
         )
         rows.remove(row)
         cache.set("channel-intake:v1", rows, days=30)
+        if not rows:
+            cache.set("channel-intake-wait", {}, days=0)
         budget.stats["channel_seed_completed"] = budget.stats.get("channel_seed_completed", 0) + 1
     budget.stats["channel_seed_inflight"] = len(rows)
     return reason

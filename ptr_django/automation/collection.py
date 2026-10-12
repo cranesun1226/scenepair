@@ -347,7 +347,18 @@ def internal_view(request, operation):
                 from .channel_candidates import claim_channels, complete_channel, register
 
                 if operation == "channel-candidates":
-                    return JsonResponse({"channels": claim_channels()})
+                    from .models import YouTubeChannelCandidate
+
+                    channels = claim_channels(body.get("limit", 50), body.get("exclude", []))
+                    pending = (
+                        YouTubeChannelCandidate.objects.filter(
+                            language_hint__in=("ko", "unknown"),
+                            last_backfill_at__isnull=True,
+                        )
+                        .exclude(status="UNAVAILABLE")
+                        .exists()
+                    )
+                    return JsonResponse({"channels": channels, "backfill_pending": pending})
                 if operation == "discovered-channels":
                     return JsonResponse(
                         {"accepted": register(body.get("channels"), "youtube-search", limit=50)}

@@ -46,6 +46,7 @@ def clean_measurement(value):
             "source_format",
         )
     }
+    cleaned["executed"] = value.get("executed") if type(value.get("executed")) is bool else None
     for name in ("attempt", "http_status", "requested_output_tokens"):
         number = value.get(name)
         cleaned[name] = number if type(number) is int and number >= 0 else None
@@ -209,10 +210,16 @@ class CallLedger:
             else None
         )
         value["estimated_cost"] = estimated_cost(value, PRICE_BOOK)
-        self.db.execute(
-            "UPDATE llm_calls SET payload=? WHERE id=?", (json.dumps(value), value["call_id"])
-        )
-        self.db.commit()
+        with self.db:
+            self.db.execute(
+                "UPDATE llm_calls SET payload=? WHERE id=?", (json.dumps(value), value["call_id"])
+            )
+            if value["executed"] is False:
+                # 명시적으로 실행 전 거부된 요청은 유료 분석 재시도 기회를 소모하지 않는다.
+                self.db.execute(
+                    "UPDATE analysis_limits SET dispatches=max(0,dispatches-1) WHERE fingerprint=?",
+                    (value["fingerprint"],),
+                )
         return True
 
     def totals(self, *, since="", fingerprint=None):

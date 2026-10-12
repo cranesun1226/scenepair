@@ -36,8 +36,6 @@ class RateGate:
         now = self.clock()
         while self.events and self.events[0][0] <= now - 60:
             self.events.popleft()
-        if len(self.limits) < 2:
-            return inflight == 0
         if inflight >= self.concurrency:
             return False
         demand = {
@@ -45,16 +43,19 @@ class RateGate:
             "tokens": sum(event[1] for event in self.events) + tokens,
         }
         for kind, value in demand.items():
-            if value > max(1, self.limits[kind] * 0.8):
+            limit = self.limits.get(kind)
+            if limit and kind == "tokens" and tokens > limit:
+                # 로컬 토큰 추정만으로 영구 거절하지 않는다. 단독 요청으로 제공자가 판정한다.
+                if inflight:
+                    return False
+                continue
+            if limit and value > limit:
                 return False
             remaining = self.remaining.get(kind)
             requested = 1 if kind == "requests" else tokens
             if remaining and now < remaining[1] and requested > remaining[0]:
                 return False
         return True
-
-    def oversized(self, tokens):
-        return "tokens" in self.limits and tokens > self.limits["tokens"] * 0.8
 
     def dispatched(self, tokens):
         now = self.clock()

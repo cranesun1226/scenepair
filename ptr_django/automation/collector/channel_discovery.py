@@ -85,6 +85,7 @@ def search_channels(store, run, client, budget, remote, job, cache):
             "discovered-channels",
             {"job_id": job["id"], "lease_token": job["lease_token"], "channels": page["channels"]},
         )
+        cache.set("channel-intake-wait", {}, days=0)
         budget.stats["channel_search_results"] = budget.stats.get(
             "channel_search_results", 0
         ) + len(page["channels"])
