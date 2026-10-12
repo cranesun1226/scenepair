@@ -14,9 +14,34 @@ KINDS = {"PROMOTION", "PAID", "AFFILIATE", "RETAILER", "SELF_PROMO", "UNKNOWN"}
 PUBLIC_KINDS = {"PROMOTION", "PAID"}
 ALIAS_KINDS = {"SERVICE_ALIAS", "BRAND_PRODUCT", "SAME_ENTITY"}
 URL_PATTERN = re.compile(r"https?://[^\s<>\"'`]+", re.I)
+PAID_DISCLOSURE = re.compile(
+    r"유료\s*광고|유료\s*협찬|광고\s*포함|paid\s+(?:promotion|partnership)|#ad\b", re.I
+)
+
+
+def title_evidence(record):
+    if record.get("title_source_version", 1) != 1:
+        return False
+    title = record.get("title", "")
+    if not isinstance(title, str) or record.get("paid_promotion") is not True:
+        return False
+    if re.search(r"\bvs\b|비교|논란|뉴스", title, re.I):
+        return False
+    if re.search(r"광고.{0,12}(?:아니|없|미포함)|(?:not|no)\s+(?:a\s+)?paid", title, re.I):
+        return False
+    return bool(
+        re.search(
+            r"\[\s*유료\s*광고\s*\]|#유료광고\b|유료\s*광고(?:를)?\s*포함|"
+            r"(?:^|\s)유료\s*광고\s*$|paid\s+partnership|#ad\b",
+            title,
+            re.I,
+        )
+    )
 
 
 def youtube_source(record, field):
+    if field == "title" and title_evidence(record):
+        return record["title"]
     if field == "description":
         value = record.get("description", "")
         return value if isinstance(value, str) else None
@@ -138,7 +163,16 @@ def extract_source_links(record):
 
 def name_in_text(name, text):
     suffix = r"(?=(?:으로부터|로부터|에서는|입니다|이라고|이라는|이에요|예요|이다|에서|에게|으로|부터|까지|은|는|이|가|을|를|의|와|과|로|도|만)?(?:$|[^\w]))"
-    return bool(re.search(r"(?<!\w)" + re.escape(canonical(name)) + suffix, canonical(text)))
+    normalized = canonical(text)
+    if re.search(r"(?<!\w)" + re.escape(canonical(name)) + suffix, normalized):
+        return True
+    # 광고 고지 해시태그만 허용한다. 브랜드A를 브랜드AB에서 회수하지 않는다.
+    return bool(
+        re.search(
+            r"(?<!\w)#" + re.escape(canonical(name)) + r"(?:유료광고|광고|협찬)(?=$|[^\w])",
+            normalized,
+        )
+    )
 
 
 def grounded_text(record, name, field, excerpt):
@@ -172,6 +206,8 @@ def product_in_source(record, product):
     if not product:
         return True
     fields = ["description"]
+    if title_evidence(record):
+        fields.append("title")
     sources = record.get("supplemental_sources", [])
     if isinstance(sources, list):
         fields.extend("creator_comment:" + str(i) for i in range(len(sources)))
@@ -198,6 +234,8 @@ def validate_video_advertisers(record, items, *, diagnostics=None):
         if not isinstance(item, dict) or not required.issubset(item):
             raise ValueError("invalid_advertiser")
         name, kind = item["name"], item["kind"]
+        if item["source_field"] == "title" and kind != "PAID":
+            raise ValueError("unconfirmed_title_relationship")
         if kind not in KINDS or not isinstance(item["product"], str) or len(item["product"]) > 300:
             raise ValueError("invalid_advertiser")
         grounded_text(record, name, item["source_field"], item["excerpt"])

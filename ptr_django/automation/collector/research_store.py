@@ -44,6 +44,10 @@ class Store:
             CREATE TABLE IF NOT EXISTS analysis_limits (
                 fingerprint TEXT PRIMARY KEY, dispatches INTEGER NOT NULL DEFAULT 0,
                 payload TEXT NOT NULL DEFAULT '{}');
+            CREATE TABLE IF NOT EXISTS supply_funnel (
+                video_id TEXT NOT NULL, stage TEXT NOT NULL, state TEXT NOT NULL,
+                reason TEXT NOT NULL, fetched_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+                PRIMARY KEY(video_id,stage));
             CREATE INDEX IF NOT EXISTS llm_calls_fingerprint ON llm_calls(fingerprint);
             CREATE TABLE IF NOT EXISTS job_queue (
                 run_id TEXT NOT NULL, key TEXT NOT NULL, sequence INTEGER NOT NULL,
@@ -261,6 +265,7 @@ class Store:
 
     def purge(self):
         cutoff = (utcnow() - timedelta(days=30)).isoformat()
+        self.connection.execute("DELETE FROM supply_funnel WHERE expires_at<=?", (stamp(),))
         if self.connection.execute(
             "SELECT name FROM sqlite_master WHERE name='automatic_cache'"
         ).fetchone():

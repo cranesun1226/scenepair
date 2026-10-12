@@ -15,6 +15,7 @@ import httpx
 from automation.collector import config
 from automation.collector.research import APIError
 from automation.collector.research_store import Store, stamp
+from automation.collector.supply_funnel import LOCAL_SUPPLY_COUNTERS
 from automation.collector.youtube_client import build_client
 from automation.ppl_policy import POLICY_VERSION
 
@@ -174,6 +175,11 @@ def capabilities():
     }
 
 
+def public_progress(stats):
+    """추가 로컬 진단은 이전 서버의 정수 heartbeat 계약에 섞지 않는다."""
+    return {key: value for key, value in stats.items() if key not in LOCAL_SUPPLY_COUNTERS}
+
+
 def process(
     remote, job, directory, settings, client_factory=build_client, *, purged_directories=()
 ):
@@ -198,8 +204,8 @@ def process(
                 "uploads_backfill_completed",
                 "uploads_backfill_pending",
             }
-            values = {**baseline, "analysis_inflight": 0}
-            for key, value in stats.items():
+            values = {**public_progress(baseline), "analysis_inflight": 0}
+            for key, value in public_progress(stats).items():
                 previous = baseline.get(key, 0)
                 values[key] = (
                     value

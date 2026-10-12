@@ -3,10 +3,11 @@
 import json
 from datetime import datetime, timedelta
 
-from automation.automatic_contract import korean_video
+from automation.automatic_contract import video_language
 from automation.collector.automatic_discovery import enqueue, failed_page, ready, save_scan
 from automation.collector.research import APIError, details, execute
 from automation.collector.research_store import utcnow
+from automation.collector.supply_funnel import record_intake
 
 
 def fresh_playlist(meta):
@@ -17,12 +18,13 @@ def fresh_playlist(meta):
 
 def seed_channels(store, cache, run=None):
     channels = set()
+    language = (run or {}).get("collection_options", {}).get("target_language", "ko")
     for (payload,) in store.connection.execute("SELECT payload FROM videos"):
         record = json.loads(payload)
         if (
             record.get("available")
             and record.get("paid_promotion") is True
-            and korean_video(record)
+            and (language == "all" or video_language(record) != "outside")
             and record.get("channel_id")
         ):
             channels.add(record["channel_id"])
@@ -244,12 +246,14 @@ def uploads_step(store, run, client, budget, cache, days, channels=None, schedul
         budget.stats["uploads_detail_cache_hits"] = (
             budget.stats.get("uploads_detail_cache_hits", 0) + len(page["ids"]) - len(missing)
         )
+        options = run.get("collection_options", {})
+        record_intake(store, records, "uploads", options, budget.stats)
         records = [
             r
             for r in records
             if r.get("available")
             and r.get("paid_promotion") is True
-            and korean_video(r)
+            and (options.get("target_language", "ko") == "all" or video_language(r) != "outside")
             and (
                 not r.get("published_at")
                 or datetime.fromisoformat(r["published_at"].replace("Z", "+00:00"))

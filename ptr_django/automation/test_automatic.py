@@ -112,6 +112,7 @@ class AutomaticTests(TestCase):
         self.assertEqual(
             supply_totals(CollectionBatch.objects.filter(job=self.job)),
             {
+                "newly_acquired_videos": 2,
                 "newly_public_videos": 2,
                 "updated_public_videos": 0,
                 "new_relations": 2,
@@ -326,7 +327,8 @@ class AutomaticTests(TestCase):
         next_body["result"]["advertisers"] = []
         ingest(self.job, next_body)
         original.refresh_from_db()
-        self.assertFalse(original.active)
+        # 정상 빈 판정도 미식별 상태다. 동일한 원문 근거는 원래 기한까지 보존한다.
+        self.assertTrue(original.active)
 
     def test_partial_analysis_does_not_keep_now_ineligible_relation(self):
         ingest(self.job, self.payload())
@@ -336,6 +338,64 @@ class AutomaticTests(TestCase):
         body["result"]["diagnostics"] = {"rejected_count": 1}
         ingest(self.job, body)
         self.assertFalse(AutomaticEvidence.objects.get().active)
+
+    def test_acquired_unidentified_video_has_its_own_idempotent_supply_count(self):
+        body = self.payload()
+        body["result"]["advertisers"] = []
+        body["result"]["reason"] = "advertiser_unidentified"
+        counts = ingest(self.job, body)
+        self.assertEqual((counts["newly_acquired_videos"], counts["newly_public_videos"]), (1, 0))
+        self.assertEqual(ingest(self.job, body), counts)
+        self.assertEqual(CollectionBatch.objects.count(), 1)
+        next_body = self.payload()
+        next_counts = ingest(self.job, next_body)
+        self.assertEqual(
+            (next_counts["newly_acquired_videos"], next_counts["newly_public_videos"]), (0, 1)
+        )
+
+    def test_explicit_paid_title_is_visible_and_ambiguous_title_is_rejected(self):
+        from matching.advertisers import public_advertiser_ids
+
+        body = self.payload()
+        body["result"]["record"].update(title="브랜드A [유료광고]", description="")
+        body["result"]["advertisers"][0].update(
+            source_field="title", excerpt="브랜드A [유료광고]", kind="PAID", link_indexes=[]
+        )
+        ingest(self.job, body)
+        self.assertEqual(
+            list(public_advertiser_ids().values_list("pk", flat=True)),
+            [AutomaticBrand.objects.get().company_id],
+        )
+        ambiguous = self.payload("TITLEVIDEO1")
+        ambiguous["result"]["record"].update(
+            title="브랜드A 브랜드B 비교 [유료광고]", description=""
+        )
+        ambiguous["result"]["advertisers"][0].update(
+            source_field="title",
+            excerpt=ambiguous["result"]["record"]["title"],
+            kind="PAID",
+            link_indexes=[],
+        )
+        with self.assertRaises(ValidationError):
+            ingest(self.job, ambiguous)
+
+    def test_description_first_partial_preserves_unchanged_omitted_brand(self):
+        ingest(self.job, self.payload())
+        original = AutomaticEvidence.objects.get()
+        expires, verified = original.expires_at, original.verified_at
+        body = self.payload()
+        body["result"]["advertisers"] = []
+        body["result"]["diagnostics"] = {"comments": {"scope": "deferred"}}
+        ingest(self.job, body)
+        original.refresh_from_db()
+        self.assertTrue(original.active)
+        self.assertEqual((original.expires_at, original.verified_at), (expires, verified))
+        body = self.payload()
+        body["result"]["record"]["description"] = "홍보 원문이 삭제됐습니다."
+        body["result"]["advertisers"] = []
+        ingest(self.job, body)
+        original.refresh_from_db()
+        self.assertFalse(original.active)
 
     def test_partial_reclassification_replaces_only_accounted_advertiser(self):
         first = self.payload()

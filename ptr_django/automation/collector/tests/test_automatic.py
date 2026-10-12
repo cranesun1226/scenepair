@@ -415,6 +415,7 @@ def test_comments_quota_still_analyzes_saved_description_and_retries_source(tmp_
     from automation.collector import automatic_worker
 
     monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    monkeypatch.setattr(automatic_worker, "needs_comment_probe", lambda *args: True)
     llm, _ = model([raw()])
     monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)
     monkeypatch.setattr(automatic_worker, "creator_comments", lambda *args: ([], ["quotaExceeded"]))

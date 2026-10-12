@@ -252,3 +252,47 @@ def test_handoff_stats_add_counters_but_replace_live_gauges(tmp_path, monkeypatc
     assert reported[-1]["analysis_pending"] == 3
     assert reported[-1]["analysis_inflight"] == 0
     assert reported[-1]["analysis_peak_inflight"] == 8
+
+
+def test_new_supply_diagnostics_keep_existing_server_heartbeat_and_finish_contract(
+    tmp_path, monkeypatch
+):
+    from pathlib import Path
+
+    from automation.collector import automatic_worker, server_worker
+
+    monkeypatch.setattr(
+        server_worker,
+        "Path",
+        lambda value: (
+            tmp_path / "progress" if str(value) == "/tmp/collector-progress" else Path(value)
+        ),
+    )
+
+    def runner(remote, job, store, client, budget, pulse):
+        budget.stats.update(
+            llm_calls=2,
+            supply_funnel=[{"videos": 1}],
+            search_eligible=3,
+            detail_cache_hits=2,
+            recovery_scheduled=1,
+        )
+        pulse(budget.stats, {"run_id": "existing-checkpoint"})
+        return "PARTIAL", "analysis_pending"
+
+    monkeypatch.setattr(automatic_worker, "run_automatic", runner)
+    remote = Mock()
+    remote.post.return_value = {"stop": False}
+    process(
+        remote,
+        {"kind": "automatic", "id": "auto-job", "lease_token": "lease", "stats": {"llm_calls": 5}},
+        tmp_path,
+        SimpleNamespace(youtube_api_key="synthetic"),
+        lambda key: Mock(),
+    )
+    for call in remote.post.call_args_list:
+        body = call.args[1]
+        if call.args[0] in {"heartbeat", "finish"}:
+            assert body["stats"]["llm_calls"] == 7
+            assert all(type(v) is int for v in body["stats"].values())
+            assert "supply_funnel" not in body["stats"] and "search_eligible" not in body["stats"]

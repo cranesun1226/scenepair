@@ -204,6 +204,8 @@ def claim(automatic_capabilities=None):
         job.save()
         return None
     job.options.update(version=VERSION, advertiser_identity_version=VERSION, refresh_feed_version=1)
+    if job.kind == "automatic":
+        job.options["title_source_version"] = 1
     job.status, job.lease_token = "RUNNING", uuid.uuid4()
     job.lease_until = now + timedelta(seconds=LEASE_SECONDS)
     job.save()

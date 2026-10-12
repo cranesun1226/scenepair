@@ -3,8 +3,10 @@
 from datetime import datetime, timedelta
 
 from automation.automatic_contract import fingerprint
-from automation.collector.research import APIError, details, execute
+from automation.collector.research import APIError, execute
 from automation.collector.research_store import utcnow
+from automation.collector.source_details import cached_details
+from automation.collector.supply_funnel import record_intake
 
 ORDERS = ("date", "relevance", "viewCount")
 SCOPES = ("recent", "month", "archive")
@@ -23,6 +25,19 @@ def resumable_reason(error):
 
 
 def save_scan(store, run, scan, cache=None):
+    if scan["done"] and not scan.get("completed_at"):
+        now = utcnow()
+        scan["completed_at"] = now.isoformat()
+        scan["rescan_at"] = (
+            now
+            + timedelta(
+                hours=6
+                if scan.get("scope") == "recent"
+                else 24
+                if scan.get("scope") == "month"
+                else 168
+            )
+        ).isoformat()
     store.save_job(run["id"], scan)
     if cache is not None and scan.get("persistent"):
         # 완료 기록에는 API pageToken/ID를 보존하지 않는다.
@@ -43,6 +58,8 @@ def save_scan(store, run, scan, cache=None):
                     "persistent",
                     "superseded",
                     "expired_window",
+                    "completed_at",
+                    "rescan_at",
                 }
             }
             if scan["done"]
@@ -95,9 +112,30 @@ def extend_window(store, run, options, cache=None):
         for order in ORDERS:
             epoch = generation if scope == "recent" else "backfill"
             key = f"scan:{scope}:{order}:{since.isoformat()}:{epoch}:{language}"
-            if key in existing:
+            scan = store.job(run["id"], key) if key in existing else None
+            scan = scan or (cache.get("discovery:" + key) if cache else None)
+            if scan and scan["done"] and not scan.get("expired_window"):
+                extended = scope == "recent" and datetime.fromisoformat(scan["until"]) < until
+                due = not scan.get("rescan_at") or datetime.fromisoformat(scan["rescan_at"]) <= now
+                if extended or due:
+                    scan = {
+                        "key": key,
+                        "since": max(
+                            since, datetime.fromisoformat(scan["until"]) - timedelta(minutes=5)
+                        ).isoformat()
+                        if extended
+                        else since.isoformat(),
+                        "until": until.isoformat(),
+                        "scope": scope,
+                        "order": order,
+                        "generation": epoch,
+                        "language": language,
+                        "persistent": True,
+                        "done": False,
+                        "rescan": True,
+                    }
+            if key in existing and scan and scan["done"]:
                 continue
-            scan = cache.get("discovery:" + key) if cache else None
             scan = scan or {
                 "key": key,
                 "since": max(since, now - timedelta(hours=48)).isoformat()
@@ -112,12 +150,12 @@ def extend_window(store, run, options, cache=None):
                 "done": False,
             }
             store.save_job(run["id"], scan)
-    # 지난 최신 탐색은 확보한 IDs를 처리하고 미확보 다음 페이지를 중지한다.
+    # 세대가 바뀌어도 아직 기간 안의 다음 페이지를 버리지 않는다.
     for page in store.jobs(run["id"], "scan:"):
         if (
             page["key"].startswith("scan:")
             and page.get("scope") == "recent"
-            and page.get("generation") != generation
+            and datetime.fromisoformat(page["until"]) <= cutoff
             and not page.get("ids")
         ):
             page.update(done=True, superseded=True)
@@ -131,7 +169,11 @@ def enqueue(store, run, records, budget):
     for record in records:
         key = "analysis:" + record["video_id"]
         queued = store.job(run["id"], key)
-        previous = store.video(record["video_id"])
+        previous = (
+            (queued or {}).get("records", [None])[0]
+            if (queued or {}).get("records")
+            else store.video(record["video_id"])
+        )
         store.save_video(record)
         if queued is None:
             queued = {"key": key, "records": [record], "index": 0, "done": False}
@@ -144,14 +186,26 @@ def enqueue(store, run, records, budget):
                 {
                     k: v
                     for k, v in previous.items()
-                    if k not in {"fetched_at", "discovery", "supplemental_sources"}
+                    if k
+                    not in {
+                        "fetched_at",
+                        "discovery",
+                        "supplemental_sources",
+                        "title_source_version",
+                    }
                 }
             )
             == fingerprint(
                 {
                     k: v
                     for k, v in record.items()
-                    if k not in {"fetched_at", "discovery", "supplemental_sources"}
+                    if k
+                    not in {
+                        "fetched_at",
+                        "discovery",
+                        "supplemental_sources",
+                        "title_source_version",
+                    }
                 }
             )
         ):
@@ -263,7 +317,16 @@ def discover(store, run, client, budget, heartbeat, options=None, cache=None):
             scan["next_token"] = response.get("nextPageToken")
             scan["source_fetched_at"] = utcnow().isoformat()
             save_scan(store, run, scan, cache)
-        records = details(client, scan["ids"], [scan["key"]]) if scan["ids"] else []
+        previous_ids = {video_id for video_id in scan["ids"] if store.video(video_id)}
+        records = (
+            cached_details(store, client, scan["ids"], [scan["key"]], budget.stats)
+            if scan["ids"]
+            else []
+        )
+        order = scan.get("order", "viewCount")
+        counter = "search_new_ids_" + order
+        budget.stats[counter] = budget.stats.get(counter, 0) + len(set(scan["ids"]) - previous_ids)
+        record_intake(store, records, "search", options or {}, budget.stats)
         # 검색 색인에서 기간 밖 결과가 반환되어도 신규 발굴 범위를 지킨다.
         records = [
             r

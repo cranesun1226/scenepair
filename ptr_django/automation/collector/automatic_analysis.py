@@ -8,7 +8,9 @@ from automation.collector.automatic_llm import LLMError
 from automation.collector.automatic_usage import MAX_DISPATCHES, CallLedger
 from automation.collector.research_store import utcnow
 from automation.youtube_advertiser_contract import (
+    PAID_DISCLOSURE,
     extract_source_links,
+    title_evidence,
     validate_video_advertisers,
     youtube_source,
 )
@@ -46,7 +48,7 @@ def analysis_fingerprint(record, version):
             record.get("title"),
             record.get("description"),
             [
-                {k: v for k, v in s.items() if k != "checked_at"}
+                {k: v for k, v in s.items() if k not in {"checked_at", "text_offset"}}
                 for s in record.get("supplemental_sources", [])
             ],
             MODEL,
@@ -64,11 +66,15 @@ def valid_sources(record, sources):
     ]
 
 
-def cached_comments(record, cache, fetch, blocked_reason=""):
+def cached_comments(record, cache, fetch, blocked_reason="", *, expanded=False):
     key = "comments:" + record["video_id"]
     previous = cache.get(key) or {}
     previous_sources = valid_sources(record, previous.get("sources", []))
-    if previous and datetime.fromisoformat(previous["next_at"]) > utcnow():
+    if (
+        previous
+        and datetime.fromisoformat(previous["next_at"]) > utcnow()
+        and (not expanded or previous.get("expanded"))
+    ):
         return previous_sources, previous.get("errors", []), previous["next_at"]
     if blocked_reason:
         # YouTube가 막혀도 확보한 원문으로 판정한다. 기존 댓글/시각을 지우거나 갱신하지 않는다.
@@ -77,13 +83,18 @@ def cached_comments(record, cache, fetch, blocked_reason=""):
     sources, errors = fetch()
     sources = valid_sources(record, sources)
     if set(errors) & TRANSIENT_SOURCES and previous_sources:
-        sources = previous_sources
+        preserved = {fingerprint([s.get("comment_id"), s.get("text")]): s for s in previous_sources}
+        for source in sources:
+            preserved.setdefault(
+                fingerprint([source.get("comment_id"), source.get("text")]), source
+            )
+        sources = list(preserved.values())[:4]
     delay = timedelta(hours=1) if set(errors) & TRANSIENT_SOURCES else timedelta(days=1)
     next_at = (utcnow() + delay).isoformat()
     pause = cache.get("youtube-pause:other") if "quotaExceeded" in errors else None
     if pause:
         next_at = min(next_at, pause["retry_at"])
-    value = {"sources": sources, "errors": errors, "next_at": next_at}
+    value = {"sources": sources, "errors": errors, "next_at": next_at, "expanded": expanded}
     # 만료 뒤 일시 실패의 fallback도 원래 댓글 확인 기한 내에서만 사용할 수 있다.
     cache.set(key, value, days=relation_retention_days({**record, "supplemental_sources": sources}))
     return sources, errors, next_at
@@ -95,7 +106,7 @@ def canonical_sources(record):
         enumerate(original),
         key=lambda p: (
             p[1].get("comment_id", ""),
-            fingerprint({k: v for k, v in p[1].items() if k != "checked_at"}),
+            fingerprint({k: v for k, v in p[1].items() if k not in {"checked_at", "text_offset"}}),
         ),
     )
     record["supplemental_sources"] = [s for _, s in ordered]
@@ -115,6 +126,73 @@ def revalidate(record, analyzed, remap=None, link_remap=None):
                     source.get("source_field"), source.get("source_field")
                 )
     value["advertisers"] = validate_video_advertisers(record, value["advertisers"])
+    return value
+
+
+def completed_result(record, cache, store, version):
+    """원장과 유효 결과가 완료된 지문은 댓글 표본·보정에 다시 넣지 않는다."""
+    current = copy.deepcopy(record)
+    canonical_sources(current)
+    key = analysis_fingerprint(current, version)
+    state = {**(cache.get("analysis-state:" + key) or {}), **CallLedger(store).state(key)}
+    if state.get("repair_pending") or state.get("batch_pending"):
+        return None
+    value = (
+        state.get("repair_result") or state.get("initial_result") or cache.get("advertisers:" + key)
+    )
+    if value is None:
+        return None
+    from automation.collector.candidate_recovery import recovery_reason
+
+    if recovery_reason(current, {**state, "initial_result": value}, {"target_language": "all"}):
+        return None
+    try:
+        return revalidate(current, value)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def preserve_verified(previous_record, record, previous, current):
+    """추가 댓글 재판정도 같은 원문에서 유효한 이전 관계를 보존한다."""
+    remap = {}
+    for index, source in enumerate(previous_record.get("supplemental_sources", [])):
+        for new_index, new_source in enumerate(record.get("supplemental_sources", [])):
+            if source.get("comment_id") == new_source.get("comment_id") and source.get(
+                "text"
+            ) == new_source.get("text"):
+                remap[f"creator_comment:{index}"] = f"creator_comment:{new_index}"
+                break
+    old_links, new_links = extract_source_links(previous_record), extract_source_links(record)
+    link_remap = {}
+    for index, link in enumerate(old_links):
+        for new_index, new_link in enumerate(new_links):
+            if (
+                link["url"] == new_link["url"]
+                and remap.get(link["source_field"], link["source_field"])
+                == new_link["source_field"]
+            ):
+                link_remap[index] = new_index
+                break
+    retained = []
+    for item in previous["advertisers"]:
+        field = item["source_field"]
+        if youtube_source(previous_record, field) != youtube_source(
+            record, remap.get(field, field)
+        ):
+            continue
+        try:
+            retained.extend(
+                revalidate(record, {"advertisers": [item]}, remap, link_remap)["advertisers"]
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+    merged = {}
+    for item in [*retained, *current["advertisers"]]:
+        merged.setdefault(
+            fingerprint([item["name"], item["source_field"], item["link_indexes"]]), item
+        )
+    value = copy.deepcopy(current)
+    value["advertisers"] = list(merged.values())[:50]
     return value
 
 
@@ -175,6 +253,23 @@ def evaluate_steps(record, page, llm, cache, store, stats, version):
     if not state and page.get("validation_feedback"):
         state = {"legacy_attempts_unknown": True, "repair_pending": True}
     existing = state.get("repair_result") or state.get("initial_result")
+    from automation.collector.candidate_recovery import hashtag_rejection
+
+    suspicious_empty = (
+        existing is not None
+        and not existing.get("advertisers")
+        and (ledger.dispatches(key) > 0 or legacy is not None)
+        and (PAID_DISCLOSURE.search(record.get("description", "")) or title_evidence(record))
+    )
+    # 같은 지문·원장을 이어서 한 번만 복구한다. 정상·Batch·실패/미확인 호출은 건드리지 않는다.
+    recoverable_hashtag = existing is not None and hashtag_rejection(record, existing)
+    if (
+        (suspicious_empty and not state.get("repair_completed") or recoverable_hashtag)
+        and not state.get("recovery_attempted")
+        and not state.get("terminal_reason")
+        and not state.get("batch_pending")
+    ):
+        state.update(repair_pending=True, recovery_attempted=True)
     if existing is None and (
         state.get("repair_completed")
         or state.get("initial_completed")
@@ -290,8 +385,17 @@ def evaluate_steps(record, page, llm, cache, store, stats, version):
     reasons = set(value.get("diagnostics", {}).get("rejected_reasons", []))
     rejected = value.get("diagnostics", {}).get("rejected_count", 0)
     state["repair_pending"] = bool(
-        purpose == "initial" and rejected and (not reasons or reasons - MINOR_REJECTIONS)
+        purpose == "initial"
+        and (
+            rejected
+            and (not reasons or reasons - MINOR_REJECTIONS)
+            or not value["advertisers"]
+            and ledger.dispatches(key) > 0
+            and (PAID_DISCLOSURE.search(record.get("description", "")) or title_evidence(record))
+        )
     )
+    if state["repair_pending"] and not value["advertisers"]:
+        state["recovery_attempted"] = True
     state["dispatch_attempts"] = ledger.dispatches(key)
     save_state()
     cache.set("advertisers:" + key, value, days=relation_retention_days(record))

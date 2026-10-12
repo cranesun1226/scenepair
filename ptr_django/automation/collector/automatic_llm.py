@@ -18,6 +18,7 @@ from automation.youtube_advertiser_contract import (
     extract_source_links,
     normalize_advertisers,
     product_in_source,
+    title_evidence,
     validate_video_advertisers,
     youtube_source,
 )
@@ -75,6 +76,7 @@ def object_schema(properties):
 
 TEXT = {"type": "string"}
 GUIDANCE = (
+    "title 구간은 명시적 유료광고 고지가 있는 제목만 제공된다. 제목의 대상도 개별 판단하며 광고 대상임이 명확할 때만 PAID로 선택한다. 비교·리뷰의 다른 브랜드에 고지를 옮기지 않는다. "
     "영상의 YouTube 유료광고 표시가 true다. 설명과 작성 채널을 확인한 제작자 댓글의 모든 홍보 대상을 회수한다. "
     "브랜드·제품·서비스·지원기관의 실제 원문 이름을 name에 쓴다. 법인명을 조사하거나 이름을 번역·확장하지 않는다. "
     "name은 원문에 명시된 고유 명칭이며 그 앞뒤의 일반 상품군 설명·시즌·혜택·구매·가입 유도 문구를 이름에 붙이지 않는다. "
@@ -103,6 +105,9 @@ def source_segments(record):
         for i, source in enumerate(sources)
         if isinstance(source, dict) and source.get("kind") == "creator_comment"
     ]
+    # 기존 설명/댓글의 source_id를 바꾸지 않고 제목 근거를 뒤에 추가한다.
+    if title_evidence(record):
+        fields.append("title")
     result = []
     for field in fields:
         text = youtube_source(record, field)
