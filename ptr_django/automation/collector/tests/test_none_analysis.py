@@ -321,10 +321,15 @@ def test_initial_channel_uploads_finish_before_search_and_new_analysis(tmp_path,
     def intake(store, run, remote, job, client, budget, cache):
         events.append("uploads")
         cache.set("channel-backfill-pending", events.count("uploads") < 3)
-        budget.stats["discovery_steps"] = budget.stats.get("discovery_steps", 0) + 1
+        if events.count("uploads") < 3:
+            budget.stats["discovery_steps"] = budget.stats.get("discovery_steps", 0) + 1
         return ""
 
     monkeypatch.setattr(automatic_worker, "collect_candidates", intake)
+    for name in ("schedule_refresh", "refresh_step"):
+        monkeypatch.setattr(
+            automatic_worker, name, lambda *args, name=name: events.append(name) or ""
+        )
     monkeypatch.setattr(
         automatic_worker, "search_channels", lambda *args: events.append("search") or ""
     )
@@ -346,5 +351,7 @@ def test_initial_channel_uploads_finish_before_search_and_new_analysis(tmp_path,
                 remote, job, store, Mock(), AutomaticBudget(pulse), pulse
             )
         assert events[:3] == ["uploads"] * 3
+        assert events.index("schedule_refresh") > 2
+        assert events.index("refresh_step") > 2
         assert "search" in events and len(calls) == 1
     llm.client.close()
