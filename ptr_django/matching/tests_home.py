@@ -868,3 +868,82 @@ class HomeTests(TestCase):
         self.assertEqual(
             self.client.get("/api/matching/videos/?topic=category:insurance").json()["total"], 0
         )
+
+    def test_ready_category_results_and_next_page_do_not_call_the_classifier(self):
+        entry, automatic = self.observed_company()
+        automatic.product = "선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.keywords = ["선크림"]
+        automatic.save()
+        self.company("함께 등장한 광고주", [("OBSERVE0001", "제작자", self.today)])
+        with (
+            patch("matching.home_market.classify_relation", side_effect=AssertionError),
+            patch("matching.home.classify_relation", side_effect=AssertionError),
+        ):
+            counts = self.client.get("/api/matching/home/?section=insights").json()["market"][
+                "categories"
+            ]
+            self.assertEqual(next(row for row in counts if row["id"] == "beauty")["videos"], 1)
+            first = self.client.get("/api/matching/videos/?topic=category:beauty&limit=1").json()
+            self.assertEqual((first["total"], len(first["videos"])), (1, 1))
+            self.assertEqual(first["videos"][0]["advertiser"]["id"], str(entry.pk))
+            self.assertEqual(len(first["videos"][0]["advertisers"]), 2)
+            last = self.client.get(
+                "/api/matching/videos/?topic=category:beauty&limit=1&offset=1"
+            ).json()
+            self.assertEqual((last["total"], last["videos"]), (1, []))
+
+    def test_changed_relation_fallback_only_classifies_the_changed_inputs(self):
+        from automation.models import AutomaticEvidence
+        from automation.ppl_categories import classify_relation
+
+        _, automatic = self.observed_company()
+        automatic.product = " 선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.save()
+        AutomaticEvidence.objects.filter(pk=automatic.pk).update(
+            product="맞춤형 보험", excerpt="영상에서 나온 이름 맞춤형 보험 광고"
+        )
+        with patch("matching.home_market.classify_relation", wraps=classify_relation) as classify:
+            response = self.client.get("/api/matching/videos/?topic=category:insurance")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["total"], 1)
+            self.assertEqual(classify.call_count, 1)
+        self.assertEqual(
+            self.client.get("/api/matching/videos/?topic=category:beauty").json()["total"], 0
+        )
+
+    def test_category_counts_merge_pending_and_ready_relations_without_duplicates(self):
+        from automation.models import AutomaticBrand, AutomaticEvidence
+
+        from .home import feed_evidence, home_entries
+        from .home_market import category_counts
+
+        entry, automatic = self.observed_company()
+        automatic.product = "선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.save()
+        other_entry, other = self.company("별도 광고주", [("OBSERVE0001", "제작자", self.today)])
+        other[0].candidate = automatic.candidate
+        other[0].save(update_fields=["candidate"])
+        brand = AutomaticBrand.objects.create(
+            company=other_entry,
+            identity_key="independent-category-fixture",
+            brand=other_entry.name,
+            verified_at=automatic.verified_at,
+            expires_at=automatic.expires_at,
+        )
+        AutomaticEvidence.objects.create(
+            evidence=other[0],
+            candidate=automatic.candidate,
+            brand=brand,
+            product="세럼",
+            excerpt="영상에서 나온 이름 세럼 광고",
+            verified_at=automatic.verified_at,
+            expires_at=automatic.expires_at,
+        )
+        # The video/channel overlaps, but this relation has an independent source input.
+        AutomaticEvidence.objects.filter(pk=automatic.pk).update(product="선 크림")
+        rows = category_counts(feed_evidence(home_entries(self.user)))
+        beauty = next(row for row in rows if row["id"] == "beauty")
+        self.assertEqual((beauty["videos"], beauty["channels"]), (1, 1))

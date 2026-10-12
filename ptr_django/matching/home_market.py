@@ -2,11 +2,17 @@
 
 from collections import defaultdict
 
-from django.db.models import Count, Q
+from django.db.models import Count, F, Q
 from django.utils import timezone
 
 from automation.automatic_contract import keyword_key
-from automation.ppl_categories import CATEGORIES, CATEGORY_IDS, PREFIX, classify_relation
+from automation.ppl_categories import (
+    CATEGORIES,
+    CATEGORY_IDS,
+    CLASSIFICATION_VERSION,
+    PREFIX,
+    classify_relation,
+)
 
 from .ppl import canonical_evidence
 from .search import keyword_spelling
@@ -68,9 +74,11 @@ def topic_video_ids(evidence, topic):
         category = topic[len(PREFIX) :]
         if category not in CATEGORY_IDS:
             return set()
-        return {
+        # Old slots and bulk writes mark only changed inputs unclassified. Preserve
+        # their results without rereading/reclassifying the ready public dataset.
+        pending = {
             row[0]
-            for row in category_relations(evidence)
+            for row in category_relations(unclassified_relations(evidence))
             if category
             in classify_relation(
                 product=row[1],
@@ -80,6 +88,22 @@ def topic_video_ids(evidence, topic):
                 promoted_names=row[5] or [],
             )
         }
+        matched = evidence.filter(
+            metadata_current=True,
+            automatic_context__category_version=CLASSIFICATION_VERSION,
+            automatic_context__category_rows__category=category,
+        )
+        if pending:
+            matched = evidence.filter(
+                Q(
+                    metadata_current=True,
+                    automatic_context__category_version=CLASSIFICATION_VERSION,
+                    automatic_context__category_rows__category=category,
+                )
+                | Q(_video_id__in=pending)
+            )
+        # SQL subquery: do not materialize all matching video IDs in Python.
+        return matched.order_by().values_list("_video_id", flat=True)
     key = keyword_key(topic)
     return {
         video_id
@@ -109,10 +133,38 @@ def category_relations(evidence):
     )
 
 
+def unclassified_relations(evidence):
+    return evidence.filter(metadata_current=True, automatic_context__isnull=False).exclude(
+        automatic_context__category_version=CLASSIFICATION_VERSION
+    )
+
+
 def category_counts(evidence):
+    current = canonical_evidence(evidence).filter(
+        metadata_current=True,
+        automatic_context__category_version=CLASSIFICATION_VERSION,
+        automatic_context__category_rows__isnull=False,
+    )
+    counts = {
+        row["category"]: row
+        for row in current.order_by()
+        .values(category=F("automatic_context__category_rows__category"))
+        .annotate(
+            videos=Count("_video_id", distinct=True),
+            channels=Count(
+                "candidate__research_snapshot__channel_id",
+                filter=~Q(candidate__research_snapshot__channel_id=""),
+                distinct=True,
+            ),
+        )
+    }
+    # A changed relation may share its video/channel with another ready relation.
+    # Merge only these small overlap sets, preserving distinct-count semantics.
     videos = defaultdict(set)
     channels = defaultdict(set)
-    for video_id, product, keywords, excerpt, brand, names, channel in category_relations(evidence):
+    for video_id, product, keywords, excerpt, brand, names, channel in category_relations(
+        unclassified_relations(evidence)
+    ):
         for category in classify_relation(
             product=product or "",
             keywords=keywords or [],
@@ -123,13 +175,29 @@ def category_counts(evidence):
             videos[category].add(video_id)
             if channel:
                 channels[category].add(channel)
+    for category, pending_videos in videos.items():
+        pending_channels = channels[category]
+        overlaps = current.filter(
+            automatic_context__category_rows__category=category,
+        ).filter(
+            Q(_video_id__in=pending_videos)
+            | Q(candidate__research_snapshot__channel_id__in=pending_channels)
+        )
+        existing = list(
+            overlaps.order_by()
+            .values_list("_video_id", "candidate__research_snapshot__channel_id")
+            .distinct()
+        )
+        row = counts.setdefault(category, {"videos": 0, "channels": 0})
+        row["videos"] += len(pending_videos - {video_id for video_id, _ in existing})
+        row["channels"] += len(pending_channels - {channel for _, channel in existing})
     return [
         {
             "id": row["id"],
             "label": row["label"],
             "default": row["default"],
-            "videos": len(videos[row["id"]]),
-            "channels": len(channels[row["id"]]),
+            "videos": counts.get(row["id"], {}).get("videos", 0),
+            "channels": counts.get(row["id"], {}).get("channels", 0),
         }
         for row in CATEGORIES
     ]
@@ -264,7 +332,7 @@ def market_data(evidence, *, user):
         },
         "topics": keywords,
         "categories": category_counts(evidence),
-        "category_version": 1,
+        "category_version": CLASSIFICATION_VERSION,
         "activity": [
             {"month": month, "videos": len(found)} for month, found in sorted(months.items())
         ],

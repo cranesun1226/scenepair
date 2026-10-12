@@ -12,7 +12,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
-from automation.ppl_categories import PREFIX, classify_relation
+from automation.ppl_categories import CLASSIFICATION_VERSION, PREFIX, classify_relation
 from creators.views import require_verified_creator
 
 from .advertisers import evidence_data, logo_url, visible_advertisers, visible_ppl_q
@@ -104,6 +104,7 @@ def feed_evidence(entries=None):
             "automatic_context__keywords",
             "automatic_context__source_links",
             "automatic_context__promoted_names",
+            "automatic_context__category_version",
         )
         # 자동 확인은 검증 시각, 사람 검수는 검수 시각, 그 밖에는 확인일로 정렬한다.
         .annotate(
@@ -131,6 +132,8 @@ def video_item(items, category=""):
 
         def matches(item):
             automatic = getattr(item, "automatic_context", None)
+            if automatic and automatic.category_version == CLASSIFICATION_VERSION:
+                return bool(item.metadata_current and item.category_match)
             return bool(
                 item.metadata_current
                 and automatic
@@ -388,15 +391,13 @@ def video_search_view(request):
         matched_topic = topic_video_ids(evidence, topic)
         evidence = evidence.filter(_video_id__in=matched_topic)
     total = video_count(evidence)
+    category = topic[len(PREFIX) :] if topic.startswith(PREFIX) else ""
     groups = current_video_groups(
-        request.user, video_page_ids(evidence, offset=offset, limit=limit)
+        request.user, video_page_ids(evidence, offset=offset, limit=limit), category=category
     )
     return JsonResponse(
         {
-            "videos": [
-                video_item(items, topic[len(PREFIX) :] if topic.startswith(PREFIX) else "")
-                for items in groups
-            ],
+            "videos": [video_item(items, category) for items in groups],
             "total": total,
             "limit": limit,
             "offset": offset,

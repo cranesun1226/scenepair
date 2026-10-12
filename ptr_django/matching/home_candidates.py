@@ -3,6 +3,10 @@
 from collections import defaultdict
 
 from django.core.cache import cache
+from django.db.models import Exists, OuterRef
+
+from automation.models import AutomaticEvidenceCategory
+from automation.ppl_categories import CLASSIFICATION_VERSION
 
 from .advertisers import visible_advertisers
 from .models import CompanyAdvertisingEvidence
@@ -30,7 +34,7 @@ def remember_candidates(user, groups, metadata):
         pass
 
 
-def current_video_groups(user, video_ids):
+def current_video_groups(user, video_ids, *, category=""):
     """선택 영상에 새로 추가된 관계까지 포함해 공개 정책과 원문을 다시 조회한다."""
     from .home import feed_evidence
 
@@ -48,11 +52,22 @@ def current_video_groups(user, video_ids):
         summary=True, entry_ids={entry_id for _, entry_id in candidates}
     ).exclude(linked_business__user=user)
     groups = defaultdict(list)
-    for item in (
+    selected = (
         feed_evidence(entries)
         .filter(pk__in=[pk for pk, _ in candidates])
         .annotate(_video_id=CanonicalVideoId(identity.corrections))
-    ):
+    )
+    if category:
+        selected = selected.annotate(
+            category_match=Exists(
+                AutomaticEvidenceCategory.objects.filter(
+                    evidence__evidence_id=OuterRef("pk"),
+                    evidence__category_version=CLASSIFICATION_VERSION,
+                    category=category,
+                )
+            )
+        )
+    for item in selected:
         groups[item._video_id].append(item)
     return [groups[video_id] for video_id in video_ids if groups[video_id]]
 

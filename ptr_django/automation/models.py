@@ -1,7 +1,7 @@
 import uuid
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.db.models import JSONField, Value
 from django.utils import timezone
 
@@ -204,6 +204,15 @@ class AutomaticBrand(models.Model):
     verified_at = models.DateTimeField()
     expires_at = models.DateTimeField()
 
+    def save(self, *args, **kwargs):
+        from .ppl_projection import refresh_categories
+
+        using = kwargs.get("using") or self._state.db or "default"
+        with transaction.atomic(using=using):
+            super().save(*args, **kwargs)
+            # The DB invalidates only relations whose classification input changed.
+            refresh_categories(brand_id=self.pk, using=using)
+
 
 class AutomaticIdentityAnchor(models.Model):
     """원문 없이 관측 홍보명·안내 범위의 식별 digest만 이어 간다. 소유권 증명이 아니다."""
@@ -252,11 +261,46 @@ class AutomaticEvidence(models.Model):
     verified_at = models.DateTimeField()
     expires_at = models.DateTimeField()
     active = models.BooleanField(default=True)
+    category_version = models.PositiveSmallIntegerField(
+        default=0, db_default=0, db_index=True, editable=False
+    )
+
+    def save(self, *args, **kwargs):
+        from .ppl_categories import CLASSIFICATION_VERSION
+        from .ppl_projection import refresh_categories
+
+        if kwargs.get("update_fields") is not None and not kwargs["update_fields"]:
+            return super().save(*args, **kwargs)
+        if self._state.adding:
+            self.category_version = 0
+        using = kwargs.get("using") or self._state.db or "default"
+        with transaction.atomic(using=using):
+            super().save(*args, **kwargs)
+            refresh_categories(evidence_ids=[self.pk], using=using)
+            self.category_version = CLASSIFICATION_VERSION
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["candidate", "brand"], name="automatic_one_video_brand")
         ]
+
+
+class AutomaticEvidenceCategory(models.Model):
+    """Rebuildable product fields; stores no source text or inferred company industry."""
+
+    evidence = models.ForeignKey(
+        AutomaticEvidence, on_delete=models.CASCADE, related_name="category_rows"
+    )
+    category = models.CharField(max_length=32)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(
+                fields=["evidence", "category"], name="automatic_evidence_category_once"
+            )
+        ]
+        indexes = [models.Index(fields=["category", "evidence"], name="automatic_category_lookup")]
 
 
 class AutomaticDecision(models.Model):

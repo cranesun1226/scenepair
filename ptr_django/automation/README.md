@@ -34,6 +34,8 @@ just check-automation
 
 API 원문·댓글·자동 판정·발췌·이름·링크와 외부 복사본은 원래 조회 시각부터 30일 내 갱신하거나 정리한다. 서버 worker가 로컬 만료를, Django worker가 서비스 사본 만료를 처리한다. 수동 검수·공식 기업·로고·감사·거래는 별도로 보존한다. `just advertiser --mode purge`는 로컬 만료 자료를 실제 삭제하는 명령이다.
 
+주제 분류는 광고 관계 저장 시 계산해 별도 행으로 보관한다. 기존 관계는 마이그레이션에서 채우며, 원문·제품·키워드·홍보명·브랜드명 변경은 DB에서 해당 결과만 무효화한다. 이전 슬롯이나 일괄 쓰기로 무효화된 관계도 조회 시 같은 분류 규칙으로 처리한다. `just manage refresh_ppl_categories`로 변경된 관계를 다시 저장할 수 있다. 분류 규칙을 바꿀 때는 `CLASSIFICATION_VERSION`을 올리고 이 재계산을 데이터 마이그레이션에 포함한다. 공개·만료 판단은 조회 시 기존 정책을 계속 적용한다.
+
 구현 계약은 [automatic_contract.py](automatic_contract.py), 판정은 [automatic_llm.py](collector/automatic_llm.py), 공개는 [automatic_services.py](automatic_services.py), 실행은 [server_worker.py](collector/server_worker.py)에 있다. 버전·호출 한도·응답 schema·재시도 수치는 코드에서 확인한다.
 
 ## 검증
