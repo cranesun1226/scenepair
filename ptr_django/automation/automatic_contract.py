@@ -7,7 +7,6 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 
 MODEL = "gpt-6-luna"
-MAX_CREATOR_SOURCES = 8
 MAX_CREATOR_TEXT = 10000
 
 
@@ -64,7 +63,7 @@ def relation_source(record, field):
         return None
     sources = record.get("supplemental_sources", [])
     index = int(match[2])
-    if not isinstance(sources, list) or len(sources) > MAX_CREATOR_SOURCES or index >= len(sources):
+    if not isinstance(sources, list) or index >= len(sources):
         return None
     source = sources[index]
     if not isinstance(source, dict) or source.get("kind") != match[1]:

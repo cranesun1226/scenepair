@@ -3,7 +3,7 @@
 import copy
 from datetime import datetime, timedelta
 
-from automation.automatic_contract import MAX_CREATOR_SOURCES, MODEL, fingerprint
+from automation.automatic_contract import MODEL, fingerprint
 from automation.collector.automatic_llm import LLMError
 from automation.collector.automatic_usage import MAX_DISPATCHES, CallLedger
 from automation.collector.research_store import utcnow
@@ -21,6 +21,7 @@ MINOR_REJECTIONS = {
     "invalid_advertiser_links",
 }
 TRANSIENT_SOURCES = {
+    "source_scan_pending",
     "quotaExceeded",
     "dailyLimitExceeded",
     "network_error",
@@ -89,10 +90,20 @@ def cached_comments(record, cache, fetch, blocked_reason="", *, expanded=False, 
             preserved.setdefault(
                 fingerprint([source.get("comment_id"), source.get("text")]), source
             )
-        sources = list(preserved.values())[:MAX_CREATOR_SOURCES]
-    delay = timedelta(hours=1) if set(errors) & TRANSIENT_SOURCES else timedelta(days=1)
+        sources = list(preserved.values())
+    delay = (
+        timedelta(0)
+        if "source_scan_pending" in errors
+        else timedelta(minutes=15)
+        if set(errors) & TRANSIENT_SOURCES
+        else timedelta(days=1)
+    )
     next_at = (utcnow() + delay).isoformat()
-    pause = cache.get("youtube-pause:other") if "quotaExceeded" in errors else None
+    pause = (
+        cache.get("youtube-pause:other")
+        if set(errors) & {"quotaExceeded", "dailyLimitExceeded"}
+        else None
+    )
     if pause:
         next_at = min(next_at, pause["retry_at"])
     value = {

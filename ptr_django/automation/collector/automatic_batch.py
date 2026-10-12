@@ -12,6 +12,10 @@ from automation.collector.automatic_analysis import relation_retention_days
 from automation.collector.automatic_llm import CallOutcome, LLMError
 from automation.collector.research_store import stamp, utcnow
 
+# 제공자의 요청/파일 규격이다. 일일 처리량이나 동시 Batch 수 상한이 아니다.
+MAX_BATCH_REQUESTS = 50000
+MAX_BATCH_BYTES = 200 * 1000 * 1000
+
 
 class BatchQueue:
     def __init__(self, store, llm, ledger, cache, stats, stage, run_id):
@@ -19,8 +23,8 @@ class BatchQueue:
         self.cache, self.stats, self.stage, self.run_id = cache, stats, stage, run_id
         self.enabled = os.getenv("RESEARCH_BATCH_ENABLED", "false").lower() == "true"
         self.limit = int(os.getenv("RESEARCH_BATCH_SIZE", "1000"))
-        if not 10 <= self.limit <= 1000:
-            raise ValueError("Batch 크기는 10~1000으로 설정해 주세요.")
+        if not 1 <= self.limit <= MAX_BATCH_REQUESTS:
+            raise ValueError("Batch 크기는 제공자 요청 규격 안의 양수로 설정해 주세요.")
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS llm_batch_groups (id TEXT PRIMARY KEY, payload TEXT NOT NULL)"
         )
@@ -45,6 +49,13 @@ class BatchQueue:
         ).fetchone()
         return json.loads(row[0]) if row else None
 
+    def building_group(self):
+        row = self.db.execute(
+            "SELECT payload FROM llm_batch_groups "
+            "WHERE json_extract(payload,'$.state')='BUILDING' ORDER BY rowid LIMIT 1"
+        ).fetchone()
+        return json.loads(row[0]) if row else None
+
     def request(self, method, path, **kwargs):
         # HTTP 응답 본문/오류·key·URL을 로그에 남기지 않는다.
         response = self.llm.client.request(
@@ -56,6 +67,20 @@ class BatchQueue:
         if method != "DELETE" or response.status_code != 404:
             response.raise_for_status()
         return response
+
+    def find_remote(self, path, predicate, **params):
+        seen = set()
+        while True:
+            listing = self.request("GET", path, params={"limit": 100, **params}).json()
+            rows = listing.get("data", [])
+            found = next((row for row in rows if predicate(row)), None)
+            if found:
+                return found
+            cursor = listing.get("last_id") or (rows[-1].get("id") if rows else None)
+            if not listing.get("has_more") or not cursor or cursor in seen:
+                return None
+            seen.add(cursor)
+            params["after"] = cursor
 
     def eligible(self, request):
         if not self.enabled or request["context"]["purpose"] not in {"initial", "repair"}:
@@ -73,30 +98,39 @@ class BatchQueue:
     def can_enqueue(self):
         if self.cache.get("batch-disabled"):
             return False
-        group = self.group()
+        group = self.building_group()
         return (
             group is None
             or group["state"] == "BUILDING"
             and group["count"] < group["limit"]
-            and group["bytes"] < 25 * 1024 * 1024
+            and group["bytes"] < MAX_BATCH_BYTES
+            and not group.get("sealed")
         )
 
     def enqueue(self, page, request, specification):
-        group = self.group()
+        group = self.building_group()
+        if group and (group["count"] >= group["limit"] or group["bytes"] >= MAX_BATCH_BYTES):
+            raise LLMError("llm_batch_pending")
         if group is None:
             group = {
                 "id": str(uuid.uuid4()),
                 "state": "BUILDING",
                 "count": 0,
                 "bytes": 0,
-                "limit": self.limit
-                if self.cache.get("batch-canary-verified:none-full-fields-v1")
-                else 10,
+                "limit": self.limit,
                 "created": stamp(),
                 "file": None,
                 "batch": None,
             }
             self.save(group)
+        body = json.loads(self.llm.plan(*specification))
+        size = len(self.line("0" * 36, body).encode()) + 1
+        if size > MAX_BATCH_BYTES:
+            raise LLMError("llm_input_too_large")
+        if group["bytes"] + size > MAX_BATCH_BYTES:
+            group["sealed"] = True
+            self.save(group)
+            raise LLMError("llm_batch_pending")
         self.llm.context = request["context"]
         prepared = self.llm.prepare(*specification)
         measurement = json.loads(prepared.measurement)
@@ -117,7 +151,7 @@ class BatchQueue:
                 (measurement["call_id"], group["id"], json.dumps(item)),
             )
             group["count"] += 1
-            group["bytes"] += len(prepared.payload)
+            group["bytes"] += size
             self.db.execute(
                 "UPDATE llm_batch_groups SET payload=? WHERE id=?", (json.dumps(group), group["id"])
             )
@@ -136,10 +170,26 @@ class BatchQueue:
 
     def tick(self, allow_submit=True):
         allow_submit = allow_submit and self.enabled
-        group = self.group()
-        if not group or time.monotonic() < self.next_poll:
+        if time.monotonic() < self.next_poll:
             return
         self.next_poll = time.monotonic() + 30
+        groups = [
+            json.loads(row[0])
+            for row in self.db.execute(
+                "SELECT payload FROM llm_batch_groups ORDER BY rowid"
+            ).fetchall()
+        ]
+        for group in groups:
+            self.tick_group(group, allow_submit and not self.cache.get("batch-disabled"))
+
+    @staticmethod
+    def line(call_id, body):
+        return json.dumps(
+            {"custom_id": call_id, "method": "POST", "url": "/v1/responses", "body": body},
+            ensure_ascii=False,
+        )
+
+    def tick_group(self, group, allow_submit):
         try:
             expired = self.db.execute(
                 "SELECT id,payload FROM llm_batch_items WHERE batch_id=?", (group["id"],)
@@ -164,7 +214,8 @@ class BatchQueue:
                     or group["count"] == 0
                     or (
                         group["count"] < group["limit"]
-                        and group["bytes"] < 25 * 1024 * 1024
+                        and not group.get("sealed")
+                        and group["bytes"] < MAX_BATCH_BYTES
                         and datetime.fromisoformat(group["created"])
                         > utcnow() - timedelta(seconds=30)
                     )
@@ -175,21 +226,11 @@ class BatchQueue:
                 rows = self.db.execute(
                     "SELECT id,payload FROM llm_batch_items WHERE batch_id=?", (group["id"],)
                 )
-                # 1000개/25MiB 상한. 파일은 메모리에만 있고 로컬 임시 원문 복사본은 없다.
+                # 제공자 파일 규격 내에서 제출한다. 로컬 임시 원문 복사본은 없다.
                 lines = []
                 for call_id, payload in rows:
                     item = json.loads(payload)
-                    lines.append(
-                        json.dumps(
-                            {
-                                "custom_id": call_id,
-                                "method": "POST",
-                                "url": "/v1/responses",
-                                "body": item["body"],
-                            },
-                            ensure_ascii=False,
-                        )
-                    )
+                    lines.append(self.line(call_id, item["body"]))
                 value = self.request(
                     "POST",
                     "files",
@@ -209,17 +250,14 @@ class BatchQueue:
                 group.update(file=value["id"], state="READY")
                 self.save(group)
             if group["state"] == "UPLOADING":
-                files = self.request(
-                    "GET", "files", params={"purpose": "batch", "limit": 100}
-                ).json()
-                found = [
-                    f
-                    for f in files.get("data", [])
-                    if f.get("filename") == "porturun-" + group["id"] + ".jsonl"
-                ]
+                found = self.find_remote(
+                    "files",
+                    lambda f: f.get("filename") == "porturun-" + group["id"] + ".jsonl",
+                    purpose="batch",
+                )
                 if not found:
                     return  # 응답이 불명한 파일을 다시 업로드하지 않는다.
-                group.update(file=found[0]["id"], state="READY")
+                group.update(file=found["id"], state="READY")
                 self.save(group)
             if group["state"] == "READY" and allow_submit:
                 group["state"] = "CREATING"
@@ -241,16 +279,16 @@ class BatchQueue:
                 )
                 self.save(group)
             if group["state"] == "CREATING":
-                listing = self.request("GET", "batches", params={"limit": 100}).json()
-                found = [
-                    b
-                    for b in listing.get("data", [])
-                    if b.get("metadata", {}).get("porturun_batch_key") == group["id"]
-                    and b.get("input_file_id") == group["file"]
-                ]
+                found = self.find_remote(
+                    "batches",
+                    lambda b: (
+                        b.get("metadata", {}).get("porturun_batch_key") == group["id"]
+                        and b.get("input_file_id") == group["file"]
+                    ),
+                )
                 if not found:
                     return  # 결과 불명 생성 요청을 반복하지 않는다.
-                group.update(batch=found[0]["id"], state="SUBMITTED")
+                group.update(batch=found["id"], state="SUBMITTED")
                 self.save(group)
             if group["state"] == "SUBMITTED":
                 value = self.request("GET", "batches/" + group["batch"]).json()
@@ -260,7 +298,13 @@ class BatchQueue:
                     state="RESULTS",
                     result={
                         k: value[k]
-                        for k in ("status", "request_counts", "output_file_id", "error_file_id")
+                        for k in (
+                            "status",
+                            "request_counts",
+                            "output_file_id",
+                            "error_file_id",
+                            "errors",
+                        )
                         if k in value
                     },
                 )
@@ -290,10 +334,18 @@ class BatchQueue:
             ):
                 group.update(
                     state="RESULTS",
-                    result={"status": "failed", "request_counts": {"completed": 0, "failed": 0}},
+                    result={
+                        "status": "failed",
+                        "request_counts": {"completed": 0, "failed": 0},
+                        "error": "llm_rate_limited"
+                        if exc.response.status_code == 429
+                        else "llm_auth_failed"
+                        if exc.response.status_code in {401, 403}
+                        else "llm_batch_rejected",
+                    },
                 )
                 self.save(group)
-                self.cache.set("batch-disabled", True, days=1)
+                self.cache.set("batch-disabled", True, days=15 / 1440)
                 self.results(group)
         except (httpx.HTTPError, ValueError, KeyError):
             # 영속 intent를 조회해서 회수한다. 불명한 제출을 다시 보내지 않는다.
@@ -320,6 +372,8 @@ class BatchQueue:
             )
         else:
             measurement["status"] = "UNKNOWN" if error == "llm_outcome_unknown" else "FAILED"
+            if error in {"llm_batch_rejected", "llm_rate_limited", "llm_auth_failed"}:
+                measurement["executed"] = False
             outcome = CallOutcome(
                 json.dumps(measurement), None, LLMError(error or "llm_request_failed")
             )
@@ -370,13 +424,15 @@ class BatchQueue:
         )
         if unexecuted:
             # 제공자 비동기 검증/queued-token 거부도 같은 Batch에 반복 제출하지 않는다.
-            self.cache.set("batch-disabled", True, days=1)
+            self.cache.set("batch-disabled", True, days=15 / 1440)
+        error = result.get("error", "llm_batch_rejected")
+        codes = json.dumps(result.get("errors", {})).lower()
+        if any(code in codes for code in ("token_limit", "enqueued_tokens", "rate_limit", "quota")):
+            error = "llm_rate_limited"
         for (call_id,) in self.db.execute(
             "SELECT id FROM llm_batch_items WHERE batch_id=?", (group["id"],)
         ).fetchall():
-            self.apply(
-                group, call_id, error="llm_batch_rejected" if unexecuted else "llm_outcome_unknown"
-            )
+            self.apply(group, call_id, error=error if unexecuted else "llm_outcome_unknown")
         group.pop("result", None)
         group["state"] = "CLEANUP"
         self.save(group)

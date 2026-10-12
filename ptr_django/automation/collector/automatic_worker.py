@@ -93,11 +93,11 @@ class AutomaticCache:
         selected = []
         for run_id, key, payload in rows:
             page = json.loads(payload)
-            is_other = not key.startswith("scan:") or "ids" in page
+            is_other = not key.startswith(("scan:", "channel-search:")) or "ids" in page
             affected = (
                 page.get("retry_reason") == "source_retry_pending"
                 and bucket == "other"
-                or page.get("retry_reason") == "quotaExceeded"
+                or page.get("retry_reason") in {"quotaExceeded", "dailyLimitExceeded"}
                 and is_other == (bucket == "other")
             )
             if affected:
@@ -113,7 +113,7 @@ class AutomaticCache:
         self.db.execute(
             "UPDATE automatic_cache SET payload=json_set(payload,'$.retry_at',?) "
             "WHERE key>=? AND key<? AND json_extract(payload,'$.retry_at')=? "
-            "AND json_extract(payload,'$.retry_reason')='quotaExceeded' "
+            "AND json_extract(payload,'$.retry_reason') IN ('quotaExceeded','dailyLimitExceeded') "
             "AND (json_type(payload,'$.ids') IS NOT NULL)=?",
             (deadline, "discovery:scan:", "discovery:scan:\uffff", previous, bucket == "other"),
         )
@@ -122,7 +122,7 @@ class AutomaticCache:
                 "UPDATE automatic_cache SET payload=json_set(payload,'$.next_at',?) "
                 "WHERE key>=? AND key<? AND json_extract(payload,'$.next_at')>? "
                 "AND EXISTS (SELECT 1 FROM json_each(automatic_cache.payload,'$.errors') "
-                "WHERE value='quotaExceeded')",
+                "WHERE value IN ('quotaExceeded','dailyLimitExceeded'))",
                 (deadline, "comments:", "comments:\uffff", deadline),
             )
         self.db.commit()
@@ -218,6 +218,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     cache = AutomaticCache(store)
     # 전문 댓글/필드 ID를 이해하지 못하는 수집기로 공유 상태를 재개하지 않는다.
     cache.set("collector-protocol:v3", True, days=30)
+    cache.set("collector-protocol:v4", True, days=30)
     checkpoint = job.get("checkpoint", {})
     try:
         run = store.get_run(checkpoint["run_id"]) if checkpoint else None
@@ -439,10 +440,10 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     sources, source_errors, source_retry_at = cached_comments(
                         record,
                         cache,
-                        lambda: creator_comments(record, client),
+                        lambda: creator_comments(record, client, cache),
                         blocked,
                         expanded=True,
-                        source_version=1,
+                        source_version=2,
                     )
                     record["supplemental_sources"] = sources
                     if set(source_errors) & TRANSIENT_SOURCES:
@@ -566,11 +567,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 if exc.provider_limited:
                     pause = cache.get("llm-pause")
                     if not pause or datetime.fromisoformat(pause["retry_at"]) <= utcnow():
-                        seconds = (
-                            exc.feedback.get("retry_seconds", 60)
-                            if str(exc) == "llm_rate_limited"
-                            else 3600
-                        )
+                        seconds = exc.feedback.get("retry_seconds", 900)
                         cache.set(
                             "llm-pause",
                             {
@@ -634,6 +631,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         transmit(page)
         comment_errors = result.get("diagnostics", {}).get("comments", {}).get("errors", [])
         transient_sources = set(comment_errors) & {
+            "source_scan_pending",
             "quotaExceeded",
             "dailyLimitExceeded",
             "network_error",
@@ -738,10 +736,6 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             return True, resume(page["key"], steps, error=LLMError("expired_source"))
         try:
             tokens = gate.estimate(llm.plan(*specification))
-            if gate.oversized(tokens):
-                return True, resume(
-                    page["key"], steps, error=LLMError("llm_input_exceeds_rate_limit")
-                )
             if not gate.allowed(len(pending), tokens):
                 return False, None
             llm.context = context
@@ -780,6 +774,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 final = None
             if utcnow() >= next_schedule:
                 cache.set("collector-protocol:v3", True, days=30)
+                cache.set("collector-protocol:v4", True, days=30)
                 if options.get("channel_discovery_version") != 1:
                     extend_window(store, run, options, cache)
                 next_schedule = utcnow() + timedelta(hours=1)
@@ -787,12 +782,19 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 _, analysis_pending, retrying = store.queue_totals(run["id"])
                 budget.stats.update(analysis_pending=analysis_pending, analysis_retrying=retrying)
                 next_progress = utcnow() + timedelta(seconds=30)
+            acquisition_progress = False
             if options.get("channel_discovery_version") == 1 and utcnow() >= next_candidates:
+                before_intake = budget.stats.get("discovery_steps", 0)
+                before_completed = budget.stats.get("channel_seed_completed", 0)
                 candidate_reason = collect_candidates(
                     store, run, remote, job, client, budget, cache
                 )
                 discovery_reason = candidate_reason or discovery_reason
-                next_candidates = utcnow() + timedelta(seconds=5)
+                acquisition_progress = (
+                    budget.stats.get("discovery_steps", 0) > before_intake
+                    or budget.stats.get("channel_seed_completed", 0) > before_completed
+                )
+                next_candidates = utcnow()
             # 확보는 한 단계씩 교대한다. 진행 중인 LLM HTTP는 수집 완료를 기다리지 않는다.
             if options.get("channel_discovery_version") != 1 and utcnow() >= next_intake:
                 intake_reason = collect_known_uploads(
@@ -805,16 +807,25 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     else timedelta(seconds=5)
                 )
             steps_before = budget.stats.get("discovery_steps", 0)
+            initial_backfill = cache.get("channel-backfill-pending") is True
             if concurrency == 1 or utcnow() >= next_discovery:
                 schedule_refresh(store, run, remote, job, cache)
                 reason = (
-                    search_channels(store, run, client, budget, remote, job, cache)
+                    (
+                        ""
+                        if initial_backfill
+                        else search_channels(store, run, client, budget, remote, job, cache)
+                    )
                     if options.get("channel_discovery_version") == 1
                     else discover(store, run, client, budget, heartbeat, options, cache)
                 )
                 other_reason = refresh_step(store, run, client, budget, cache)
                 discovery_reason = reason or other_reason or discovery_reason
-                next_discovery = utcnow() + timedelta(seconds=5)
+                next_discovery = utcnow()
+            if initial_backfill and acquisition_progress:
+                # 엑셀/기존 ID의 uploads·상세 확보를 먼저 끝낸다. 제출된 Batch/HTTP
+                # 결과는 위에서 계속 회수하며 댓글·신규 분석이 확보를 막지 않는다.
+                continue
             revised = getattr(budget, "analysis_control_id", control_id)
             if revised != control_id:
                 control_id = revised
@@ -930,13 +941,6 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     )
                     analyzed = advance(parse, llm.finish(outcome))
                     final = resume(page["key"], steps, analyzed) or final
-                    batch_measurement = json.loads(outcome.measurement)
-                    if (
-                        batch_measurement.get("processing_mode") == "batch"
-                        and batch_measurement.get("source_format") == "full_fields_v1"
-                        and not analyzed.get("diagnostics", {}).get("rejected_count")
-                    ):
-                        cache.set("batch-canary-verified:none-full-fields-v1", True, days=30)
                 except LLMError as exc:
                     final = resume(page["key"], steps, error=exc) or final
                 cache.set(staged_key, {}, days=0)

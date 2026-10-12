@@ -49,20 +49,31 @@ class ChannelCandidateTests(TestCase):
         self.assertIsNotNone(item.last_scan_at)
         self.assertEqual(YouTubeChannelCandidate.objects.count(), 1)
 
-    def test_claim_is_bounded_korean_only_and_reclaims_expired_reservation(self):
+    def test_claim_includes_unknown_and_reclaims_expired_reservation(self):
         register(
             [{"channel_id": channel(i), "language_hint": "ko"} for i in range(25)]
             + [{"channel_id": channel(100)}],
             "workbook",
         )
-        first, second = claim_channels(), claim_channels()
-        self.assertEqual((len(first), len(second)), (20, 5))
+        first, second = claim_channels(limit=20), claim_channels(limit=20)
+        self.assertEqual((len(first), len(second)), (20, 6))
         self.assertEqual(claim_channels(), [])
         self.assertFalse(set(r["channel_id"] for r in first) & set(r["channel_id"] for r in second))
         YouTubeChannelCandidate.objects.filter(channel_id=first[0]["channel_id"]).update(
             claim_until=timezone.now() - timedelta(seconds=1)
         )
         self.assertEqual(claim_channels()[0]["channel_id"], first[0]["channel_id"])
+
+    def test_partial_feed_refills_without_reclaiming_running_channel(self):
+        register([{"channel_id": channel(i), "language_hint": "ko"} for i in range(4)], "workbook")
+        first = claim_channels(limit=2)
+        pending = first[0]["channel_id"]
+        YouTubeChannelCandidate.objects.filter(channel_id=pending).update(
+            claim_until=timezone.now()
+        )
+        refill = claim_channels(limit=1, exclude=[pending])
+        self.assertEqual(len(refill), 1)
+        self.assertNotEqual(refill[0]["channel_id"], pending)
 
     def test_progress_is_idempotent_and_stale_token_cannot_complete(self):
         register([{"channel_id": channel(1), "language_hint": "ko"}], "workbook")

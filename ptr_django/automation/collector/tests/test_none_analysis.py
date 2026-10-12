@@ -76,8 +76,8 @@ def test_creator_comment_scan_does_not_stop_at_four_and_preserves_important_tail
     ]
     client.commentThreads.return_value.list.return_value.execute.return_value = {"items": items}
     sources, errors = creator_comments(video, client)
-    assert len(sources) == 8 and sources[0]["text"] == tail
-    assert "creator_comment_selection_limited" in errors
+    assert len(sources) == 9 and sources[0]["text"] == tail
+    assert errors == []
     assert sources[0]["text_offset"] == 0
 
 
@@ -118,7 +118,7 @@ def test_bulk_repair_stays_on_batch_while_another_group_is_submitted(tmp_path, m
             "context": {"purpose": "repair"},
         }
         batches.save({"id": "active", "state": "SUBMITTED"})
-        assert batches.eligible(request) and not batches.can_enqueue()
+        assert batches.eligible(request) and batches.can_enqueue()
         batches.cache.set("batch-disabled", True, days=1)
         assert batches.eligible(request) and not batches.can_enqueue()
 
@@ -245,4 +245,106 @@ def test_truncated_none_output_retries_with_more_json_space_and_stops_at_limit(t
                 assert str(exc) == "llm_output_incomplete"
         assert [call["max_output_tokens"] for call in calls] == [6500, 13000, 24000]
         assert all(call["reasoning"] == {"effort": "none"} for call in calls)
+    llm.client.close()
+
+
+def test_comment_scan_resumes_past_old_page_and_selection_caps_after_restart(tmp_path):
+    from automation.collector.research import APIError
+
+    video, client = record(), Mock()
+
+    def top(i):
+        return {
+            "snippet": {
+                "topLevelComment": {
+                    "id": f"top{i}",
+                    "snippet": {
+                        "authorChannelId": {"value": video["channel_id"]},
+                        "textOriginal": f"안내 {i}",
+                    },
+                },
+                "totalReplyCount": 1 if i == 0 else 0,
+            }
+        }
+
+    threads = [
+        {"items": [top(i) for i in range(9)], "nextPageToken": "t1"},
+        {"items": [], "nextPageToken": "t2"},
+        {"items": [], "nextPageToken": "t3"},
+        {"items": [top(9)]},
+    ]
+    client.commentThreads.return_value.list.return_value.execute.side_effect = threads
+    client.comments.return_value.list.return_value.execute.side_effect = [
+        {"items": [], "nextPageToken": "r1"},
+        APIError("dailyLimitExceeded"),
+        {"items": [], "nextPageToken": "r2"},
+        {
+            "items": [
+                {
+                    "id": "reply",
+                    "snippet": {
+                        "authorChannelId": {"value": video["channel_id"]},
+                        "textOriginal": "마지막 답글의 브랜드B 유료광고입니다.",
+                    },
+                }
+            ]
+        },
+    ]
+    with Store(tmp_path) as store:
+        cache = AutomaticCache(store)
+        for _ in range(3):
+            _, errors = creator_comments(video, client, cache)
+        assert errors == ["dailyLimitExceeded"]
+        assert client.commentThreads.return_value.list.return_value.execute.call_count == 1
+    with Store(tmp_path) as store:
+        cache = AutomaticCache(store)
+        for _ in range(5):
+            sources, errors = creator_comments(video, client, cache)
+            if not errors:
+                break
+        assert errors == [] and len(sources) == 11
+        assert any("마지막 답글" in s["text"] for s in sources)
+        assert client.commentThreads.return_value.list.return_value.execute.call_count == 4
+        assert client.comments.return_value.list.return_value.execute.call_count == 4
+        assert not cache.get("creator-comment-scan:v1:" + video["video_id"])
+
+
+def test_initial_channel_uploads_finish_before_search_and_new_analysis(tmp_path, monkeypatch):
+    from automation.collector.server_worker import Stopped
+
+    acquisition_off(monkeypatch)
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    monkeypatch.setenv("RESEARCH_ANALYSIS_CONCURRENCY", "1")
+    monkeypatch.setenv("RESEARCH_BATCH_ENABLED", "false")
+    events = []
+
+    def intake(store, run, remote, job, client, budget, cache):
+        events.append("uploads")
+        cache.set("channel-backfill-pending", events.count("uploads") < 3)
+        budget.stats["discovery_steps"] = budget.stats.get("discovery_steps", 0) + 1
+        return ""
+
+    monkeypatch.setattr(automatic_worker, "collect_candidates", intake)
+    monkeypatch.setattr(
+        automatic_worker, "search_channels", lambda *args: events.append("search") or ""
+    )
+    monkeypatch.setattr(automatic_worker, "creator_comments", lambda *args: ([], []))
+    llm, calls = model([raw()])
+    monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)
+    remote = Mock()
+    remote.post.return_value = {"completed": 1}
+
+    def pulse(*args):
+        if remote.post.called:
+            raise Stopped()
+
+    with Store(tmp_path) as store:
+        _, job = queue(store, [record()])
+        job["options"].update(channel_discovery_version=1, source_collection_version=1)
+        with pytest.raises(Stopped):
+            automatic_worker.run_automatic(
+                remote, job, store, Mock(), AutomaticBudget(pulse), pulse
+            )
+        assert events[:3] == ["uploads"] * 3
+        assert "search" in events and len(calls) == 1
     llm.client.close()

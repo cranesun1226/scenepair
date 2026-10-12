@@ -218,9 +218,7 @@ def validate_record(record, *, refresh=False):
     if fetched <= timezone.now() - timedelta(days=30):
         raise ValidationError("영상 원문이 만료되었습니다.")
     sources = record.get("supplemental_sources", [])
-    from .automatic_contract import MAX_CREATOR_SOURCES
-
-    if not isinstance(sources, list) or len(sources) > MAX_CREATOR_SOURCES:
+    if not isinstance(sources, list):
         raise ValidationError("제작자 댓글 원문 크기를 확인해 주세요.")
     from .automatic_contract import relation_source
 

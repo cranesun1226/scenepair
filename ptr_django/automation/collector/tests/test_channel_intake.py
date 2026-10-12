@@ -49,17 +49,17 @@ def test_search_retains_page_until_server_ack(tmp_path):
         assert cache.get("channel-search-state:v1")["pages"]["0"]["token"] == "next"
 
 
-def test_daily_limit_survives_restart_and_other_calls_continue(tmp_path):
+def test_search_has_no_internal_daily_limit_even_after_restart(tmp_path):
     with Store(tmp_path) as store:
         _, budget, _ = setup(store)
-        for _ in range(100):
+        for _ in range(1200):
             budget.before("search", {})
     with Store(tmp_path) as store:
         _, budget, _ = setup(store)
-        with pytest.raises(APIError, match="dailyLimitExceeded"):
-            budget.before("search", {})
+        budget.before("search", {"type": "channel"})
+        budget.before("search", {"type": "video"})
         budget.before("videos", {"part": "snippet", "id": VIDEO})
-        assert budget.stats["api_calls"] == 1
+        assert budget.stats["api_calls"] == 3
 
 
 def test_daily_429_is_not_retried(tmp_path):

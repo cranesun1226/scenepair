@@ -539,6 +539,10 @@ if p.exists():
     db=sqlite3.connect("file:"+str(p)+"?mode=ro",uri=True,timeout=5)
     tables={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type=\"table\"")}
     protocol=capabilities().get("analysis_protocol_version",0)
+    expanded="automatic_cache" in tables and db.execute("SELECT 1 FROM automatic_cache WHERE key=? AND expires>strftime(\"%Y-%m-%dT%H:%M:%f+00:00\",\"now\") LIMIT 1",("collector-protocol:v4",)).fetchone()
+    if expanded and protocol<4:
+        db.close()
+        raise SystemExit("확장 댓글/채널 큐 상태: protocol v4 수집기로 복구하거나 제한 복구를 사용하세요.")
     full_fields="automatic_cache" in tables and db.execute("SELECT 1 FROM automatic_cache WHERE key=? AND expires>strftime(\"%Y-%m-%dT%H:%M:%f+00:00\",\"now\") LIMIT 1",("collector-protocol:v3",)).fetchone()
     if full_fields and protocol<3:
         db.close()

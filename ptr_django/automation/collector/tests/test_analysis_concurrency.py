@@ -196,9 +196,14 @@ def test_latest_source_preserves_other_refresh_records(tmp_path, monkeypatch):
         assert len(store.job(run["id"], "refresh:two")["records"]) == 2
 
 
-def test_oversized_request_does_not_block_smaller_ready_pages_or_burn_dispatches(
-    tmp_path, monkeypatch
-):
+def test_token_estimate_does_not_reject_large_request_before_provider(tmp_path, monkeypatch):
+    from automation.collector.analysis_rate import RateGate
+
+    ticks = iter(range(0, 10000, 61))
+    monkeypatch.setattr(
+        "automation.collector.automatic_worker.RateGate",
+        lambda n: RateGate(n, clock=lambda: next(ticks)),
+    )
     calls = 0
 
     def handler(request):
@@ -216,10 +221,21 @@ def test_oversized_request_does_not_block_smaller_ready_pages_or_burn_dispatches
         }
         _, job = queue(store, [record(), large, {**record(), "video_id": "SMALLV00001"}])
         result, remote, _ = invoke(store, job, handler, monkeypatch)
-        assert result == ("PARTIAL", "analysis_pending")
-        page = store.connection.execute(
-            "SELECT payload FROM jobs WHERE key='analysis:LARGEV00001'"
-        ).fetchone()
-        assert json.loads(page[0])["retry_reason"] == "llm_input_exceeds_rate_limit"
-        assert calls == 2 and remote.post.call_count == 2
-        assert store.connection.execute("SELECT count(*) FROM llm_calls").fetchone()[0] == 2
+        assert result == ("COMPLETE", "")
+        assert calls == 3 and remote.post.call_count == 3
+        assert store.connection.execute("SELECT count(*) FROM llm_calls").fetchone()[0] == 3
+
+
+def test_provider_limits_are_used_fully_and_concurrency_is_configurable(monkeypatch):
+    from automation.collector.analysis_rate import RateGate
+    from automation.collector.config import analysis_concurrency
+
+    monkeypatch.setenv("RESEARCH_ANALYSIS_CONCURRENCY", "16")
+    assert analysis_concurrency() == 16
+    gate = RateGate(16, clock=lambda: 0)
+    assert gate.allowed(8, 9000)
+    gate.observe({"rate_limits": {"limit-requests": 10, "limit-tokens": 10000}})
+    assert gate.allowed(8, 9000)
+    gate.dispatched(9000)
+    assert gate.allowed(0, 1000)
+    assert not gate.allowed(0, 1001)

@@ -92,6 +92,26 @@ class AutomaticTests(TestCase):
 
     promotion_payload = payload
 
+    def test_ninth_verified_creator_comment_is_accepted_as_evidence(self):
+        body = self.payload()
+        record = body["result"]["record"]
+        text = "브랜드A의 유료광고입니다."
+        record["supplemental_sources"] = [
+            {
+                "kind": "creator_comment",
+                "text": text,
+                "author_channel_id": record["channel_id"],
+                "video_id": record["video_id"],
+                "comment_id": str(i),
+                "checked_at": record["fetched_at"],
+            }
+            for i in range(9)
+        ]
+        item = body["result"]["advertisers"][0]
+        item.update(source_field="creator_comment:8", excerpt=text, link_indexes=[], kind="PAID")
+        ingest(self.job, body)
+        self.assertTrue(AutomaticEvidence.objects.filter(source_field="creator_comment:8").exists())
+
     def caps(self):
         return {
             "policy_version": 2,

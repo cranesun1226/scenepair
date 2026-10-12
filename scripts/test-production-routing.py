@@ -189,7 +189,11 @@ class RecoveryRoutingTests(unittest.TestCase):
         ):
             with self.subTest(project=project, origin=origin):
                 result = subprocess.run(
-                    ["bash", "-c", actual_functions() + r"""
+                    [
+                        "bash",
+                        "-c",
+                        actual_functions()
+                        + r"""
 set -euo pipefail
 RELEASE_TAG=synthetic
 site_host=example.com
@@ -197,9 +201,16 @@ influencer_host=influencer.example.com
 advertiser_host=advertiser.example.com
 scripts/time-step() { printf '%s' "$CHECK_RESOLVE_IP"; }
 public_check
-"""],
-                    env={**os.environ, "DEPLOY_PROJECT": project, "CHECK_RESOLVE_IP": origin},
-                    text=True, capture_output=True, check=True,
+""",
+                    ],
+                    env={
+                        **os.environ,
+                        "DEPLOY_PROJECT": project,
+                        "CHECK_RESOLVE_IP": origin,
+                    },
+                    text=True,
+                    capture_output=True,
+                    check=True,
                 )
                 self.assertEqual(result.stdout, expected)
 
@@ -712,6 +723,8 @@ class CollectorResumeProtocolTests(unittest.TestCase):
             (2, "started"),
             (2, "full_fields"),
             (3, "full_fields"),
+            (3, "expanded_sources"),
+            (4, "expanded_sources"),
         ):
             with (
                 self.subTest(protocol=protocol, pending=pending),
@@ -734,7 +747,13 @@ class CollectorResumeProtocolTests(unittest.TestCase):
                             ('{"status":"STARTED"}',),
                         )
                     elif pending == "full_fields":
-                        db.execute("INSERT INTO automatic_cache VALUES ('collector-protocol:v3','2999-01-01')")
+                        db.execute(
+                            "INSERT INTO automatic_cache VALUES ('collector-protocol:v3','2999-01-01')"
+                        )
+                    elif pending == "expanded_sources":
+                        db.execute(
+                            "INSERT INTO automatic_cache VALUES ('collector-protocol:v4','2999-01-01')"
+                        )
                 module = types.ModuleType("automation.collector.server_worker")
                 module.capabilities = lambda protocol=protocol: {
                     "analysis_protocol_version": protocol
@@ -743,7 +762,14 @@ class CollectorResumeProtocolTests(unittest.TestCase):
                     patch.dict(sys.modules, {module.__name__: module}),
                     patch("pathlib.Path", return_value=path),
                 ):
-                    if protocol == 1 and pending != "none" or protocol < 3 and pending == "full_fields":
+                    if (
+                        protocol == 1
+                        and pending != "none"
+                        or protocol < 3
+                        and pending == "full_fields"
+                        or protocol < 4
+                        and pending == "expanded_sources"
+                    ):
                         with self.assertRaises(SystemExit):
                             exec(code, {})  # noqa: S102
                     else:

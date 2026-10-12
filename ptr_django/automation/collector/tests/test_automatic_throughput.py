@@ -8,7 +8,7 @@ from googleapiclient.errors import HttpError
 
 from automation.collector.automatic_discovery import discover as discover_step
 from automation.collector.automatic_discovery import extend_window
-from automation.collector.automatic_limits import AutomaticBudget, next_quota_reset
+from automation.collector.automatic_limits import AutomaticBudget
 from automation.collector.automatic_llm import LLMError, ResearchLLM
 from automation.collector.automatic_refresh import refresh_step
 from automation.collector.automatic_worker import AutomaticCache, run_automatic
@@ -135,7 +135,7 @@ def test_details_quota_retains_discovered_ids_and_resumes_without_searching_agai
     "reason,deadline",
     [
         ("quotaExceeded", "2026-10-09T05:15:00+00:00"),
-        ("dailyLimitExceeded", "2026-10-09T07:00:00+00:00"),
+        ("dailyLimitExceeded", "2026-10-09T05:15:00+00:00"),
     ],
 )
 def test_quota_wait_is_bounded_and_scoped_to_its_bucket(tmp_path, monkeypatch, reason, deadline):
@@ -222,14 +222,22 @@ def test_old_quota_wait_shortens_jobs_and_comments_without_resetting_other_work(
         assert now < datetime.fromisoformat(deadline) <= utcnow() + timedelta(minutes=15)
         for index, (key, _, _) in enumerate(pages):
             page = store.job(run["id"], key)
-            assert page["retry_at"] == (deadline if index < 4 else previous)
+            search_deadline = cache.get("youtube-pause:search")["retry_at"]
+            expected = (
+                deadline
+                if index < 4 or key == "uploads:daily"
+                else search_deadline
+                if key == "scan:search"
+                else previous
+            )
+            assert page["retry_at"] == expected
             ready_at = store.connection.execute(
                 "SELECT ready_at FROM job_queue WHERE run_id=? AND key=?", (run["id"], key)
             ).fetchone()[0]
             assert ready_at == ("" if key == "analysis:outbox" else page["retry_at"])
         assert store.job(run["id"], "scan:details")["ids"] == ["ABCDEFGHIJK"]
         assert store.job(run["id"], "analysis:outbox")["outbox"] == {"key": "receipt"}
-        assert cache.get("youtube-pause:search")["retry_at"] == previous
+        assert now < datetime.fromisoformat(search_deadline) <= utcnow() + timedelta(minutes=15)
         assert cache.get("comments:quota") == {
             "errors": ["quotaExceeded"],
             "sources": [source],
@@ -237,7 +245,7 @@ def test_old_quota_wait_shortens_jobs_and_comments_without_resetting_other_work(
         }
         assert cache.get("comments:terminal")["next_at"] == previous
         assert cache.get("discovery:scan:details")["retry_at"] == deadline
-        assert cache.get("discovery:scan:search")["retry_at"] == previous
+        assert cache.get("discovery:scan:search")["retry_at"] == search_deadline
         assert (
             cache.db.execute(
                 "SELECT expires FROM automatic_cache WHERE key='comments:quota'"
@@ -337,11 +345,6 @@ def test_llm_provider_limits_are_distinct_and_safe(code, reason):
     with pytest.raises(LLMError, match="^" + reason + "$") as failure:
         llm.advertisers(record())
     assert failure.value.feedback == {"retry_seconds": 120}
-
-
-def test_quota_reset_observes_daylight_saving():
-    now = datetime(2026, 11, 1, 7, 30, tzinfo=timezone.utc)
-    assert next_quota_reset(now) == datetime(2026, 11, 2, 8, tzinfo=timezone.utc)
 
 
 def test_crash_between_scan_creation_and_legacy_page_transition_is_recoverable(tmp_path):

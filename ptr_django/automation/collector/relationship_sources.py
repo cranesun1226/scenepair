@@ -1,15 +1,48 @@
-"""제작자 댓글 전문을 최대 3페이지·답글 2페이지에서 확보한다. 고정 여부는 API에 없다."""
+"""제작자 댓글 전문을 페이지 끝까지 확보한다. 고정 여부는 API에 없다."""
 
+from datetime import datetime, timedelta
 from html import unescape
 
-from automation.automatic_contract import MAX_CREATOR_SOURCES, MAX_CREATOR_TEXT
+from automation.automatic_contract import MAX_CREATOR_TEXT
 from automation.collector.research import APIError, execute
 from automation.collector.research_store import stamp
 from automation.youtube_advertiser_contract import PAID_DISCLOSURE, URL_PATTERN
 
 
-def creator_comments(record, client):
-    sources, errors, seen_ids = [], [], set()
+def creator_comments(record, client, cache=None):
+    key = "creator-comment-scan:v1:" + record["video_id"]
+    state = (cache.get(key) if cache else None) or {
+        "sources": [],
+        "seen_ids": [],
+        "thread_token": None,
+        "thread_seen": [],
+        "reply_queue": [],
+        "reply_token": None,
+        "reply_seen": [],
+        "threads_done": False,
+    }
+    sources, errors, seen_ids = state["sources"], [], set(state["seen_ids"])
+    fetched = False
+
+    class ScanPending(Exception):
+        pass
+
+    def save():
+        if cache:
+            state["seen_ids"] = list(seen_ids)
+            dates = [datetime.fromisoformat(record["fetched_at"])]
+            dates.extend(datetime.fromisoformat(s["checked_at"]) for s in sources)
+            cache.set(key, state, expires=min(dates) + timedelta(days=30))
+
+    def fetch(request):
+        nonlocal fetched
+        # 한 단계 뒤 coordinator로 돌아가 uploads·검색·결과 회수가 진행된다.
+        # 다음 페이지는 영속 커서에서 이어 읽으며 전체 페이지 수 상한은 없다.
+        if cache and fetched:
+            raise ScanPending()
+        value = execute(request)
+        fetched = True
+        return value
 
     def collect(comment):
         snippet = comment.get("snippet", {})
@@ -41,57 +74,57 @@ def creator_comments(record, client):
             }
         )
 
-    token, seen_tokens, reply_pages = None, set(), 0
-    more_threads = False
-    pages_read = 0
     try:
-        for _ in range(3):
-            params = dict(
-                part="snippet,replies",
-                videoId=record["video_id"],
-                maxResults=100,
-                order="relevance",
-                textFormat="plainText",
-            )
-            if token:
-                params["pageToken"] = token
-            response = execute(client.commentThreads().list(**params))
-            pages_read += 1
-            for item in response.get("items", []):
-                top = item.get("snippet", {}).get("topLevelComment", {})
-                collect(top)
-                replies = item.get("replies", {}).get("comments", [])
-                for reply in replies:
+        while not state["threads_done"] or state["reply_queue"]:
+            if state["reply_queue"]:
+                args = dict(
+                    part="snippet",
+                    parentId=state["reply_queue"][0],
+                    maxResults=100,
+                    textFormat="plainText",
+                )
+                if state["reply_token"]:
+                    args["pageToken"] = state["reply_token"]
+                response = fetch(client.comments().list(**args))
+                for reply in response.get("items", []):
                     collect(reply)
-                # 반환된 inline 답글 외의 제작자 답글도 전체 호출 상한 안에서 찾는다.
-                if item.get("snippet", {}).get("totalReplyCount", 0) > len(replies) and top.get(
-                    "id"
-                ):
-                    reply_token, reply_seen = None, set()
-                    while reply_pages < 2:
-                        args = dict(
-                            part="snippet",
-                            parentId=top["id"],
-                            maxResults=100,
-                            textFormat="plainText",
-                        )
-                        if reply_token:
-                            args["pageToken"] = reply_token
-                        reply_response = execute(client.comments().list(**args))
-                        reply_pages += 1
-                        for reply in reply_response.get("items", []):
-                            collect(reply)
-                        reply_token = reply_response.get("nextPageToken")
-                        if not reply_token or reply_token in reply_seen:
-                            break
-                        reply_seen.add(reply_token)
-                    if reply_pages >= 2 and reply_token:
-                        errors.append("creator_reply_page_limit")
-            token = response.get("nextPageToken")
-            more_threads = bool(token and token not in seen_tokens)
-            if not token or token in seen_tokens:
-                break
-            seen_tokens.add(token)
+                token = response.get("nextPageToken")
+                if token and token not in state["reply_seen"]:
+                    state["reply_token"] = token
+                    state["reply_seen"].append(token)
+                else:
+                    state["reply_queue"].pop(0)
+                    state["reply_token"], state["reply_seen"] = None, []
+            else:
+                params = dict(
+                    part="snippet,replies",
+                    videoId=record["video_id"],
+                    maxResults=100,
+                    order="relevance",
+                    textFormat="plainText",
+                )
+                if state["thread_token"]:
+                    params["pageToken"] = state["thread_token"]
+                response = fetch(client.commentThreads().list(**params))
+                for item in response.get("items", []):
+                    top = item.get("snippet", {}).get("topLevelComment", {})
+                    collect(top)
+                    replies = item.get("replies", {}).get("comments", [])
+                    for reply in replies:
+                        collect(reply)
+                    if item.get("snippet", {}).get("totalReplyCount", 0) > len(replies) and top.get(
+                        "id"
+                    ):
+                        state["reply_queue"].append(top["id"])
+                token = response.get("nextPageToken")
+                if token and token not in state["thread_seen"]:
+                    state["thread_token"] = token
+                    state["thread_seen"].append(token)
+                else:
+                    state["threads_done"] = True
+            save()
+    except ScanPending:
+        errors.append("source_scan_pending")
     except APIError as exc:
         if exc.reason in {
             "keyInvalid",
@@ -102,6 +135,7 @@ def creator_comments(record, client):
         }:
             raise
         errors.append(exc.reason)
+        save()
     # 댓글 수로 일찍 중단하지 않는다. 뒤쪽 광고 고지/안내도 전문을 보존한다.
     sources.sort(
         key=lambda source: (
@@ -109,8 +143,6 @@ def creator_comments(record, client):
             not bool(URL_PATTERN.search(source["text"])),
         )
     )
-    if len(sources) > MAX_CREATOR_SOURCES:
-        errors.append("creator_comment_selection_limited")
-    if more_threads and pages_read == 3:
-        errors.append("creator_comment_page_limit")
-    return sources[:MAX_CREATOR_SOURCES], sorted(set(errors))
+    if cache and not errors:
+        cache.set(key, {}, days=0)
+    return sources, sorted(set(errors))
