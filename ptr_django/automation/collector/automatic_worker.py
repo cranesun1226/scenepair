@@ -14,6 +14,7 @@ from automation.collector.analysis_rate import RateGate
 from automation.collector.automatic_analysis import (
     analysis_fingerprint,
     cached_comments,
+    completed_result,
     evaluate_steps,
     preserve_verified,
     relation_retention_days,
@@ -413,11 +414,12 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     record,
                     record.get("supplemental_sources", []) or prior_comments.get("sources", []),
                 )
+                reused = completed_result(record, cache, store, CACHE_VERSION) is not None
                 analyzed, repair_retry_at = yield from evaluate_steps(
                     record, page, llm, cache, store, budget.stats, CACHE_VERSION
                 )
                 # 기본은 설명 먼저. 미식별·부분 실패·댓글 안내·10% 표본은 댓글을 확장한다.
-                probe = needs_comment_probe(record, analyzed)
+                probe = not reused and needs_comment_probe(record, analyzed)
                 sources, errors = record["supplemental_sources"], []
                 if probe:
                     sources, errors, source_retry_at = cached_comments(
@@ -440,7 +442,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 previous_record = copy.deepcopy(record)
                 record["supplemental_sources"] = sources
                 result["diagnostics"] = {"comments": {"sources": len(sources), "errors": errors}}
-                result["diagnostics"]["comments"]["scope"] = "expanded" if probe else "deferred"
+                result["diagnostics"]["comments"]["scope"] = (
+                    "reused" if reused else "expanded" if probe else "deferred"
+                )
                 if changed_sources:
                     previous_analyzed = analyzed
                     analyzed, repair_retry_at = yield from evaluate_steps(

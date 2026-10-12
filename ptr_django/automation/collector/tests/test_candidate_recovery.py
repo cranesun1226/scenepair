@@ -325,3 +325,66 @@ def test_frozen_replay_recovers_cases_without_false_positive_relations(
     assert all(row["predicted"] == sorted(row["expected"]) for row in rows)
     assert next(row for row in rows if row["id"] == "empty_once")["llm_calls"] == 2
     assert next(row for row in rows if row["id"] == "normal")["comment_calls"] == 0
+
+
+def test_comment_location_and_fetch_time_do_not_change_old_analysis_fingerprint(tmp_path):
+    from automation.collector.tests.test_supply import comment
+
+    video = record()
+    video["supplemental_sources"] = [comment(video, "one", "브랜드A 추천")]
+    old_key = analysis_fingerprint(video, CACHE_VERSION)
+    llm, calls = model([raw()])
+    with Store(tmp_path) as store:
+        ledger, cache = CallLedger(store), AutomaticCache(store)
+        llm.before_dispatch, llm.observe = ledger.start, ledger.finish
+        expected, _ = evaluate(video, {}, llm, cache, store, {}, CACHE_VERSION)
+        video["fetched_at"] = utcnow().isoformat()
+        video["supplemental_sources"][0].update(text_offset=0, checked_at=video["fetched_at"])
+        assert analysis_fingerprint(video, CACHE_VERSION) == old_key
+        actual, _ = evaluate(video, {}, llm, cache, store, {}, CACHE_VERSION)
+        assert actual == expected and len(calls) == 1 and ledger.dispatches(old_key) == 1
+    llm.client.close()
+
+
+def test_already_completed_sampled_video_does_not_probe_comments_or_pay_again(
+    tmp_path, monkeypatch
+):
+    from automation.automatic_contract import fingerprint
+    from automation.collector import automatic_worker
+    from automation.collector.tests.test_automatic import queue
+
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    monkeypatch.setenv("RESEARCH_ANALYSIS_CONCURRENCY", "1")
+    for name in (
+        "extend_window",
+        "schedule_refresh",
+        "collect_known_uploads",
+        "discover",
+        "refresh_step",
+    ):
+        monkeypatch.setattr(automatic_worker, name, lambda *args: "")
+    probe = Mock(side_effect=AssertionError("completed result must not fetch new comments"))
+    monkeypatch.setattr(automatic_worker, "creator_comments", probe)
+    video = record()
+    video["video_id"] = next(
+        f"CACHE{i:06d}" for i in range(100) if int(fingerprint(f"CACHE{i:06d}")[:8], 16) % 10 == 0
+    )
+    video["url"] = "https://www.youtube.com/watch?v=" + video["video_id"]
+    video["description"] += " 댓글 확인"
+    llm, calls = model([raw()])
+    monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)
+    with Store(tmp_path) as store:
+        ledger, cache = CallLedger(store), AutomaticCache(store)
+        llm.before_dispatch, llm.observe = ledger.start, ledger.finish
+        initial, _ = evaluate(video, {}, llm, cache, store, {}, CACHE_VERSION)
+        run, job = queue(store, [video])
+        remote = Mock()
+        remote.post.return_value = {"completed": 1}
+        assert automatic_worker.run_automatic(
+            remote, job, store, Mock(), AutomaticBudget(lambda *args: None), lambda *args: None
+        ) == ("COMPLETE", "")
+        probe.assert_not_called()
+        assert len(calls) == ledger.totals()["llm_calls"] == 1
+        sent = remote.post.call_args.args[1]["result"]
+        assert sent["advertisers"] == initial["advertisers"]
+        assert sent["diagnostics"]["comments"]["scope"] == "reused"

@@ -48,7 +48,7 @@ def analysis_fingerprint(record, version):
             record.get("title"),
             record.get("description"),
             [
-                {k: v for k, v in s.items() if k != "checked_at"}
+                {k: v for k, v in s.items() if k not in {"checked_at", "text_offset"}}
                 for s in record.get("supplemental_sources", [])
             ],
             MODEL,
@@ -106,7 +106,7 @@ def canonical_sources(record):
         enumerate(original),
         key=lambda p: (
             p[1].get("comment_id", ""),
-            fingerprint({k: v for k, v in p[1].items() if k != "checked_at"}),
+            fingerprint({k: v for k, v in p[1].items() if k not in {"checked_at", "text_offset"}}),
         ),
     )
     record["supplemental_sources"] = [s for _, s in ordered]
@@ -127,6 +127,29 @@ def revalidate(record, analyzed, remap=None, link_remap=None):
                 )
     value["advertisers"] = validate_video_advertisers(record, value["advertisers"])
     return value
+
+
+def completed_result(record, cache, store, version):
+    """원장과 유효 결과가 완료된 지문은 댓글 표본·보정에 다시 넣지 않는다."""
+    current = copy.deepcopy(record)
+    canonical_sources(current)
+    key = analysis_fingerprint(current, version)
+    state = {**(cache.get("analysis-state:" + key) or {}), **CallLedger(store).state(key)}
+    if state.get("repair_pending") or state.get("batch_pending"):
+        return None
+    value = (
+        state.get("repair_result") or state.get("initial_result") or cache.get("advertisers:" + key)
+    )
+    if value is None:
+        return None
+    from automation.collector.candidate_recovery import recovery_reason
+
+    if recovery_reason(current, {**state, "initial_result": value}, {"target_language": "all"}):
+        return None
+    try:
+        return revalidate(current, value)
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def preserve_verified(previous_record, record, previous, current):

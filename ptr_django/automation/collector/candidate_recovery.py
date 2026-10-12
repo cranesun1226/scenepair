@@ -26,6 +26,12 @@ def recovery_reason(record, state, options):
             return "title_evidence"
         if PAID_DISCLOSURE.search(record.get("description", "")):
             return "unidentified"
+        if (
+            existing is not None
+            and (state.get("initial_completed") or state.get("repair_completed"))
+            and not re.search(r"댓글|comment", record.get("description", ""), re.I)
+        ):
+            return ""
         # 댓글 확장으로 회복할 기회를 주되 성공한 원문에는 추가 호출하지 않는다.
         return "comments_unexplored" if not record.get("supplemental_sources") else ""
     if hashtag_rejection(record, existing):
@@ -61,6 +67,12 @@ def schedule_recovery(store, run, cache, version, options, stats, progress=lambd
     for (payload,) in store.connection.execute("SELECT payload FROM videos"):
         progress()
         record = json.loads(payload)
+        if (
+            record["video_id"] in active_ids
+            or not record.get("available")
+            or record.get("paid_promotion") is not True
+        ):
+            continue
         record["title_source_version"] = options.get("title_source_version", 0)
         published = record.get("published_at")
         if published and datetime.fromisoformat(
@@ -79,8 +91,6 @@ def schedule_recovery(store, run, cache, version, options, stats, progress=lambd
         if cache.get(marker):
             continue
         # 확정되지 않은 전송·분석·Batch 작업은 원래 작업에서 이어 간다.
-        if record["video_id"] in active_ids:
-            continue
         job_key = "analysis:recovery:" + record["video_id"]
         page = {
             "key": job_key,
