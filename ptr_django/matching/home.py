@@ -6,26 +6,31 @@
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
-from django.db.models import Case, Count, DateTimeField, F, Max, Min, Q, When
+from django.db.models import Case, DateTimeField, F, Q, When
+from django.db.models.expressions import RawSQL
 from django.db.models.functions import Cast, Coalesce
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
-from automation.ppl_categories import PREFIX, classify_relation
+from automation.ppl_categories import CLASSIFICATION_VERSION, PREFIX, classify_relation
 from creators.views import require_verified_creator
 
-from .advertisers import evidence_data, logo_url, visible_advertisers, visible_ppl_q
+from .advertisers import (
+    evidence_data,
+    logo_url,
+    public_advertiser_ids,
+    visible_advertisers,
+    visible_ppl_q,
+)
 from .api import surface_api
-from .home_market import market_data, ranking_page, topic_video_ids
+from .home_market import category_counts, market_data, ranking_page, topic_match_q
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
-from .ppl import canonical_evidence, video_count, video_page_ids
-from .search import evidence_match_q, search_terms, title_visible_q, weekly_keywords
+from .ppl import canonical_evidence, video_page_plan
+from .search import evidence_match_q, search_terms, title_visible_q
 from .video_identity import canonical_video_id
 
 FEED_LIMIT = 9
-RANK_LIMIT = 5
-NEW_BRAND_LIMIT = 4
 WINDOW_DAYS = 7
 FEED_CANDIDATE_LIMIT = 128
 
@@ -104,6 +109,7 @@ def feed_evidence(entries=None):
             "automatic_context__keywords",
             "automatic_context__source_links",
             "automatic_context__promoted_names",
+            "automatic_context__category_version",
         )
         # 자동 확인은 검증 시각, 사람 검수는 검수 시각, 그 밖에는 확인일로 정렬한다.
         .annotate(
@@ -131,6 +137,8 @@ def video_item(items, category=""):
 
         def matches(item):
             automatic = getattr(item, "automatic_context", None)
+            if automatic and automatic.category_version == CLASSIFICATION_VERSION:
+                return bool(item.metadata_current and item.category_match)
             return bool(
                 item.metadata_current
                 and automatic
@@ -184,30 +192,16 @@ def video_item(items, category=""):
     }
 
 
-def recent_confirmation(now):
-    """최근 24시간 확인. 확인일만 있는 근거는 오늘 확인한 경우만 센다."""
-    cut = now - timedelta(hours=24)
-    return (
-        Q(automatic_context__verified_at__gte=cut)
-        | Q(automatic_context__isnull=True, research_context__reviewed_at__gte=cut)
-        | Q(
-            automatic_context__isnull=True,
-            research_context__isnull=True,
-            checked_on__gte=timezone.localdate(now),
+def home_entries(user):
+    # Keep eligibility in SQL; do not send thousands of company IDs back as parameters.
+    eligible = public_advertiser_ids(user=user)
+    sql, parameters = eligible.query.get_compiler(using=eligible.db).as_sql()
+    return CompanyDirectoryEntry.objects.using(eligible.db).filter(
+        pk__in=RawSQL(
+            f"WITH eligible_advertisers(pk) AS MATERIALIZED ({sql}) SELECT pk FROM eligible_advertisers",
+            parameters,
         )
     )
-
-
-def home_entries(user):
-    # 공개 여부의 상관 서브쿼리는 요청당 한 번만 평가한다. 원문이나 계정 정보 없이
-    # ID만 메모리에 두고 이후 영상/집계 쿼리가 동일한 공개 집합을 재사용한다.
-    ids = list(
-        visible_advertisers(summary=True)
-        .exclude(linked_business__user=user)
-        .order_by()
-        .values_list("pk", flat=True)
-    )
-    return CompanyDirectoryEntry.objects.filter(pk__in=ids)
 
 
 def recent_home_feed(user):
@@ -242,23 +236,20 @@ def recent_home_feed(user):
     return feed_response(metadata, groups)
 
 
-def home_feed(evidence, now, *, user, cache_candidates=False):
+def home_feed(evidence, *, user, cache_candidates=False):
     from .home_candidates import current_video_groups, remember_candidates
 
-    counts = evidence.order_by().aggregate(
-        total=Count("_video_id", distinct=True),
-        recent=Count("_video_id", distinct=True, filter=recent_confirmation(now)),
-    )
+    plan = video_page_plan(evidence, limit=FEED_LIMIT)
+    total = plan["total"]
     metadata = {
         "updated_at": last_collection(),
         "window_days": WINDOW_DAYS,
-        "total": counts["total"],
-        "new_24h": counts["recent"],
+        "total": total,
     }
     # 선택한 기업이 집계 이후 비공개/탈퇴한 경우에도 원문 직전에 같은 정책을 검증한다.
-    groups = current_video_groups(user, video_page_ids(evidence, limit=FEED_LIMIT))
+    groups = current_video_groups(user, plan["video_ids"])
     if cache_candidates:
-        metadata["has_more"] = bool(groups) and counts["total"] > len(groups)
+        metadata["has_more"] = bool(groups) and total > len(groups)
         remember_candidates(user, groups, metadata)
     return feed_response(metadata, groups)
 
@@ -266,61 +257,41 @@ def home_feed(evidence, now, *, user, cache_candidates=False):
 def feed_response(metadata, groups):
     return {
         **{key: value for key, value in metadata.items() if key != "new_24h"},
-        "feed": {
-            **({"new_24h": metadata["new_24h"]} if "new_24h" in metadata else {}),
-            "items": [video_item(items) for items in groups],
-        },
+        "feed": {"items": [video_item(items) for items in groups]},
     }
 
 
-def home_insights(entries, evidence, now, *, user):
-    since = timezone.localdate() - timedelta(days=WINDOW_DAYS - 1)
-    recent = Q(checked_on__gte=since)
-    ranked = list(
-        evidence.order_by()
-        .values("entry_id")
-        .annotate(
-            videos=Count("_video_id", filter=recent, distinct=True),
-            channels=Count("channel_name", filter=recent & ~Q(channel_name=""), distinct=True),
-            last_checked_on=Max("checked_on"),
-        )
-        .filter(videos__gt=0)
-        .order_by("-videos", "-channels", "-last_checked_on", "entry_id")[:RANK_LIMIT]
-    )
-    newcomers = list(
-        evidence.order_by()
-        .values("entry_id")
-        .annotate(first_checked_on=Min("checked_on"))
-        .filter(first_checked_on__gte=since)
-        .order_by("-first_checked_on", "-entry__published_at", "entry_id")[:NEW_BRAND_LIMIT]
-    )
-    briefs = visible_briefs(user, {row["entry_id"] for row in ranked + newcomers})
-    return {
-        "market": market_data(evidence, user=user),
-        "brands": [
-            {
-                "advertiser": briefs[row["entry_id"]],
-                "videos": row["videos"],
-                "channels": row["channels"],
-                "last_checked_on": row["last_checked_on"],
-            }
-            for row in ranked
-            if row["entry_id"] in briefs
-        ],
-        "keywords": {
-            "days": WINDOW_DAYS,
-            **weekly_keywords(entries, now - timedelta(days=WINDOW_DAYS)),
-        },
-        "new_brands": [
-            {"advertiser": briefs[row["entry_id"]], "first_checked_on": row["first_checked_on"]}
-            for row in newcomers
-            if row["entry_id"] in briefs
-        ],
-    }
+def home_insights(evidence, *, user, include_topics=False):
+    return {"market": market_data(evidence, user=user, include_topics=include_topics)}
 
 
 def home_data(user, section=""):
-    now = timezone.now()
+    if section in {"topics", "analysis"}:
+        from .home_cache import shared_discovery
+
+        def compute():
+            evidence = canonical_evidence(feed_evidence(home_entries(user)))
+            if section == "topics":
+                return {
+                    "categories": category_counts(evidence),
+                    "category_version": CLASSIFICATION_VERSION,
+                }
+            return market_data(evidence, user=user, include_topics=False, hydrate=False)
+
+        data = shared_discovery(user, section, {}, compute)
+        if section == "topics":
+            return data
+        rows = [row for page in data["rankings"].values() for row in page["items"]]
+        briefs = visible_briefs(user, {row["entry_id"] for row in rows})
+        return {
+            "market": {
+                **data,
+                "rankings": {
+                    sort: {**page, "items": hydrate_ranking_rows(page["items"], briefs)}
+                    for sort, page in data["rankings"].items()
+                },
+            }
+        }
     if section == "feed":
         from .home_candidates import current_candidates
 
@@ -333,12 +304,13 @@ def home_data(user, section=""):
     entries = home_entries(user)
     evidence = canonical_evidence(feed_evidence(entries))
     if section == "feed":
-        return home_feed(evidence, now, user=user, cache_candidates=True)
+        return home_feed(evidence, user=user, cache_candidates=True)
     if section == "insights":
-        return home_insights(entries, evidence, now, user=user)
+        # Existing open clients still request insights and read its topic fields.
+        return home_insights(evidence, user=user, include_topics=section == "insights")
     return {
-        **home_feed(evidence, now, user=user),
-        **home_insights(entries, evidence, now, user=user),
+        **home_feed(evidence, user=user),
+        **home_insights(evidence, user=user, include_topics=True),
     }
 
 
@@ -351,16 +323,41 @@ def home_view(request):
 
 @surface_api("creator")
 @require_GET
+def home_topics_view(request):
+    require_verified_creator(request.user)
+    return JsonResponse(home_data(request.user, "topics"))
+
+
+@surface_api("creator")
+@require_GET
 def home_rankings_view(request):
     from .discovery import parse_page
+    from .home_cache import shared_discovery
+    from .home_market import public_rankings
 
     require_verified_creator(request.user)
     sort = request.GET.get("sort", "channels")
     if sort not in {"channels", "videos"}:
         raise ValidationError("광고주 순위 기준을 확인해 주세요.")
     _, offset = parse_page(request.GET)
-    evidence = feed_evidence(home_entries(request.user))
-    return JsonResponse(ranking_page(evidence, user=request.user, sort=sort, offset=offset))
+
+    def compute():
+        evidence = feed_evidence(home_entries(request.user))
+        return ranking_page(evidence, user=request.user, sort=sort, offset=offset, hydrate=False)
+
+    data = shared_discovery(request.user, "rankings", {"sort": sort, "offset": offset}, compute)
+    return JsonResponse({**data, "items": public_rankings(data["items"], request.user)})
+
+
+def hydrate_ranking_rows(rows, briefs):
+    return [
+        {
+            "advertiser": briefs[row["entry_id"]],
+            **{key: value for key, value in row.items() if key != "entry_id"},
+        }
+        for row in rows
+        if row["entry_id"] in briefs
+    ]
 
 
 @surface_api("creator")
@@ -368,36 +365,39 @@ def home_rankings_view(request):
 def video_search_view(request):
     """키워드·제품·브랜드·채널로 찾은 PPL. 분야 선택은 집계와 같은 광고 관계 분류다."""
     from .discovery import parse_page
+    from .home_cache import shared_discovery
     from .home_candidates import current_video_groups
 
     require_verified_creator(request.user)
     limit, offset = parse_page(request.GET)
     term, compact = search_terms(request.GET.get("q", ""))
-    evidence = canonical_evidence(feed_evidence(home_entries(request.user)))
-    if term:
-        matched = evidence.filter(
-            evidence_match_q(term, compact)
-            | Q(entry__name__icontains=term)
-            | Q(channel_name__icontains=term) & title_visible_q()
-        )
-        # 비싼 키워드/제목 일치는 요청당 한 번만 실행하고 집계·페이지 조회에서 재사용한다.
-        matched_ids = list(matched.order_by().values_list("_video_id", flat=True).distinct())
-        evidence = evidence.filter(_video_id__in=matched_ids)
     topic = request.GET.get("topic", "")[:120]
-    if topic:
-        matched_topic = topic_video_ids(evidence, topic)
-        evidence = evidence.filter(_video_id__in=matched_topic)
-    total = video_count(evidence)
-    groups = current_video_groups(
-        request.user, video_page_ids(evidence, offset=offset, limit=limit)
+
+    def compute():
+        evidence = canonical_evidence(feed_evidence(home_entries(request.user)))
+        matches = {}
+        if term:
+            matches["search_match"] = (
+                evidence_match_q(term, compact)
+                | Q(entry__name__icontains=term)
+                | Q(channel_name__icontains=term) & title_visible_q()
+            )
+        if topic:
+            matches["topic_match"] = topic_match_q(evidence, topic)
+        return video_page_plan(evidence, offset=offset, limit=limit, matches=matches)
+
+    plan = shared_discovery(
+        request.user,
+        "videos",
+        {"q": term, "topic": topic, "limit": limit, "offset": offset},
+        compute,
     )
+    category = topic[len(PREFIX) :] if topic.startswith(PREFIX) else ""
+    groups = current_video_groups(request.user, plan["video_ids"], category=category)
     return JsonResponse(
         {
-            "videos": [
-                video_item(items, topic[len(PREFIX) :] if topic.startswith(PREFIX) else "")
-                for items in groups
-            ],
-            "total": total,
+            "videos": [video_item(items, category) for items in groups],
+            "total": plan["total"],
             "limit": limit,
             "offset": offset,
         }

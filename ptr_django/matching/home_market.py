@@ -2,11 +2,17 @@
 
 from collections import defaultdict
 
-from django.db.models import Count, Q
+from django.db.models import Count, Exists, F, OuterRef, Q
 from django.utils import timezone
 
 from automation.automatic_contract import keyword_key
-from automation.ppl_categories import CATEGORIES, CATEGORY_IDS, PREFIX, classify_relation
+from automation.ppl_categories import (
+    CATEGORIES,
+    CATEGORY_IDS,
+    CLASSIFICATION_VERSION,
+    PREFIX,
+    classify_relation,
+)
 
 from .ppl import canonical_evidence
 from .search import keyword_spelling
@@ -28,7 +34,7 @@ def public_rankings(rows, user):
     ]
 
 
-def ranking_page(evidence, *, user, sort, offset=0):
+def ranking_page(evidence, *, user, sort, offset=0, hydrate=True):
     """분류·원문 분석 없이 공개 관계를 DB에서 집계하고 요청한 20개만 전달한다."""
     valid_channel = Q(
         metadata_current=True,
@@ -57,7 +63,7 @@ def ranking_page(evidence, *, user, sort, offset=0):
     for row in selected:
         row["unknown_channel_videos"] = row["videos"] - row.pop("known_videos")
     return {
-        "items": public_rankings(selected, user),
+        "items": public_rankings(selected, user) if hydrate else selected,
         "total": total,
         "next_offset": offset + RANKING_PAGE_SIZE if offset + RANKING_PAGE_SIZE < total else None,
     }
@@ -68,9 +74,11 @@ def topic_video_ids(evidence, topic):
         category = topic[len(PREFIX) :]
         if category not in CATEGORY_IDS:
             return set()
-        return {
+        # Old slots and bulk writes mark only changed inputs unclassified. Preserve
+        # their results without rereading/reclassifying the ready public dataset.
+        pending = {
             row[0]
-            for row in category_relations(evidence)
+            for row in category_relations(unclassified_relations(evidence))
             if category
             in classify_relation(
                 product=row[1],
@@ -80,6 +88,22 @@ def topic_video_ids(evidence, topic):
                 promoted_names=row[5] or [],
             )
         }
+        matched = evidence.filter(
+            metadata_current=True,
+            automatic_context__category_version=CLASSIFICATION_VERSION,
+            automatic_context__category_rows__category=category,
+        )
+        if pending:
+            matched = evidence.filter(
+                Q(
+                    metadata_current=True,
+                    automatic_context__category_version=CLASSIFICATION_VERSION,
+                    automatic_context__category_rows__category=category,
+                )
+                | Q(_video_id__in=pending)
+            )
+        # SQL subquery: do not materialize all matching video IDs in Python.
+        return matched.order_by().values_list("_video_id", flat=True)
     key = keyword_key(topic)
     return {
         video_id
@@ -89,6 +113,39 @@ def topic_video_ids(evidence, topic):
         .values_list("_video_id", "automatic_context__keywords")
         if video_id and any(keyword_key(word) == key for word in keywords)
     }
+
+
+def topic_match_q(evidence, topic):
+    """Row membership for a materialized public relation set, preserving video-level matches."""
+    if not topic.startswith(PREFIX):
+        return Q(_video_id__in=topic_video_ids(evidence, topic))
+    category = topic[len(PREFIX) :]
+    if category not in CATEGORY_IDS:
+        return Q(pk__in=[])
+    from automation.models import AutomaticEvidenceCategory
+
+    pending = {
+        row[0]
+        for row in category_relations(unclassified_relations(evidence))
+        if category
+        in classify_relation(
+            product=row[1],
+            keywords=row[2] or [],
+            excerpt=row[3] or "",
+            brand=row[4] or "",
+            promoted_names=row[5] or [],
+        )
+    }
+    current = Q(metadata_current=True) & Q(
+        Exists(
+            AutomaticEvidenceCategory.objects.filter(
+                evidence__evidence_id=OuterRef("pk"),
+                evidence__category_version=CLASSIFICATION_VERSION,
+                category=category,
+            )
+        )
+    )
+    return current | Q(_video_id__in=pending) if pending else current
 
 
 def category_relations(evidence):
@@ -109,10 +166,38 @@ def category_relations(evidence):
     )
 
 
+def unclassified_relations(evidence):
+    return evidence.filter(metadata_current=True, automatic_context__isnull=False).exclude(
+        automatic_context__category_version=CLASSIFICATION_VERSION
+    )
+
+
 def category_counts(evidence):
+    current = canonical_evidence(evidence).filter(
+        metadata_current=True,
+        automatic_context__category_version=CLASSIFICATION_VERSION,
+        automatic_context__category_rows__isnull=False,
+    )
+    counts = {
+        row["category"]: row
+        for row in current.order_by()
+        .values(category=F("automatic_context__category_rows__category"))
+        .annotate(
+            videos=Count("_video_id", distinct=True),
+            channels=Count(
+                "candidate__research_snapshot__channel_id",
+                filter=~Q(candidate__research_snapshot__channel_id=""),
+                distinct=True,
+            ),
+        )
+    }
+    # A changed relation may share its video/channel with another ready relation.
+    # Merge only these small overlap sets, preserving distinct-count semantics.
     videos = defaultdict(set)
     channels = defaultdict(set)
-    for video_id, product, keywords, excerpt, brand, names, channel in category_relations(evidence):
+    for video_id, product, keywords, excerpt, brand, names, channel in category_relations(
+        unclassified_relations(evidence)
+    ):
         for category in classify_relation(
             product=product or "",
             keywords=keywords or [],
@@ -123,54 +208,67 @@ def category_counts(evidence):
             videos[category].add(video_id)
             if channel:
                 channels[category].add(channel)
+    for category, pending_videos in videos.items():
+        pending_channels = channels[category]
+        overlaps = current.filter(
+            automatic_context__category_rows__category=category,
+        ).filter(
+            Q(_video_id__in=pending_videos)
+            | Q(candidate__research_snapshot__channel_id__in=pending_channels)
+        )
+        existing = list(
+            overlaps.order_by()
+            .values_list("_video_id", "candidate__research_snapshot__channel_id")
+            .distinct()
+        )
+        row = counts.setdefault(category, {"videos": 0, "channels": 0})
+        row["videos"] += len(pending_videos - {video_id for video_id, _ in existing})
+        row["channels"] += len(pending_channels - {channel for _, channel in existing})
     return [
         {
             "id": row["id"],
             "label": row["label"],
             "default": row["default"],
-            "videos": len(videos[row["id"]]),
-            "channels": len(channels[row["id"]]),
+            "videos": counts.get(row["id"], {}).get("videos", 0),
+            "channels": counts.get(row["id"], {}).get("channels", 0),
         }
         for row in CATEGORIES
     ]
 
 
-def market_data(evidence, *, user):
+def market_data(evidence, *, user, include_topics=True, hydrate=True):
     from .home import visible_briefs
 
     now = timezone.now()
     brands = {}
     videos = set()
     channels = set()
-    dated = {}
     topics = defaultdict(set)
     spellings = defaultdict(set)
-    keyword_videos = set()
-    # 원문·조사 payload와 모델 인스턴스를 전부 만들지 않고 집계용 열만 읽는다.
-    for (
-        video_id,
-        entry_id,
-        published_on,
-        metadata_current,
-        keywords,
-        channel_id,
-        channel_available,
-        channel_expires_at,
-    ) in canonical_evidence(evidence).values_list(
+    fields = [
         "_video_id",
         "entry_id",
-        "visible_published_on",
         "metadata_current",
-        "automatic_context__keywords",
         "candidate__research_snapshot__channel_id",
         "candidate__research_snapshot__available",
         "candidate__research_snapshot__expires_at",
-    ):
+    ]
+    if include_topics:
+        fields.append("automatic_context__keywords")
+    # Current analysis needs totals/rankings only. Keyword rows are read solely
+    # for existing clients using the legacy combined/insights response.
+    for (
+        video_id,
+        entry_id,
+        metadata_current,
+        channel_id,
+        channel_available,
+        channel_expires_at,
+        *keyword_values,
+    ) in canonical_evidence(evidence).order_by().values_list(*fields):
         if not video_id:
             continue
         videos.add(video_id)
-        if published_on:
-            dated.setdefault(video_id, published_on)
         brand = brands.setdefault(
             entry_id,
             {
@@ -194,13 +292,13 @@ def market_data(evidence, *, user):
             brand["known"].add(video_id)
         else:
             brand["unknown"].add(video_id)
+        keywords = keyword_values[0] if keyword_values else []
         for word in keywords if metadata_current and isinstance(keywords, list) else []:
             key = keyword_key(word)
             if not key:
                 continue
             topics[key].add(video_id)
             spellings[key].add(word)
-            keyword_videos.add(video_id)
     rows = [
         {
             "entry_id": row["entry_id"],
@@ -216,9 +314,15 @@ def market_data(evidence, *, user):
     by_videos = sorted(
         rows, key=lambda row: (-row["videos"], -row["channels"], str(row["entry_id"]))
     )[:RANKING_PAGE_SIZE]
-    briefs = visible_briefs(user, {row["entry_id"] for row in by_channels + by_videos})
+    briefs = (
+        visible_briefs(user, {row["entry_id"] for row in by_channels + by_videos})
+        if hydrate
+        else {}
+    )
 
     def public_rows(ranked):
+        if not hydrate:
+            return ranked
         return [
             {
                 "advertiser": briefs[row["entry_id"]],
@@ -228,32 +332,10 @@ def market_data(evidence, *, user):
             if row["entry_id"] in briefs
         ]
 
-    months = defaultdict(set)
-    for video_id, day in dated.items():
-        months[day.strftime("%Y-%m")].add(video_id)
-    keywords = sorted(
-        (
-            {
-                "keyword": min(
-                    (keyword_spelling(word) for word in spellings[key]),
-                    key=lambda word: (len(word), word.casefold(), word),
-                ),
-                "videos": len(found),
-            }
-            for key, found in topics.items()
-        ),
-        key=lambda row: (-row["videos"], row["keyword"]),
-    )[:12]
-    return {
+    result = {
         "videos": len(videos),
         "advertisers": len(brands),
         "channels": len(channels),
-        "published_from": min(dated.values()) if dated else None,
-        "published_to": max(dated.values()) if dated else None,
-        "undated_videos": len(videos - dated.keys()),
-        "keyword_videos": len(keyword_videos),
-        "brands": public_rows(by_channels[:5]),
-        "brands_by_videos": public_rows(by_videos[:5]),
         "rankings": {
             sort: {
                 "items": public_rows(ranked),
@@ -262,10 +344,25 @@ def market_data(evidence, *, user):
             }
             for sort, ranked in [("channels", by_channels), ("videos", by_videos)]
         },
-        "topics": keywords,
-        "categories": category_counts(evidence),
-        "category_version": 1,
-        "activity": [
-            {"month": month, "videos": len(found)} for month, found in sorted(months.items())
-        ],
     }
+    if include_topics:
+        result.update(
+            brands=public_rows(by_channels[:5]),
+            brands_by_videos=public_rows(by_videos[:5]),
+            topics=sorted(
+                (
+                    {
+                        "keyword": min(
+                            (keyword_spelling(word) for word in spellings[key]),
+                            key=lambda word: (len(word), word.casefold(), word),
+                        ),
+                        "videos": len(found),
+                    }
+                    for key, found in topics.items()
+                ),
+                key=lambda row: (-row["videos"], row["keyword"]),
+            )[:12],
+            categories=category_counts(evidence),
+            category_version=CLASSIFICATION_VERSION,
+        )
+    return result

@@ -11,6 +11,7 @@ from django.utils import timezone
 from compliance.advertiser_policy import advertiser_write
 
 from .constants import PPL_TYPES
+from .video_identity import canonical_identity_expression
 
 
 class BusinessAccount(models.Model):
@@ -307,6 +308,11 @@ class CompanyAdvertisingEvidence(models.Model):
     video_id = models.CharField(
         max_length=11, blank=True, default="", db_default="", db_index=True, editable=False
     )
+    video_identity_current = models.GeneratedField(
+        expression=canonical_identity_expression(),
+        output_field=models.BooleanField(),
+        db_persist=True,
+    )
     checked_on = models.DateField("광고 이력 확인일", default=timezone.localdate)
     internal_note = models.TextField("근거 내부 메모", blank=True)
     title = models.CharField("영상 제목", max_length=300, blank=True, default="", db_default="")
@@ -339,6 +345,13 @@ class CompanyAdvertisingEvidence(models.Model):
         verbose_name = "광고 근거"
         verbose_name_plural = "광고 근거"
         ordering = ["-checked_on", "-pk"]
+        indexes = [
+            models.Index(
+                fields=["id"],
+                condition=Q(source="YOUTUBE", video_identity_current=False),
+                name="ppl_identity_exceptions",
+            )
+        ]
 
 
 class CompanyDirectoryLogo(models.Model):

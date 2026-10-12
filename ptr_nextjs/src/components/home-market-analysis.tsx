@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { number } from "@/lib/creator-api";
 import { INSIGHTS_CACHE_AGE, readDiscovery } from "@/lib/discovery-data";
-import type { HomeMarket, HomeRankingPage } from "@/lib/matching-api";
+import type { HomeCategory, HomeMarket, HomeRankingPage } from "@/lib/matching-api";
 
 type Sort = "channels" | "videos";
 type RankingState = {
@@ -23,7 +23,106 @@ type Props = {
   onSelect: (id: string, origin: HTMLElement) => void;
   onTopic: (topic: string) => void;
   activeTopic: string;
+  categories?: HomeCategory[];
+  legacyTopics?: { keyword: string; videos: number }[];
+  topicsLoading: boolean;
+  topicsError: string;
+  onRetryTopics: () => void;
 };
+
+function HomeTopicsAnalysis({
+  idPrefix,
+  categories,
+  legacyTopics,
+  topicsLoading,
+  topicsError,
+  onRetryTopics,
+  onTopic,
+  activeTopic,
+}: Pick<
+  Props,
+  | "idPrefix"
+  | "categories"
+  | "legacyTopics"
+  | "topicsLoading"
+  | "topicsError"
+  | "onRetryTopics"
+  | "onTopic"
+  | "activeTopic"
+>) {
+  const [fieldsExpanded, setFieldsExpanded] = useState(false);
+  const fields = categories
+    ? categories
+        .filter((row) => row.videos > 0)
+        .sort((a, b) => b.videos - a.videos)
+        .map((row) => ({ label: row.label, videos: row.videos, topic: `category:${row.id}` }))
+    : (legacyTopics || []).map((row) => ({
+        label: row.keyword,
+        videos: row.videos,
+        topic: row.keyword,
+      }));
+  const fieldMax = Math.max(1, ...fields.map((row) => row.videos));
+  const visibleFields = fieldsExpanded ? fields : fields.slice(0, 6);
+  const selectedField = fields.find((row) => row.topic === activeTopic);
+  if (selectedField && !visibleFields.includes(selectedField)) visibleFields.push(selectedField);
+  return (
+    <section className="home-analysis-section" aria-labelledby={`${idPrefix}-fields-title`}>
+      <div className="home-analysis-heading">
+        <h3 id={`${idPrefix}-fields-title`}>
+          {categories || !legacyTopics ? "분야별 유료광고" : "탐색 키워드"}
+        </h3>
+        <span>영상 수</span>
+      </div>
+      {topicsError ? (
+        <p role="alert">
+          분야를 불러오지 못했어요{" "}
+          <button className="inline-action" type="button" onClick={onRetryTopics}>
+            분야 다시 불러오기
+          </button>
+        </p>
+      ) : topicsLoading ? (
+        <p className="home-status" role="status">
+          분야를 불러오고 있어요…
+        </p>
+      ) : fields.length ? (
+        <>
+          <ol className="home-field-distribution" id={`${idPrefix}-fields`}>
+            {visibleFields.map((row) => (
+              <li key={row.topic}>
+                <button
+                  type="button"
+                  aria-pressed={activeTopic === row.topic}
+                  onClick={() => onTopic(row.topic)}
+                  style={{ "--field-fill": `${(row.videos / fieldMax) * 100}%` } as CSSProperties}
+                >
+                  <span className="home-field-name">{row.label}</span>
+                  <span className="home-field-count">{number(row.videos)}편</span>
+                  <span className="home-field-track" aria-hidden="true">
+                    <span />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          {fields.length > 6 ? (
+            <button
+              type="button"
+              className="home-fields-expand"
+              aria-expanded={fieldsExpanded}
+              aria-controls={`${idPrefix}-fields`}
+              onClick={() => setFieldsExpanded((value) => !value)}
+            >
+              {fieldsExpanded ? "분야 접기" : "분야 더보기"}
+              <span aria-hidden="true">{fieldsExpanded ? "−" : "+"}</span>
+            </button>
+          ) : null}
+        </>
+      ) : (
+        <p className="home-empty">분류된 유료광고가 아직 없어요.</p>
+      )}
+    </section>
+  );
+}
 
 export function HomeMarketAnalysis({
   csrf,
@@ -35,6 +134,11 @@ export function HomeMarketAnalysis({
   onSelect,
   onTopic,
   activeTopic,
+  categories,
+  legacyTopics,
+  topicsLoading,
+  topicsError,
+  onRetryTopics,
 }: Props) {
   const [sort, setSort] = useState<Sort>("channels");
   const [ranking, setRanking] = useState<RankingState>({ market, csrf, pages: {}, expanded: {} });
@@ -93,44 +197,54 @@ export function HomeMarketAnalysis({
   function collapseRanking() {
     setRanking((value) => ({ ...value, expanded: { ...value.expanded, [sort]: false } }));
   }
-  const [fieldsExpanded, setFieldsExpanded] = useState(false);
+  const topicsSection = (
+    <HomeTopicsAnalysis
+      key="topics"
+      idPrefix={idPrefix}
+      categories={categories}
+      legacyTopics={legacyTopics}
+      topicsLoading={topicsLoading}
+      topicsError={topicsError}
+      onRetryTopics={onRetryTopics}
+      onTopic={onTopic}
+      activeTopic={activeTopic}
+    />
+  );
   if (error)
     return (
-      <p role="alert">
-        {error}{" "}
-        <button className="inline-action" onClick={onRetry}>
-          다시 불러오기
-        </button>
-      </p>
+      <div className="home-analysis">
+        <p role="alert">
+          {error}{" "}
+          <button className="inline-action" onClick={onRetry}>
+            다시 불러오기
+          </button>
+        </p>
+        {topicsSection}
+      </div>
     );
   if (loading)
     return (
-      <div className="home-analysis-loading" role="status">
-        <span aria-hidden="true" />
-        광고주 데이터를 불러오고 있어요…
+      <div className="home-analysis">
+        <div className="home-analysis-loading" role="status">
+          <span aria-hidden="true" />
+          광고주 데이터를 불러오고 있어요…
+        </div>
+        {topicsSection}
       </div>
     );
-  if (!market) return <p className="home-status">분석 집계가 준비되면 이곳에 표시돼요.</p>;
+  if (!market)
+    return (
+      <div className="home-analysis">
+        <p className="home-status">분석 집계가 준비되면 이곳에 표시돼요.</p>
+        {topicsSection}
+      </div>
+    );
   const loadedAdvertisers =
-    currentPage?.items ?? (sort === "channels" ? market.brands : market.brands_by_videos);
+    currentPage?.items ?? (sort === "channels" ? market.brands : market.brands_by_videos) ?? [];
   const advertisers = expanded ? loadedAdvertisers : loadedAdvertisers.slice(0, 5);
   const canExpand = loadedAdvertisers.length > 5 || currentPage?.next_offset != null;
   const canLoadMore = expanded && currentPage?.next_offset != null;
   const rankingMax = Math.max(1, ...advertisers.map((row) => row[sort]));
-  const fields = market.categories
-    ? market.categories
-        .filter((row) => row.videos > 0)
-        .sort((a, b) => b.videos - a.videos)
-        .map((row) => ({ label: row.label, videos: row.videos, topic: `category:${row.id}` }))
-    : market.topics.map((row) => ({
-        label: row.keyword,
-        videos: row.videos,
-        topic: row.keyword,
-      }));
-  const fieldMax = Math.max(1, ...fields.map((row) => row.videos));
-  const visibleFields = fieldsExpanded ? fields : fields.slice(0, 6);
-  const selectedField = fields.find((row) => row.topic === activeTopic);
-  if (selectedField && !visibleFields.includes(selectedField)) visibleFields.push(selectedField);
   return (
     <div className="home-analysis">
       <section className="home-data-overview" aria-labelledby={`${idPrefix}-data-title`}>
@@ -265,50 +379,7 @@ export function HomeMarketAnalysis({
         ) : null}
       </section>
 
-      <section className="home-analysis-section" aria-labelledby={`${idPrefix}-fields-title`}>
-        <div className="home-analysis-heading">
-          <h3 id={`${idPrefix}-fields-title`}>
-            {market.categories ? "분야별 유료광고" : "탐색 키워드"}
-          </h3>
-          <span>영상 수</span>
-        </div>
-        {fields.length ? (
-          <>
-            <ol className="home-field-distribution" id={`${idPrefix}-fields`}>
-              {visibleFields.map((row) => (
-                <li key={row.topic}>
-                  <button
-                    type="button"
-                    aria-pressed={activeTopic === row.topic}
-                    onClick={() => onTopic(row.topic)}
-                    style={{ "--field-fill": `${(row.videos / fieldMax) * 100}%` } as CSSProperties}
-                  >
-                    <span className="home-field-name">{row.label}</span>
-                    <span className="home-field-count">{number(row.videos)}편</span>
-                    <span className="home-field-track" aria-hidden="true">
-                      <span />
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-            {fields.length > 6 ? (
-              <button
-                type="button"
-                className="home-fields-expand"
-                aria-expanded={fieldsExpanded}
-                aria-controls={`${idPrefix}-fields`}
-                onClick={() => setFieldsExpanded((value) => !value)}
-              >
-                {fieldsExpanded ? "분야 접기" : "분야 더보기"}
-                <span aria-hidden="true">{fieldsExpanded ? "−" : "+"}</span>
-              </button>
-            ) : null}
-          </>
-        ) : (
-          <p className="home-empty">분류된 유료광고가 아직 없어요.</p>
-        )}
-      </section>
+      {topicsSection}
     </div>
   );
 }

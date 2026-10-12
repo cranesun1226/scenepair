@@ -523,14 +523,10 @@ export type HomeMarket = {
   advertisers?: number;
   channels?: number;
   videos: number;
-  published_from: string | null;
-  published_to: string | null;
-  undated_videos: number;
-  keyword_videos: number;
-  brands: HomeBrand[];
-  brands_by_videos: HomeBrand[];
-  topics: { keyword: string; videos: number }[];
-  activity: { month: string; videos: number }[];
+  /** Older analysis responses include these alongside rankings. */
+  brands?: HomeBrand[];
+  brands_by_videos?: HomeBrand[];
+  topics?: { keyword: string; videos: number }[];
 };
 export type HomeBrand = {
   advertiser: AdvertiserBrief;
@@ -538,27 +534,13 @@ export type HomeBrand = {
   channels: number;
   unknown_channel_videos: number;
 };
-/** 인플루언서 홈. market은 현재 공개 가능한 표본, 이전 집계 필드는 이전 클라이언트용이다. */
+/** 인플루언서 홈. market은 현재 공개 가능한 표본이다. */
 export type CreatorHomeData = {
   market?: HomeMarket;
   updated_at: string | null;
   window_days: number;
   feed: {
-    new_24h: number;
     items: PplVideo[];
-  };
-  brands: {
-    advertiser: AdvertiserBrief;
-    videos: number;
-    channels: number;
-    last_checked_on: string | null;
-  }[];
-  new_brands: { advertiser: AdvertiserBrief; first_checked_on: string }[];
-  keywords: {
-    days: number;
-    sample: number;
-    minimum: number;
-    items: { keyword: string; videos: number }[];
   };
 };
 export type CollaborationTerms = {
@@ -576,7 +558,10 @@ export type CreatorHomeFeed = Pick<CreatorHomeData, "updated_at" | "window_days"
   /** Previous server releases returned the complete home response for either section. */
   market?: HomeMarket;
 };
-export type CreatorHomeInsights = Pick<
-  CreatorHomeData,
-  "market" | "brands" | "new_brands" | "keywords"
->;
+export type CreatorHomeInsights = Pick<CreatorHomeData, "market">;
+export type CreatorHomeTopics = {
+  categories?: HomeCategory[];
+  category_version?: number;
+  /** Legacy keyword topic responses remain readable while an older slot serves. */
+  topics?: { keyword: string; videos: number }[];
+};

@@ -2,8 +2,10 @@
 
 from collections import defaultdict
 
-from django.db.models import Case, CharField, Count, F, Q, Value, When, Window
-from django.db.models.functions import Concat, NullIf, RowNumber
+from django.core.exceptions import EmptyResultSet
+from django.db import connections
+from django.db.models import BooleanField, Case, CharField, Count, F, Q, Value, When, Window
+from django.db.models.functions import NullIf, RowNumber
 
 from .video_identity import canonical_video_id
 
@@ -36,13 +38,68 @@ def canonical_evidence(evidence):
     if "_video_id" in evidence.query.annotations:
         return evidence
     corrections = {}
-    standard_url = Concat(Value("https://www.youtube.com/watch?v="), F("video_id"))
+    from .models import CompanyAdvertisingEvidence
+
+    # The partial index finds old-slot/variant URLs before any public-policy joins.
+    # Corrections are only ID expressions; the original queryset still decides access.
     for pk, url, stored in (
-        evidence.exclude(url=standard_url).order_by().values_list("pk", "url", "video_id")
+        CompanyAdvertisingEvidence.objects.using(evidence.db)
+        .filter(source="YOUTUBE", video_identity_current=False)
+        .order_by()
+        .values_list("pk", "url", "video_id")
     ):
         if (video_id := canonical_video_id(url)) != (stored or None):
             corrections[pk] = video_id
     return evidence.annotate(_video_id=CanonicalVideoId(corrections))
+
+
+def video_page_plan(evidence, *, offset=0, limit=9, matches=None):
+    """Count and select from one materialized set of public video representatives."""
+    evidence = canonical_evidence(evidence)
+    annotations = {
+        key: Case(When(condition, then=True), default=False, output_field=BooleanField())
+        for key, condition in (matches or {}).items()
+    }
+    relations = (
+        evidence.annotate(**annotations)
+        .filter(_video_id__isnull=False)
+        .order_by()
+        .values(
+            video_key=F("_video_id"),
+            published=F("visible_published_on"),
+            confirmed=F("confirmed_at"),
+            relation_pk=F("pk"),
+            **{key: F(key) for key in annotations},
+        )
+    )
+    try:
+        sql, parameters = relations.query.get_compiler(using=evidence.db).as_sql()
+    except EmptyResultSet:
+        return {"total": 0, "video_ids": []}
+    membership = (
+        " AND ".join(
+            f"video_key IN (SELECT video_key FROM eligible WHERE {connections[evidence.db].ops.quote_name(key)})"
+            for key in annotations
+        )
+        or "TRUE"
+    )
+    statement = f"""
+        WITH eligible AS MATERIALIZED ({sql}),
+        videos AS MATERIALIZED (
+            SELECT DISTINCT ON (video_key) video_key, published, confirmed, relation_pk
+            FROM eligible WHERE {membership}
+            ORDER BY video_key, published DESC NULLS LAST, confirmed DESC, relation_pk DESC
+        )
+        SELECT count(*), ARRAY(
+            SELECT video_key FROM videos
+            ORDER BY published DESC NULLS LAST, confirmed DESC, relation_pk DESC
+            LIMIT %s OFFSET %s
+        ) FROM videos
+    """
+    with connections[evidence.db].cursor() as cursor:
+        cursor.execute(statement, (*parameters, limit, offset))
+        total, video_ids = cursor.fetchone()
+    return {"total": total, "video_ids": video_ids}
 
 
 def video_count(evidence):

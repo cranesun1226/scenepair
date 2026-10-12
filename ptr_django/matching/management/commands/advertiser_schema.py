@@ -62,9 +62,9 @@ class Command(BaseCommand):
             # legacy contract on fresh transition installs. Already contracted
             # installs join both histories without reverting either branch.
             if target == STAGES["contract"] or ("matching", STAGES["contract"]) in applied:
-                target = "0058_chat_stage_merge"
+                target = "0060_ppl_identity_merge"
             elif target == STAGES["transition"]:
-                target = "0057_chatarchive"
+                target = "0059_ppl_identity_current"
             elif target == STAGES["expansion"]:
                 target = "0045_logo_validation_expansion"
             targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "matching"]

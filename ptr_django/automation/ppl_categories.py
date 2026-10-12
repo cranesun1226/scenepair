@@ -14,6 +14,8 @@ TAXONOMY = json.loads(Path(__file__).with_name("ppl_taxonomy.json").read_text())
 CATEGORIES = tuple(TAXONOMY["categories"])
 CATEGORY_IDS = frozenset(row["id"] for row in CATEGORIES)
 PREFIX = "category:"
+# Bump when classification rules change and rebuild the stored projection.
+CLASSIFICATION_VERSION = 1
 _TERMS = {}
 for _row in CATEGORIES:
     for _term in _row["terms"]:

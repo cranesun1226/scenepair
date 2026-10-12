@@ -6,11 +6,13 @@ import {
   type Advertiser,
   type CreatorHomeFeed,
   type CreatorHomeInsights,
+  type CreatorHomeTopics,
   type PplVideo,
 } from "@/lib/matching-api";
 import {
   HOME_FEED_PATH,
   HOME_INSIGHTS_PATH,
+  HOME_TOPICS_PATH,
   INSIGHTS_CACHE_AGE,
   homeVideosPath,
   peekDiscovery,
@@ -80,7 +82,14 @@ export function CreatorHome({
   onConnectChannel,
 }: Props) {
   const [retry, setRetry] = useState(0);
+  const [topicsRetry, setTopicsRetry] = useState(0);
   const { data, error } = useDiscoveryData<CreatorHomeFeed>(HOME_FEED_PATH, csrf, retry);
+  const { data: topics, error: topicsError } = useDiscoveryData<CreatorHomeTopics>(
+    HOME_TOPICS_PATH,
+    csrf,
+    topicsRetry,
+    INSIGHTS_CACHE_AGE,
+  );
   // Aggregate analysis starts after the first useful video response, outside its critical path.
   const { data: insights, error: insightsError } = useDiscoveryData<CreatorHomeInsights>(
     data ? HOME_INSIGHTS_PATH : null,
@@ -247,11 +256,23 @@ export function CreatorHome({
       : undefined);
   const hasMore =
     total !== undefined ? items.length < total : !filter.q && !filter.topic && !!data?.has_more;
+  // A previous server may return the combined home response for analysis and
+  // lack the new topics route. Current slots use only the independent response.
+  const categories = topics?.categories ?? insights?.market?.categories;
+  const legacyTopics = topics?.topics ?? insights?.market?.topics;
+  const topicsLoading = !categories && !legacyTopics && !topicsError;
+  const topicsFailure = categories || legacyTopics ? "" : topicsError;
+  const retryTopics = () => setTopicsRetry((value) => value + 1);
   const analysis = (idPrefix: string) => (
     <HomeMarketAnalysis
       csrf={csrf}
       idPrefix={idPrefix}
       market={insights?.market}
+      categories={categories}
+      legacyTopics={legacyTopics}
+      topicsLoading={topicsLoading}
+      topicsError={topicsFailure}
+      onRetryTopics={retryTopics}
       loading={!insights && !insightsError}
       error={insightsError}
       onRetry={() => setRetry((value) => value + 1)}
@@ -260,9 +281,7 @@ export function CreatorHome({
       activeTopic={filter.topic}
     />
   );
-  const fieldLabel = insights?.market?.categories?.find(
-    (row) => `category:${row.id}` === filter.topic,
-  )?.label;
+  const fieldLabel = categories?.find((row) => `category:${row.id}` === filter.topic)?.label;
   const topicLabel =
     fieldLabel || (filter.topic.startsWith("category:") ? "선택한 분야" : filter.topic);
   const todo = todoItems(chats);
@@ -328,9 +347,11 @@ export function CreatorHome({
       </form>
 
       <HomeCategoryFilters
-        categories={insights?.market?.categories}
-        legacyTopics={insights?.market?.topics}
-        loading={!insights && !insightsError}
+        categories={categories}
+        legacyTopics={legacyTopics}
+        loading={topicsLoading}
+        error={topicsFailure}
+        onRetry={retryTopics}
         topic={filter.topic}
         query={filter.q}
         onSelect={applyFilter}
