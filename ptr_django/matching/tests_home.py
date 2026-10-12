@@ -199,8 +199,7 @@ class HomeTests(TestCase):
         first = self.client.get("/api/matching/videos/?limit=1").json()
         with (
             patch("matching.home.home_entries", side_effect=AssertionError("full public policy")),
-            patch("matching.home.video_count", side_effect=AssertionError("full count")),
-            patch("matching.home.video_page_ids", side_effect=AssertionError("full selection")),
+            patch("matching.home.video_page_plan", side_effect=AssertionError("full selection")),
         ):
             self.assertEqual(self.client.get("/api/matching/videos/?limit=1").json(), first)
         CompanyAdvertisingEvidence.objects.filter(pk=evidence.pk).update(title="바뀐 영상 제목")
@@ -526,6 +525,73 @@ class HomeTests(TestCase):
             & {item["video_id"] for item in page["videos"]}
         )
 
+    def test_public_ids_stay_in_the_database_and_match_visible_profiles(self):
+        from .advertisers import public_advertiser_ids, visible_advertisers
+        from .home import home_entries
+        from .models import BusinessAccount
+
+        manual, _ = self.company("수동 공개", [("MANUALPUB01", "채널", self.today)])
+        observed, _ = self.observed_company()
+        self.company("수동 비공개", [("HIDDENPUB01", "채널", self.today)], False)
+        with self.assertNumQueries(0):
+            eligible = home_entries(self.user)
+        expected = set(visible_advertisers().values_list("pk", flat=True))
+        self.assertEqual(expected, {manual.pk, observed.pk})
+        self.assertEqual(set(eligible.values_list("pk", flat=True)), expected)
+        business = BusinessAccount.objects.create(user=self.user)
+        CompanyDirectoryEntry.objects.filter(pk=manual.pk).update(linked_business=business)
+        self.assertEqual(
+            set(public_advertiser_ids(user=self.user).values_list("pk", flat=True)), {observed.pk}
+        )
+        self.assertEqual(
+            set(public_advertiser_ids(entry_ids=[manual.pk]).values_list("pk", flat=True)),
+            {manual.pk},
+        )
+
+    def test_combined_video_plan_preserves_counts_order_duplicates_and_empty_pages(self):
+        from .home import feed_evidence, home_entries
+        from .ppl import canonical_evidence, video_count, video_page_ids, video_page_plan
+
+        old = self.today - timedelta(days=50)
+        self.company("첫 광고주", [(f"PLANVID{i:04d}", "채널", old) for i in range(12)])
+        _, (alias,) = self.company("함께 나오는 광고주", [("PLANVID0001", "같은 채널", self.today)])
+        CompanyAdvertisingEvidence.objects.filter(pk=alias.pk).update(
+            url="https://youtu.be/PLANVID0001", video_id=""
+        )
+        evidence = canonical_evidence(feed_evidence(home_entries(self.user)))
+        self.assertEqual(video_count(evidence), 12)
+        for offset in (0, 3, 9, 12, 50):
+            with self.subTest(offset=offset):
+                expected = video_page_ids(evidence, offset=offset, limit=3)
+                with self.assertNumQueries(1):
+                    plan = video_page_plan(evidence, offset=offset, limit=3)
+                self.assertEqual(plan, {"total": 12, "video_ids": expected})
+        self.assertEqual(video_page_plan(evidence.none()), {"total": 0, "video_ids": []})
+        result = self.client.get("/api/matching/videos/?limit=3").json()
+        self.assertEqual(result["total"], 12)
+        self.assertEqual(result["videos"][0]["video_id"], "PLANVID0001")
+        self.assertEqual(len(result["videos"][0]["advertisers"]), 2)
+
+    def test_search_and_topic_can_match_different_public_relations_of_one_video(self):
+        entry, automatic = self.observed_company()
+        automatic.product = "선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.save()
+        other, _ = self.company("별도로 찾는 광고주", [("OBSERVE0001", "다른 채널", self.today)])
+        result = self.client.get(
+            "/api/matching/videos/", {"q": "별도로 찾는", "topic": "category:beauty"}
+        ).json()
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(
+            {row["id"] for row in result["videos"][0]["advertisers"]},
+            {str(entry.pk), str(other.pk)},
+        )
+        CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(status="HIDDEN")
+        hidden = self.client.get(
+            "/api/matching/videos/", {"q": "별도로 찾는", "topic": "category:beauty"}
+        ).json()
+        self.assertEqual(hidden["total"], 0)
+
     def test_warm_feed_reloads_content_without_recomputing_the_whole_catalog(self):
         entry, (evidence,) = self.company("현재 이름", [("CACHEVIDEO1", "제작자", self.today)])
         self.client.get("/api/matching/home/", {"section": "feed"})
@@ -632,34 +698,79 @@ class HomeTests(TestCase):
         self.assertIn(str(older_brand.pk), {item["id"] for item in shared["advertisers"]})
 
     def test_cold_feed_checks_visibility_again_after_selecting_video_ids(self):
-        from .ppl import video_page_ids
+        from .ppl import video_page_plan
 
         entry, _ = self.company("조회 중 비공개", [("CACHEVIDEO1", "제작자", self.today)])
 
         def select_then_hide(*args, **kwargs):
-            selected = video_page_ids(*args, **kwargs)
+            selected = video_page_plan(*args, **kwargs)
             CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(status="HIDDEN")
             return selected
 
-        with patch("matching.home.video_page_ids", side_effect=select_then_hide):
+        with patch("matching.home.video_page_plan", side_effect=select_then_hide):
             response = self.client.get("/api/matching/home/", {"section": "feed"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["feed"]["items"], [])
 
     def test_video_search_checks_visibility_again_after_selecting_video_ids(self):
-        from .ppl import video_page_ids
+        from .ppl import video_page_plan
 
         entry, _ = self.company("선택 후 비공개", [("CACHEVIDEO1", "제작자", self.today)])
 
         def select_then_hide(*args, **kwargs):
-            selected = video_page_ids(*args, **kwargs)
+            selected = video_page_plan(*args, **kwargs)
             CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(status="HIDDEN")
             return selected
 
-        with patch("matching.home.video_page_ids", side_effect=select_then_hide):
+        with patch("matching.home.video_page_plan", side_effect=select_then_hide):
             response = self.client.get("/api/matching/videos/", {"q": "선택 후"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["videos"], [])
+
+    def test_page_hydration_rechecks_url_changes_after_selection(self):
+        from .ppl import video_page_plan
+
+        _, (evidence,) = self.company("조회 중 영상 이동", [("MOVEAFTER01", "채널", self.today)])
+
+        def select_then_move(*args, **kwargs):
+            plan = video_page_plan(*args, **kwargs)
+            CompanyAdvertisingEvidence.objects.filter(pk=evidence.pk).update(
+                url="https://youtu.be/MOVEAFTER02"
+            )
+            return plan
+
+        with patch("matching.home.video_page_plan", side_effect=select_then_move):
+            result = self.client.get("/api/matching/videos/").json()
+        self.assertEqual(result["videos"], [])
+
+    def test_page_hydration_includes_old_slot_relations_added_after_selection(self):
+        from .ppl import video_page_plan
+
+        first, _ = self.company("기존 광고주", [("LATEWRITE01", "채널", self.today)])
+        added, _ = self.company("새로 등장한 광고주")
+
+        def select_then_add(*args, **kwargs):
+            plan = video_page_plan(*args, **kwargs)
+            CompanyAdvertisingEvidence.objects.bulk_create(
+                [
+                    CompanyAdvertisingEvidence(
+                        entry=added,
+                        source="YOUTUBE",
+                        url="https://youtu.be/LATEWRITE01",
+                        video_id="",
+                        checked_on=self.today,
+                    )
+                ]
+            )
+            return plan
+
+        with patch("matching.home.video_page_plan", side_effect=select_then_add):
+            result = self.client.get("/api/matching/videos/").json()
+        self.assertEqual(len(result["videos"]), 1)
+        self.assertEqual(
+            {row["id"] for row in result["videos"][0]["advertisers"]},
+            {str(first.pk), str(added.pk)},
+        )
 
     def test_insight_briefs_recheck_hidden_and_viewer_owned_entries_after_ranking(self):
         from .home import visible_briefs

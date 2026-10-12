@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from django.db.models import Count, F, Q
+from django.db.models import Count, Exists, F, OuterRef, Q
 from django.utils import timezone
 
 from automation.automatic_contract import keyword_key
@@ -113,6 +113,39 @@ def topic_video_ids(evidence, topic):
         .values_list("_video_id", "automatic_context__keywords")
         if video_id and any(keyword_key(word) == key for word in keywords)
     }
+
+
+def topic_match_q(evidence, topic):
+    """Row membership for a materialized public relation set, preserving video-level matches."""
+    if not topic.startswith(PREFIX):
+        return Q(_video_id__in=topic_video_ids(evidence, topic))
+    category = topic[len(PREFIX) :]
+    if category not in CATEGORY_IDS:
+        return Q(pk__in=[])
+    from automation.models import AutomaticEvidenceCategory
+
+    pending = {
+        row[0]
+        for row in category_relations(unclassified_relations(evidence))
+        if category
+        in classify_relation(
+            product=row[1],
+            keywords=row[2] or [],
+            excerpt=row[3] or "",
+            brand=row[4] or "",
+            promoted_names=row[5] or [],
+        )
+    }
+    current = Q(metadata_current=True) & Q(
+        Exists(
+            AutomaticEvidenceCategory.objects.filter(
+                evidence__evidence_id=OuterRef("pk"),
+                evidence__category_version=CLASSIFICATION_VERSION,
+                category=category,
+            )
+        )
+    )
+    return current | Q(_video_id__in=pending) if pending else current
 
 
 def category_relations(evidence):

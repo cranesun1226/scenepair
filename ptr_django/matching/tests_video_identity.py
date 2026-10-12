@@ -10,6 +10,22 @@ from .video_identity import (
 
 
 class PublicVideoQueryTests(TestCase):
+    def test_generated_identity_tracks_bulk_and_previous_slot_url_changes(self):
+        from .ppl import canonical_evidence
+
+        entry = CompanyDirectoryEntry.objects.create(name="합성 파생 ID")
+        row = CompanyAdvertisingEvidence.objects.create(
+            entry=entry, source="YOUTUBE", url="https://www.youtube.com/watch?v=OLDVIDEO001"
+        )
+        query = CompanyAdvertisingEvidence.objects.filter(pk=row.pk)
+        self.assertTrue(query.values_list("video_identity_current", flat=True).get())
+        query.update(url="https://youtu.be/NEWVIDEO001")
+        self.assertFalse(query.values_list("video_identity_current", flat=True).get())
+        identity = canonical_evidence(query).values_list("_video_id", flat=True).get()
+        self.assertEqual(identity, "NEWVIDEO001")
+        query.update(url="https://www.youtube.com/watch?v=NEWVIDEO001", video_id="NEWVIDEO001")
+        self.assertTrue(query.values_list("video_identity_current", flat=True).get())
+
     def test_fast_path_keeps_url_policy_for_legacy_and_inconsistent_ids(self):
         entry = CompanyDirectoryEntry.objects.create(name="합성 URL 검사")
         cases = [

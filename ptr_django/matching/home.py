@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db.models import Case, DateTimeField, F, Q, When
+from django.db.models.expressions import RawSQL
 from django.db.models.functions import Cast, Coalesce
 from django.http import JsonResponse
 from django.utils import timezone
@@ -15,11 +16,17 @@ from django.views.decorators.http import require_GET
 from automation.ppl_categories import CLASSIFICATION_VERSION, PREFIX, classify_relation
 from creators.views import require_verified_creator
 
-from .advertisers import evidence_data, logo_url, visible_advertisers, visible_ppl_q
+from .advertisers import (
+    evidence_data,
+    logo_url,
+    public_advertiser_ids,
+    visible_advertisers,
+    visible_ppl_q,
+)
 from .api import surface_api
-from .home_market import category_counts, market_data, ranking_page, topic_video_ids
+from .home_market import category_counts, market_data, ranking_page, topic_match_q
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
-from .ppl import canonical_evidence, video_count, video_page_ids
+from .ppl import canonical_evidence, video_page_plan
 from .search import evidence_match_q, search_terms, title_visible_q
 from .video_identity import canonical_video_id
 
@@ -186,15 +193,15 @@ def video_item(items, category=""):
 
 
 def home_entries(user):
-    # 공개 여부의 상관 서브쿼리는 요청당 한 번만 평가한다. 원문이나 계정 정보 없이
-    # ID만 메모리에 두고 이후 영상/집계 쿼리가 동일한 공개 집합을 재사용한다.
-    ids = list(
-        visible_advertisers(summary=True)
-        .exclude(linked_business__user=user)
-        .order_by()
-        .values_list("pk", flat=True)
+    # Keep eligibility in SQL; do not send thousands of company IDs back as parameters.
+    eligible = public_advertiser_ids(user=user)
+    sql, parameters = eligible.query.get_compiler(using=eligible.db).as_sql()
+    return CompanyDirectoryEntry.objects.using(eligible.db).filter(
+        pk__in=RawSQL(
+            f"WITH eligible_advertisers(pk) AS MATERIALIZED ({sql}) SELECT pk FROM eligible_advertisers",
+            parameters,
+        )
     )
-    return CompanyDirectoryEntry.objects.filter(pk__in=ids)
 
 
 def recent_home_feed(user):
@@ -232,14 +239,15 @@ def recent_home_feed(user):
 def home_feed(evidence, *, user, cache_candidates=False):
     from .home_candidates import current_video_groups, remember_candidates
 
-    total = video_count(evidence)
+    plan = video_page_plan(evidence, limit=FEED_LIMIT)
+    total = plan["total"]
     metadata = {
         "updated_at": last_collection(),
         "window_days": WINDOW_DAYS,
         "total": total,
     }
     # 선택한 기업이 집계 이후 비공개/탈퇴한 경우에도 원문 직전에 같은 정책을 검증한다.
-    groups = current_video_groups(user, video_page_ids(evidence, limit=FEED_LIMIT))
+    groups = current_video_groups(user, plan["video_ids"])
     if cache_candidates:
         metadata["has_more"] = bool(groups) and total > len(groups)
         remember_candidates(user, groups, metadata)
@@ -367,20 +375,16 @@ def video_search_view(request):
 
     def compute():
         evidence = canonical_evidence(feed_evidence(home_entries(request.user)))
+        matches = {}
         if term:
-            matched = evidence.filter(
+            matches["search_match"] = (
                 evidence_match_q(term, compact)
                 | Q(entry__name__icontains=term)
                 | Q(channel_name__icontains=term) & title_visible_q()
             )
-            matched_ids = list(matched.order_by().values_list("_video_id", flat=True).distinct())
-            evidence = evidence.filter(_video_id__in=matched_ids)
         if topic:
-            evidence = evidence.filter(_video_id__in=topic_video_ids(evidence, topic))
-        return {
-            "total": video_count(evidence),
-            "video_ids": video_page_ids(evidence, offset=offset, limit=limit),
-        }
+            matches["topic_match"] = topic_match_q(evidence, topic)
+        return video_page_plan(evidence, offset=offset, limit=limit, matches=matches)
 
     plan = shared_discovery(
         request.user,

@@ -66,11 +66,11 @@ def visible_ppl_q(prefix="evidence__"):
     )
 
 
-def visible_advertisers(*, summary=False, entry_ids=None):
-    """공개 기업. ID 범위가 있으면 근거·레거시 정책도 같은 범위에서 확인한다."""
+def public_advertiser_ids(*, entry_ids=None, user=None):
+    """Disjoint manual/source branches let PostgreSQL plan each eligibility policy."""
     from automation.youtube_advertiser_contract import VERSION
 
-    from .legacy_automatic_profiles import current_automatic_source_q, legacy_automatic_profiles
+    from .legacy_automatic_profiles import legacy_automatic_profiles
 
     now = timezone.now()
     if entry_ids is not None:
@@ -95,6 +95,32 @@ def visible_advertisers(*, summary=False, entry_ids=None):
     ).exclude(automatic_context__excerpt="")
     if entry_ids is not None:
         current_youtube = current_youtube.filter(entry_id__in=entry_ids)
+    base = (
+        CompanyDirectoryEntry.objects.filter(status="PUBLISHED")
+        .filter(Q(linked_business=None) | Q(linked_business__user__is_active=True))
+        .order_by()
+    )
+    if entry_ids is not None:
+        base = base.filter(pk__in=entry_ids)
+    if user is not None:
+        base = base.exclude(linked_business__user=user)
+    manual = (
+        base.exclude(origin="YOUTUBE")
+        .exclude(website="")
+        .exclude(pk__in=legacy_automatic_profiles(company_ids=entry_ids).values("pk"))
+    )
+    youtube = base.filter(origin="YOUTUBE", pk__in=current_youtube.order_by().values("entry_id"))
+    return manual.values("pk").union(youtube.values("pk"), all=True)
+
+
+def visible_advertisers(*, summary=False, entry_ids=None):
+    """공개 기업. 요약/상세 모두 같은 DB 공개 집합을 사용한다."""
+    from .legacy_automatic_profiles import current_automatic_source_q
+
+    now = timezone.now()
+    if entry_ids is not None:
+        entry_ids = tuple(entry_ids)
+    eligible = public_advertiser_ids(entry_ids=entry_ids)
     evidence_fields = (
         "entry_id",
         "source",
@@ -163,13 +189,7 @@ def visible_advertisers(*, summary=False, entry_ids=None):
             .order_by(F("_visible_published").desc(nulls_last=True), "-checked_on", "-pk")[:1]
         )
     query = (
-        CompanyDirectoryEntry.objects.filter(status="PUBLISHED")
-        .filter(Q(linked_business=None) | Q(linked_business__user__is_active=True))
-        .filter(Q(origin="YOUTUBE") | ~Q(website=""))
-        # OR 아래의 기업별 상관 EXISTS는 전체 탐색마다 같은 관계를 반복 조회한다.
-        # 유효 기업 ID 집합은 한 번 계산하고, 기존 원문·회사 식별 조건을 그대로 적용한다.
-        .filter(~Q(origin="YOUTUBE") | Q(pk__in=current_youtube.order_by().values("entry_id")))
-        .exclude(pk__in=legacy_automatic_profiles(company_ids=entry_ids).values("pk"))
+        CompanyDirectoryEntry.objects.filter(pk__in=eligible)
         .select_related("linked_business__user", "logo")
         .defer("logo__content")
         .prefetch_related(
