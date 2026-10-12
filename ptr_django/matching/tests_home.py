@@ -177,6 +177,260 @@ class HomeTests(TestCase):
         self.client.logout()
         self.assertEqual(self.client.get("/api/matching/home/topics/").status_code, 401)
 
+    def test_topic_and_analysis_computations_are_shared_between_viewers(self):
+        from .home import home_data
+
+        _, automatic = self.observed_company()
+        automatic.product = "선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.save()
+        topics = home_data(self.user, "topics")
+        analysis = home_data(self.user, "analysis")
+        with (
+            patch("matching.home.home_entries", side_effect=AssertionError("full public policy")),
+            patch("matching.home.category_counts", side_effect=AssertionError("topic aggregation")),
+            patch("matching.home.market_data", side_effect=AssertionError("market aggregation")),
+        ):
+            self.assertEqual(home_data(self.operator, "topics"), topics)
+            self.assertEqual(home_data(self.operator, "analysis"), analysis)
+
+    def test_cached_video_pages_reuse_selection_and_read_current_card_content(self):
+        entry, (evidence,) = self.company("캐시 광고주", [("SHAREDVID01", "제작자", self.today)])
+        first = self.client.get("/api/matching/videos/?limit=1").json()
+        with (
+            patch("matching.home.home_entries", side_effect=AssertionError("full public policy")),
+            patch("matching.home.video_count", side_effect=AssertionError("full count")),
+            patch("matching.home.video_page_ids", side_effect=AssertionError("full selection")),
+        ):
+            self.assertEqual(self.client.get("/api/matching/videos/?limit=1").json(), first)
+        CompanyAdvertisingEvidence.objects.filter(pk=evidence.pk).update(title="바뀐 영상 제목")
+        CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(name="바뀐 광고주")
+        updated = self.client.get("/api/matching/videos/?limit=1").json()
+        self.assertEqual(updated["videos"][0]["title"], "바뀐 영상 제목")
+        self.assertEqual(updated["videos"][0]["advertiser"]["name"], "바뀐 광고주")
+
+    def test_shared_cache_rechecks_bulk_publication_and_relation_changes(self):
+        entry, automatic = self.observed_company()
+        automatic.product = "선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.save()
+        snapshot = automatic.candidate.research_snapshot
+        endpoints = (
+            "/api/matching/home/topics/",
+            "/api/matching/home/?section=analysis",
+            "/api/matching/videos/?topic=category:beauty",
+            "/api/matching/home/rankings/?sort=videos",
+        )
+        for instance, changes in (
+            (entry, {"status": "HIDDEN"}),
+            (automatic, {"active": False}),
+            (automatic.brand, {"expires_at": timezone.now() - timedelta(seconds=1)}),
+            (snapshot, {"available": False}),
+            (automatic.candidate, {"status": "IGNORED"}),
+        ):
+            with self.subTest(changes=changes):
+                before = [self.client.get(url).json() for url in endpoints]
+                self.assertEqual(before[1]["market"]["videos"], 1)
+                query = type(instance).objects.filter(pk=instance.pk)
+                original = query.values(*changes).get()
+                query.update(**changes)
+                try:
+                    after = [self.client.get(url).json() for url in endpoints]
+                    self.assertEqual(
+                        next(row for row in after[0]["categories"] if row["id"] == "beauty")[
+                            "videos"
+                        ],
+                        0,
+                    )
+                    self.assertEqual(after[1]["market"]["videos"], 0)
+                    self.assertEqual(after[2]["total"], 0)
+                    self.assertEqual(after[2]["videos"], [])
+                    self.assertEqual(after[3]["items"], [])
+                finally:
+                    query.update(**original)
+
+    def test_shared_cache_expires_at_policy_boundary_without_a_db_write(self):
+        _, automatic = self.observed_company()
+        now = timezone.now()
+        automatic.product = "선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.expires_at = now + timedelta(seconds=5)
+        automatic.save()
+        topics = self.client.get("/api/matching/home/topics/").json()["categories"]
+        self.assertEqual(next(row for row in topics if row["id"] == "beauty")["videos"], 1)
+        for url in ("/api/matching/home/?section=analysis", "/api/matching/videos/"):
+            before = self.client.get(url).json()
+            self.assertEqual(before.get("total", before.get("market", {}).get("videos")), 1)
+        with patch("django.utils.timezone.now", return_value=now + timedelta(seconds=6)):
+            topics = self.client.get("/api/matching/home/topics/").json()["categories"]
+            self.assertEqual(next(row for row in topics if row["id"] == "beauty")["videos"], 0)
+            self.assertEqual(
+                self.client.get("/api/matching/home/?section=analysis").json()["market"]["videos"],
+                0,
+            )
+            self.assertEqual(self.client.get("/api/matching/videos/").json()["total"], 0)
+
+    def test_cached_hidden_source_becomes_current_at_its_time_boundary(self):
+        _, automatic = self.observed_company()
+        automatic.product = "선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.save()
+        now = timezone.now()
+        snapshot = automatic.candidate.research_snapshot
+        snapshot.fetched_at = now + timedelta(minutes=5, seconds=5)
+        snapshot.save()
+        self.assertEqual(
+            self.client.get("/api/matching/home/?section=analysis").json()["market"]["videos"], 0
+        )
+        with patch("django.utils.timezone.now", return_value=now + timedelta(seconds=6)):
+            self.assertEqual(
+                self.client.get("/api/matching/home/?section=analysis").json()["market"]["videos"],
+                1,
+            )
+
+    def test_shared_cache_rechecks_linked_business_account_activation(self):
+        from .home import home_data
+        from .models import BusinessAccount
+
+        entry, _ = self.company("가입한 광고주", [("ACTIVECACHE", "제작자", self.today)])
+        business = BusinessAccount.objects.create(user=self.operator)
+        CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(linked_business=business)
+        self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 1)
+        get_user_model().objects.filter(pk=self.operator.pk).update(is_active=False)
+        self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 0)
+
+    def test_concurrent_shared_cache_misses_reuse_the_first_computation(self):
+        import uuid
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        from django.core.cache import caches
+        from django.db import connections
+
+        from .home_cache import shared_discovery
+
+        entered, waiting, release = Event(), Event(), Event()
+        calls = []
+        backend = caches["default"]
+        original_add = backend.add
+
+        def acquire(*args, **kwargs):
+            acquired = original_add(*args, **kwargs)
+            if not acquired:
+                waiting.set()
+            return acquired
+
+        def compute():
+            calls.append(True)
+            entered.set()
+            release.wait(3)
+            return {"total": 9}
+
+        def read():
+            try:
+                return shared_discovery(self.user, "concurrent", {}, compute)
+            finally:
+                connections.close_all()
+
+        revision = (str(uuid.uuid4()), timezone.now().timestamp() + 30)
+        with (
+            patch("matching.home_cache.catalog_revision", return_value=revision),
+            patch("matching.home_cache.cache", wraps=backend) as observed,
+            ThreadPoolExecutor(max_workers=2) as workers,
+        ):
+            observed.add.side_effect = acquire
+            first = workers.submit(read)
+            try:
+                self.assertTrue(entered.wait(2))
+                second = workers.submit(read)
+                self.assertTrue(waiting.wait(2))
+            finally:
+                release.set()
+            self.assertEqual(first.result(timeout=2), {"total": 9})
+            self.assertEqual(second.result(timeout=2), {"total": 9})
+        self.assertEqual(len(calls), 1)
+
+    def test_shared_cache_keeps_viewer_owned_advertisers_separate(self):
+        from .home import home_data
+        from .models import BusinessAccount
+
+        entry, _ = self.company("내 광고주", [("OWNCACHE001", "제작자", self.today)])
+        other, _ = self.company("다른 광고주", [("OWNCACHE002", "제작자", self.today)])
+        business = BusinessAccount.objects.create(user=self.user)
+        CompanyDirectoryEntry.objects.filter(pk=entry.pk).update(linked_business=business)
+        public = home_data(self.operator, "analysis")["market"]
+        personal = home_data(self.user, "analysis")["market"]
+        self.assertEqual((public["videos"], personal["videos"]), (2, 1))
+        self.assertEqual(
+            personal["rankings"]["videos"]["items"][0]["advertiser"]["id"], str(other.pk)
+        )
+        self.assertEqual(home_data(self.operator, "analysis")["market"], public)
+
+    def test_shared_cache_failure_falls_back_to_current_db_data(self):
+        self.company("장애 중 조회", [("FAILCACHE01", "제작자", self.today)])
+        with patch("matching.home_cache.cache") as unavailable:
+            unavailable.get.side_effect = OSError("offline")
+            data = self.client.get("/api/matching/home/?section=analysis").json()
+        self.assertEqual(data["market"]["videos"], 1)
+
+    def test_shared_cache_ignored_connection_failure_does_not_wait_or_write(self):
+        self.company("캐시 연결 실패", [("NOREDIS0001", "제작자", self.today)])
+        with patch("matching.home_cache.cache") as unavailable:
+            unavailable.get.return_value = None
+            unavailable.add.return_value = None
+            data = self.client.get("/api/matching/home/?section=analysis").json()
+            unavailable.get.assert_called_once()
+            unavailable.set.assert_not_called()
+        self.assertEqual(data["market"]["videos"], 1)
+
+    def test_db_computation_failure_is_not_retried_as_a_cache_failure(self):
+        from unittest.mock import Mock
+
+        from .home_cache import shared_discovery
+
+        compute = Mock(side_effect=ValueError("failed computation"))
+        with patch("matching.home_cache.cache") as unavailable:
+            unavailable.get.return_value = None
+            unavailable.add.return_value = None
+            with self.assertRaises(ValueError):
+                shared_discovery(self.user, "topics", {}, compute)
+        compute.assert_called_once()
+
+    def test_cache_does_not_store_card_content_or_advertiser_identity(self):
+        self.company("캐시 외부 광고주명", [("RAWCONTENT1", "제작자", self.today)])
+        with patch("matching.home_cache.cache.set", wraps=cache.set) as stored:
+            self.client.get("/api/matching/home/?section=analysis")
+            self.client.get("/api/matching/videos/")
+        snapshots = [
+            call.args[1]
+            for call in stored.call_args_list
+            if call.args[0].startswith("matching:discovery:")
+        ]
+        self.assertEqual(len(snapshots), 2)
+        self.assertNotIn("캐시 외부 광고주명", str(snapshots))
+        self.assertNotIn("캐시 외부 광고주명 영상", str(snapshots))
+
+    def test_cache_rebuilds_after_previous_slot_url_and_category_writes(self):
+        _, automatic = self.observed_company()
+        automatic.product = "선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.save()
+        self.client.get("/api/matching/home/topics/")
+        self.client.get("/api/matching/videos/?topic=category:beauty")
+        from automation.models import AutomaticEvidence
+
+        AutomaticEvidence.objects.filter(pk=automatic.pk).update(
+            product="커피", excerpt="영상에서 나온 이름 커피 광고", keywords=["커피"]
+        )
+        CompanyAdvertisingEvidence.objects.filter(pk=automatic.evidence_id).update(
+            url="https://youtu.be/NEWCACHE001"
+        )
+        topics = self.client.get("/api/matching/home/topics/").json()["categories"]
+        self.assertEqual(next(row for row in topics if row["id"] == "beauty")["videos"], 0)
+        result = self.client.get("/api/matching/videos/?topic=category:beverages").json()
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["videos"][0]["video_id"], "NEWCACHE001")
+
     def test_analysis_returns_only_current_totals_and_rankings(self):
         self.company("분석 광고주", [("ANALYSIS001", "제작자", self.today)])
         with (

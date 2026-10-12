@@ -258,6 +258,32 @@ def home_insights(evidence, *, user, include_topics=False):
 
 
 def home_data(user, section=""):
+    if section in {"topics", "analysis"}:
+        from .home_cache import shared_discovery
+
+        def compute():
+            evidence = canonical_evidence(feed_evidence(home_entries(user)))
+            if section == "topics":
+                return {
+                    "categories": category_counts(evidence),
+                    "category_version": CLASSIFICATION_VERSION,
+                }
+            return market_data(evidence, user=user, include_topics=False, hydrate=False)
+
+        data = shared_discovery(user, section, {}, compute)
+        if section == "topics":
+            return data
+        rows = [row for page in data["rankings"].values() for row in page["items"]]
+        briefs = visible_briefs(user, {row["entry_id"] for row in rows})
+        return {
+            "market": {
+                **data,
+                "rankings": {
+                    sort: {**page, "items": hydrate_ranking_rows(page["items"], briefs)}
+                    for sort, page in data["rankings"].items()
+                },
+            }
+        }
     if section == "feed":
         from .home_candidates import current_candidates
 
@@ -269,14 +295,9 @@ def home_data(user, section=""):
             return recent
     entries = home_entries(user)
     evidence = canonical_evidence(feed_evidence(entries))
-    if section == "topics":
-        return {
-            "categories": category_counts(evidence),
-            "category_version": CLASSIFICATION_VERSION,
-        }
     if section == "feed":
         return home_feed(evidence, user=user, cache_candidates=True)
-    if section in {"analysis", "insights"}:
+    if section == "insights":
         # Existing open clients still request insights and read its topic fields.
         return home_insights(evidence, user=user, include_topics=section == "insights")
     return {
@@ -303,14 +324,32 @@ def home_topics_view(request):
 @require_GET
 def home_rankings_view(request):
     from .discovery import parse_page
+    from .home_cache import shared_discovery
+    from .home_market import public_rankings
 
     require_verified_creator(request.user)
     sort = request.GET.get("sort", "channels")
     if sort not in {"channels", "videos"}:
         raise ValidationError("광고주 순위 기준을 확인해 주세요.")
     _, offset = parse_page(request.GET)
-    evidence = feed_evidence(home_entries(request.user))
-    return JsonResponse(ranking_page(evidence, user=request.user, sort=sort, offset=offset))
+
+    def compute():
+        evidence = feed_evidence(home_entries(request.user))
+        return ranking_page(evidence, user=request.user, sort=sort, offset=offset, hydrate=False)
+
+    data = shared_discovery(request.user, "rankings", {"sort": sort, "offset": offset}, compute)
+    return JsonResponse({**data, "items": public_rankings(data["items"], request.user)})
+
+
+def hydrate_ranking_rows(rows, briefs):
+    return [
+        {
+            "advertiser": briefs[row["entry_id"]],
+            **{key: value for key, value in row.items() if key != "entry_id"},
+        }
+        for row in rows
+        if row["entry_id"] in briefs
+    ]
 
 
 @surface_api("creator")
@@ -318,34 +357,43 @@ def home_rankings_view(request):
 def video_search_view(request):
     """키워드·제품·브랜드·채널로 찾은 PPL. 분야 선택은 집계와 같은 광고 관계 분류다."""
     from .discovery import parse_page
+    from .home_cache import shared_discovery
     from .home_candidates import current_video_groups
 
     require_verified_creator(request.user)
     limit, offset = parse_page(request.GET)
     term, compact = search_terms(request.GET.get("q", ""))
-    evidence = canonical_evidence(feed_evidence(home_entries(request.user)))
-    if term:
-        matched = evidence.filter(
-            evidence_match_q(term, compact)
-            | Q(entry__name__icontains=term)
-            | Q(channel_name__icontains=term) & title_visible_q()
-        )
-        # 비싼 키워드/제목 일치는 요청당 한 번만 실행하고 집계·페이지 조회에서 재사용한다.
-        matched_ids = list(matched.order_by().values_list("_video_id", flat=True).distinct())
-        evidence = evidence.filter(_video_id__in=matched_ids)
     topic = request.GET.get("topic", "")[:120]
-    if topic:
-        matched_topic = topic_video_ids(evidence, topic)
-        evidence = evidence.filter(_video_id__in=matched_topic)
-    total = video_count(evidence)
-    category = topic[len(PREFIX) :] if topic.startswith(PREFIX) else ""
-    groups = current_video_groups(
-        request.user, video_page_ids(evidence, offset=offset, limit=limit), category=category
+
+    def compute():
+        evidence = canonical_evidence(feed_evidence(home_entries(request.user)))
+        if term:
+            matched = evidence.filter(
+                evidence_match_q(term, compact)
+                | Q(entry__name__icontains=term)
+                | Q(channel_name__icontains=term) & title_visible_q()
+            )
+            matched_ids = list(matched.order_by().values_list("_video_id", flat=True).distinct())
+            evidence = evidence.filter(_video_id__in=matched_ids)
+        if topic:
+            evidence = evidence.filter(_video_id__in=topic_video_ids(evidence, topic))
+        return {
+            "total": video_count(evidence),
+            "video_ids": video_page_ids(evidence, offset=offset, limit=limit),
+        }
+
+    plan = shared_discovery(
+        request.user,
+        "videos",
+        {"q": term, "topic": topic, "limit": limit, "offset": offset},
+        compute,
     )
+    category = topic[len(PREFIX) :] if topic.startswith(PREFIX) else ""
+    groups = current_video_groups(request.user, plan["video_ids"], category=category)
     return JsonResponse(
         {
             "videos": [video_item(items, category) for items in groups],
-            "total": total,
+            "total": plan["total"],
             "limit": limit,
             "offset": offset,
         }

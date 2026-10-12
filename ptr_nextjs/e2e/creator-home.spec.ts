@@ -659,6 +659,47 @@ test("분야 조회 실패는 영상과 분석을 유지하고 분야만 다시 
   });
 });
 
+test("여러 분야를 미리 조회해도 하나만 실행하고 선택한 분야를 먼저 불러온다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  const { data } = await homeFixture(page);
+  data.market!.categories = [
+    ["beauty", "뷰티"],
+    ["food", "식품"],
+    ["travel", "여행"],
+  ].map(([id, label]) => ({ id, label, default: true, videos: 1, channels: 1 }));
+  const topics: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/api\/matching\/videos\/\?/, async (route) => {
+    const topic = new URL(route.request().url()).searchParams.get("topic") || "";
+    topics.push(topic);
+    if (topic === "category:beauty") await held;
+    await route.fulfill({ json: { videos: data.feed.items, total: 1 } }).catch(() => {});
+  });
+  await page.goto(`${creatorUrl}/console`);
+  const home = page.getByRole("region", { name: "홈" });
+  const mobileAnalysis = home.getByRole("button", { name: "광고주 분석 보기", exact: true });
+  if (await mobileAnalysis.isVisible()) await mobileAnalysis.click();
+  await expect(page.locator(".home-data-overview:visible")).toContainText("1편");
+  const fields = home.getByRole("group", { name: "영상 주제" });
+  try {
+    await fields.getByRole("button", { name: "뷰티", exact: true }).focus();
+    await expect.poll(() => topics).toEqual(["category:beauty"]);
+    await fields.getByRole("button", { name: "식품", exact: true }).focus();
+    await fields.getByRole("button", { name: "여행", exact: true }).focus();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    expect(topics).toEqual(["category:beauty"]);
+    await fields.getByRole("button", { name: "식품", exact: true }).click();
+    await expect(home.getByRole("heading", { name: "식품 PPL 영상", exact: true })).toBeVisible();
+    await expect(home.locator(".home-card-title")).toHaveText("합성 홈 PPL 영상");
+    expect(topics).toEqual(["category:beauty", "category:food"]);
+  } finally {
+    release();
+  }
+});
+
 test("이전 서버의 통합 분석 응답에서도 분야 필터를 유지한다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   const { data } = await homeFixture(page);

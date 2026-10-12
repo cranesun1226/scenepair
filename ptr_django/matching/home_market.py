@@ -34,7 +34,7 @@ def public_rankings(rows, user):
     ]
 
 
-def ranking_page(evidence, *, user, sort, offset=0):
+def ranking_page(evidence, *, user, sort, offset=0, hydrate=True):
     """분류·원문 분석 없이 공개 관계를 DB에서 집계하고 요청한 20개만 전달한다."""
     valid_channel = Q(
         metadata_current=True,
@@ -63,7 +63,7 @@ def ranking_page(evidence, *, user, sort, offset=0):
     for row in selected:
         row["unknown_channel_videos"] = row["videos"] - row.pop("known_videos")
     return {
-        "items": public_rankings(selected, user),
+        "items": public_rankings(selected, user) if hydrate else selected,
         "total": total,
         "next_offset": offset + RANKING_PAGE_SIZE if offset + RANKING_PAGE_SIZE < total else None,
     }
@@ -203,7 +203,7 @@ def category_counts(evidence):
     ]
 
 
-def market_data(evidence, *, user, include_topics=True):
+def market_data(evidence, *, user, include_topics=True, hydrate=True):
     from .home import visible_briefs
 
     now = timezone.now()
@@ -281,9 +281,15 @@ def market_data(evidence, *, user, include_topics=True):
     by_videos = sorted(
         rows, key=lambda row: (-row["videos"], -row["channels"], str(row["entry_id"]))
     )[:RANKING_PAGE_SIZE]
-    briefs = visible_briefs(user, {row["entry_id"] for row in by_channels + by_videos})
+    briefs = (
+        visible_briefs(user, {row["entry_id"] for row in by_channels + by_videos})
+        if hydrate
+        else {}
+    )
 
     def public_rows(ranked):
+        if not hydrate:
+            return ranked
         return [
             {
                 "advertiser": briefs[row["entry_id"]],
