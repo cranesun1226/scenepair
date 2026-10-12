@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from automation.automatic_contract import canonical
+from automation.automatic_contract import MAX_CREATOR_SOURCES, canonical
 from automation.collector.automatic_llm import LLMError
 from automation.youtube_advertiser_contract import (
     PUBLIC_KINDS,
@@ -57,7 +57,7 @@ def _record_sources(record):
     except (KeyError, TypeError, ValueError):
         raise ValueError("invalid_eval_record_time") from None
     supplemental = record.get("supplemental_sources", [])
-    if not isinstance(supplemental, list) or len(supplemental) > 4:
+    if not isinstance(supplemental, list) or len(supplemental) > MAX_CREATOR_SOURCES:
         raise ValueError("invalid_eval_record_sources")
     fields = ["description"]
     for index, source in enumerate(supplemental):

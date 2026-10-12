@@ -1,5 +1,6 @@
 """coordinator가 관측한 프로젝트 한도 안에서만 신규 요청을 허용한다."""
 
+import json
 import time
 from collections import deque
 
@@ -29,7 +30,7 @@ class RateGate:
 
     def estimate(self, payload):
         # 예약은 실제 출력 평균이 아니라 최대 출력과 보수적인 입력 추정으로 한다.
-        return 6500 + max(1, len(payload) // 3)
+        return json.loads(payload).get("max_output_tokens", 6500) + max(1, len(payload) // 3)
 
     def allowed(self, inflight, tokens):
         now = self.clock()

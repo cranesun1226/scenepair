@@ -15,6 +15,7 @@ from automation.collector.automatic_analysis import (
     TRANSIENT_SOURCES,
     analysis_fingerprint,
     cached_comments,
+    canonical_sources,
     completed_result,
     evaluate_steps,
     preserve_verified,
@@ -30,6 +31,8 @@ from automation.collector.automatic_refresh import refresh_step, schedule_refres
 from automation.collector.automatic_uploads import uploads_step
 from automation.collector.automatic_usage import TOKEN_FIELDS, CallLedger, clean_measurement
 from automation.collector.candidate_recovery import schedule_recovery
+from automation.collector.channel_discovery import search_channels
+from automation.collector.channel_intake import collect_candidates
 from automation.collector.config import analysis_concurrency
 from automation.collector.relationship_sources import creator_comments
 from automation.collector.research import APIError
@@ -213,6 +216,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     if options.get("target_language", "ko") not in {"ko", "all"}:
         raise LLMError("invalid_language")
     cache = AutomaticCache(store)
+    # 전문 댓글/필드 ID를 이해하지 못하는 수집기로 공유 상태를 재개하지 않는다.
+    cache.set("collector-protocol:v3", True, days=30)
     checkpoint = job.get("checkpoint", {})
     try:
         run = store.get_run(checkpoint["run_id"]) if checkpoint else None
@@ -296,6 +301,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     llm.observe = observe
     next_schedule = utcnow()
     next_intake = utcnow()
+    next_candidates = utcnow()
     discovery_reason = ""
 
     def transmit(page):
@@ -416,15 +422,48 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     record.get("supplemental_sources", []) or prior_comments.get("sources", []),
                 )
                 reused = completed_result(record, cache, store, CACHE_VERSION) is not None
+                source_pending = page.get("retry_reason") == "source_retry_pending" or bool(
+                    set(prior_comments.get("errors", [])) & TRANSIENT_SOURCES
+                )
+                source_first = options.get("source_collection_version") == 1
+                source_errors = []
+                original_source = copy.deepcopy(record)
+                canonical_sources(original_source)
+                original_key = analysis_fingerprint(original_source, CACHE_VERSION)
+                existing_dispatch = bool(
+                    ledger.state(original_key).get("batch_pending")
+                    or cache.get("llm-outcome:" + original_key)
+                )
+                if source_first and not existing_dispatch and (not reused or source_pending):
+                    sources, source_errors, source_retry_at = cached_comments(
+                        record,
+                        cache,
+                        lambda: creator_comments(record, client),
+                        blocked,
+                        expanded=True,
+                        source_version=1,
+                    )
+                    record["supplemental_sources"] = sources
+                    if set(source_errors) & TRANSIENT_SOURCES:
+                        # 일시 실패로 비어 있는 입력을 먼저 과금하지 않는다. 확보 후 한 번 판정한다.
+                        pause = cache.get("youtube-pause:other") or {}
+                        page.update(
+                            done=False,
+                            retry_reason="source_retry_pending",
+                            retry_at=pause.get("retry_at") or source_retry_at,
+                        )
+                        page["records"][index] = record
+                        store.save_video(record)
+                        store.save_job(run["id"], page)
+                        return None
                 analyzed, repair_retry_at = yield from evaluate_steps(
                     record, page, llm, cache, store, budget.stats, CACHE_VERSION
                 )
                 # 기본은 설명 먼저. 미식별·부분 실패·댓글 안내·10% 표본은 댓글을 확장한다.
-                source_pending = page.get("retry_reason") == "source_retry_pending" or bool(
-                    set(prior_comments.get("errors", [])) & TRANSIENT_SOURCES
+                probe = not source_first and (
+                    source_pending or (not reused and needs_comment_probe(record, analyzed))
                 )
-                probe = source_pending or (not reused and needs_comment_probe(record, analyzed))
-                sources, errors = record["supplemental_sources"], []
+                sources, errors = record["supplemental_sources"], source_errors
                 if probe:
                     sources, errors, source_retry_at = cached_comments(
                         record,
@@ -447,7 +486,13 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 record["supplemental_sources"] = sources
                 result["diagnostics"] = {"comments": {"sources": len(sources), "errors": errors}}
                 result["diagnostics"]["comments"]["scope"] = (
-                    "expanded" if probe else "reused" if reused else "deferred"
+                    "source_first"
+                    if source_first and (not reused or source_pending)
+                    else "expanded"
+                    if probe
+                    else "reused"
+                    if reused
+                    else "deferred"
                 )
                 if changed_sources:
                     previous_analyzed = analyzed
@@ -684,6 +729,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         return result
 
     batches = BatchQueue(store, llm, ledger, cache, budget.stats, stage_outcome, run["id"])
+    bulk_waiting = set()
 
     def submit(item):
         page, video_id, steps, parse, specification, context, original = item
@@ -714,6 +760,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         while True:
             budget.check()
             batches.tick(allow_submit=not getattr(budget, "analysis_paused", False))
+            if bulk_waiting and batches.can_enqueue():
+                bulk_waiting.clear()
             for future in list(pending):
                 if future.done():
                     result = complete(future)
@@ -730,10 +778,17 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     break
                 final = None
             if utcnow() >= next_schedule:
-                extend_window(store, run, options, cache)
+                if options.get("channel_discovery_version") != 1:
+                    extend_window(store, run, options, cache)
                 next_schedule = utcnow() + timedelta(hours=1)
+            if options.get("channel_discovery_version") == 1 and utcnow() >= next_candidates:
+                candidate_reason = collect_candidates(
+                    store, run, remote, job, client, budget, cache
+                )
+                discovery_reason = candidate_reason or discovery_reason
+                next_candidates = utcnow() + timedelta(seconds=5)
             # 확보는 한 단계씩 교대한다. 진행 중인 LLM HTTP는 수집 완료를 기다리지 않는다.
-            if utcnow() >= next_intake:
+            if options.get("channel_discovery_version") != 1 and utcnow() >= next_intake:
                 intake_reason = collect_known_uploads(
                     store, run, client, budget, cache, options["days"], uploads_step, 1
                 )
@@ -746,7 +801,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             steps_before = budget.stats.get("discovery_steps", 0)
             if concurrency == 1 or utcnow() >= next_discovery:
                 schedule_refresh(store, run, remote, job, cache)
-                reason = discover(store, run, client, budget, heartbeat, options, cache)
+                reason = (
+                    search_channels(store, run, client, budget, remote, job, cache)
+                    if options.get("channel_discovery_version") == 1
+                    else discover(store, run, client, budget, heartbeat, options, cache)
+                )
                 other_reason = refresh_step(store, run, client, budget, cache)
                 discovery_reason = reason or other_reason or discovery_reason
                 next_discovery = utcnow() + timedelta(seconds=5)
@@ -779,7 +838,10 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 store.job(run["id"], continued[0])
                 if continued
                 else store.next_analysis(
-                    run, excluded=tuple([item[0] for item in pending.values()] + list(deferred))
+                    run,
+                    excluded=tuple(
+                        [item[0] for item in pending.values()] + list(deferred | bulk_waiting)
+                    ),
                 )
             )
             if page is None:
@@ -789,6 +851,12 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 if budget.stats.get("discovery_steps", 0) > steps_before or cache.get(
                     "refresh-feed"
                 ):
+                    continue
+                if bulk_waiting or batches.enabled and batches.group():
+                    time.sleep(0.2)
+                    continue
+                if options.get("channel_discovery_version") == 1:
+                    time.sleep(0.2)
                     continue
                 break
             records = page.get("records", [])
@@ -818,7 +886,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 continue
             staged_key = "llm-outcome:" + request["context"]["fingerprint"]
             staged = cache.get(staged_key)
-            if concurrency == 1 and not staged:
+            if concurrency == 1 and not staged and not batches.eligible(request):
                 llm.stage = lambda outcome, original=request["record"]: stage_outcome(
                     outcome, original
                 )
@@ -835,7 +903,14 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     llm.stage = None
                 cache.set(staged_key, {}, days=0)
                 continue
-            parse = llm.advertisers_steps(request["record"], request["feedback"])
+            parse_record = request["record"]
+            if (
+                staged
+                and json.loads(staged["measurement"]).get("source_format") != "full_fields_v1"
+            ):
+                # 배포 전 제출한 Batch의 source_id는 당시 700/900자 구간으로 해석한다.
+                parse_record = {**parse_record, "_legacy_source_segments": True}
+            parse = llm.advertisers_steps(parse_record, request["feedback"])
             specification = advance(parse)
             if isinstance(specification, dict):
                 final = resume(page["key"], steps, specification) or final
@@ -849,15 +924,23 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     )
                     analyzed = advance(parse, llm.finish(outcome))
                     final = resume(page["key"], steps, analyzed) or final
-                    if json.loads(outcome.measurement).get(
-                        "processing_mode"
-                    ) == "batch" and not analyzed.get("diagnostics", {}).get("rejected_count"):
-                        cache.set("batch-canary-verified", True, days=30)
+                    batch_measurement = json.loads(outcome.measurement)
+                    if (
+                        batch_measurement.get("processing_mode") == "batch"
+                        and batch_measurement.get("source_format") == "full_fields_v1"
+                        and not analyzed.get("diagnostics", {}).get("rejected_count")
+                    ):
+                        cache.set("batch-canary-verified:none-full-fields-v1", True, days=30)
                 except LLMError as exc:
                     final = resume(page["key"], steps, error=exc) or final
                 cache.set(staged_key, {}, days=0)
                 continue
             if batches.eligible(request):
+                if not batches.can_enqueue():
+                    bulk_waiting.add(page["key"])
+                    steps.close()
+                    parse.close()
+                    continue
                 try:
                     batches.enqueue(page, request, specification)
                 except LLMError as exc:

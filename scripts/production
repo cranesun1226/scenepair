@@ -535,12 +535,19 @@ require_collector_image() {
 import pathlib,sqlite3
 from automation.collector.server_worker import capabilities
 p=pathlib.Path("/state/automatic/jobs.sqlite3")
-if p.exists() and capabilities().get("analysis_protocol_version",0)<2:
+if p.exists():
     db=sqlite3.connect("file:"+str(p)+"?mode=ro",uri=True,timeout=5)
     tables={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type=\"table\"")}
-    pending=db.execute("SELECT 1 FROM sqlite_master WHERE name=?",("llm_batch_groups",)).fetchone() and db.execute("SELECT 1 FROM llm_batch_groups LIMIT 1").fetchone()
-    pending=pending or "automatic_cache" in tables and db.execute("SELECT 1 FROM automatic_cache WHERE key>=? AND key<? AND expires>strftime(\"%Y-%m-%dT%H:%M:%f+00:00\",\"now\") LIMIT 1",("llm-outcome:","llm-outcome;")).fetchone()
-    pending=pending or "llm_calls" in tables and db.execute("SELECT 1 FROM llm_calls WHERE json_extract(payload,\"$.status\")=\"STARTED\" LIMIT 1").fetchone()
+    protocol=capabilities().get("analysis_protocol_version",0)
+    full_fields="automatic_cache" in tables and db.execute("SELECT 1 FROM automatic_cache WHERE key=? AND expires>strftime(\"%Y-%m-%dT%H:%M:%f+00:00\",\"now\") LIMIT 1",("collector-protocol:v3",)).fetchone()
+    if full_fields and protocol<3:
+        db.close()
+        raise SystemExit("전문 원문 상태: protocol v3 수집기로 복구하거나 제한 복구를 사용하세요.")
+    pending=False
+    if protocol<2:
+        pending=db.execute("SELECT 1 FROM sqlite_master WHERE name=?",("llm_batch_groups",)).fetchone() and db.execute("SELECT 1 FROM llm_batch_groups LIMIT 1").fetchone()
+        pending=pending or "automatic_cache" in tables and db.execute("SELECT 1 FROM automatic_cache WHERE key>=? AND key<? AND expires>strftime(\"%Y-%m-%dT%H:%M:%f+00:00\",\"now\") LIMIT 1",("llm-outcome:","llm-outcome;")).fetchone()
+        pending=pending or "llm_calls" in tables and db.execute("SELECT 1 FROM llm_calls WHERE json_extract(payload,\"$.status\")=\"STARTED\" LIMIT 1").fetchone()
     db.close()
     if pending:
         raise SystemExit("미완료 판정: 수집기 응답 회수/정리 후 복귀하거나 제한 복구를 사용하세요.")

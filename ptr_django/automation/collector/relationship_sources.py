@@ -1,7 +1,8 @@
-"""공식 API의 제작자 댓글만 최대 3페이지·답글 2페이지에서 확보한다."""
+"""제작자 댓글 전문을 최대 3페이지·답글 2페이지에서 확보한다. 고정 여부는 API에 없다."""
 
 from html import unescape
 
+from automation.automatic_contract import MAX_CREATOR_SOURCES, MAX_CREATOR_TEXT
 from automation.collector.research import APIError, execute
 from automation.collector.research_store import stamp
 from automation.youtube_advertiser_contract import PAID_DISCLOSURE, URL_PATTERN
@@ -9,7 +10,6 @@ from automation.youtube_advertiser_contract import PAID_DISCLOSURE, URL_PATTERN
 
 def creator_comments(record, client):
     sources, errors, seen_ids = [], [], set()
-    extra_windows = []
 
     def collect(comment):
         snippet = comment.get("snippet", {})
@@ -18,7 +18,7 @@ def creator_comments(record, client):
             or snippet.get("authorChannelId", {}).get("value") != record["channel_id"]
         ):
             return
-        text = snippet.get("textDisplay", snippet.get("textOriginal", ""))
+        text = snippet.get("textOriginal") or snippet.get("textDisplay", "")
         if not isinstance(text, str) or not text.strip():
             return
         comment_id = comment.get("id", "")
@@ -26,40 +26,37 @@ def creator_comments(record, client):
             return
         seen_ids.add(comment_id)
         text = unescape(text)
-        windows = [(offset, text[offset : offset + 2000]) for offset in range(0, len(text), 1800)]
-        # 실제 연속 원문만 보존한다. 뒤쪽 고지·링크를 앞부분보다 우선한다.
-        windows.sort(
-            key=lambda pair: (
-                not bool(PAID_DISCLOSURE.search(pair[1])),
-                not bool(URL_PATTERN.search(pair[1])),
-                pair[0],
-            )
-        )
-        for index, (offset, excerpt) in enumerate(windows):
-            value = {
+        if len(text) > MAX_CREATOR_TEXT:
+            errors.append("creator_comment_too_large")
+            return
+        sources.append(
+            {
                 "kind": "creator_comment",
-                "text": excerpt,
+                "text": text,
                 "author_channel_id": record["channel_id"],
                 "video_id": record["video_id"],
                 "comment_id": comment_id,
-                "text_offset": offset,
+                "text_offset": 0,
                 "checked_at": stamp(),
             }
-            (sources if index == 0 else extra_windows).append(value)
+        )
 
     token, seen_tokens, reply_pages = None, set(), 0
+    more_threads = False
+    pages_read = 0
     try:
         for _ in range(3):
             params = dict(
                 part="snippet,replies",
                 videoId=record["video_id"],
-                maxResults=50,
+                maxResults=100,
                 order="relevance",
                 textFormat="plainText",
             )
             if token:
                 params["pageToken"] = token
             response = execute(client.commentThreads().list(**params))
+            pages_read += 1
             for item in response.get("items", []):
                 top = item.get("snippet", {}).get("topLevelComment", {})
                 collect(top)
@@ -67,10 +64,8 @@ def creator_comments(record, client):
                 for reply in replies:
                     collect(reply)
                 # 반환된 inline 답글 외의 제작자 답글도 전체 호출 상한 안에서 찾는다.
-                if (
-                    len(sources) < 4
-                    and item.get("snippet", {}).get("totalReplyCount", 0) > len(replies)
-                    and top.get("id")
+                if item.get("snippet", {}).get("totalReplyCount", 0) > len(replies) and top.get(
+                    "id"
                 ):
                     reply_token, reply_seen = None, set()
                     while reply_pages < 2:
@@ -87,13 +82,14 @@ def creator_comments(record, client):
                         for reply in reply_response.get("items", []):
                             collect(reply)
                         reply_token = reply_response.get("nextPageToken")
-                        if not reply_token or reply_token in reply_seen or len(sources) >= 4:
+                        if not reply_token or reply_token in reply_seen:
                             break
                         reply_seen.add(reply_token)
-                if len(sources) >= 4:
-                    break
+                    if reply_pages >= 2 and reply_token:
+                        errors.append("creator_reply_page_limit")
             token = response.get("nextPageToken")
-            if len(sources) >= 4 or not token or token in seen_tokens:
+            more_threads = bool(token and token not in seen_tokens)
+            if not token or token in seen_tokens:
                 break
             seen_tokens.add(token)
     except APIError as exc:
@@ -106,4 +102,15 @@ def creator_comments(record, client):
         }:
             raise
         errors.append(exc.reason)
-    return (sources + extra_windows)[:4], errors
+    # 댓글 수로 일찍 중단하지 않는다. 뒤쪽 광고 고지/안내도 전문을 보존한다.
+    sources.sort(
+        key=lambda source: (
+            not bool(PAID_DISCLOSURE.search(source["text"])),
+            not bool(URL_PATTERN.search(source["text"])),
+        )
+    )
+    if len(sources) > MAX_CREATOR_SOURCES:
+        errors.append("creator_comment_selection_limited")
+    if more_threads and pages_read == 3:
+        errors.append("creator_comment_page_limit")
+    return sources[:MAX_CREATOR_SOURCES], sorted(set(errors))

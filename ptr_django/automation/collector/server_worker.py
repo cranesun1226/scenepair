@@ -165,7 +165,7 @@ class LimitedClient:
 
 def capabilities():
     return {
-        "analysis_protocol_version": 2,
+        "analysis_protocol_version": 3,
         "policy_version": POLICY_VERSION,
         "video_links_version": 2,
         "refresh_feed_version": 1,
@@ -203,6 +203,7 @@ def process(
                 "uploads_channels",
                 "uploads_backfill_completed",
                 "uploads_backfill_pending",
+                "channel_seed_inflight",
             }
             values = {**public_progress(baseline), "analysis_inflight": 0}
             for key, value in public_progress(stats).items():

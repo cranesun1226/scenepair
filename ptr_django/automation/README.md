@@ -22,9 +22,15 @@ just check-automation
 | `ADVERTISER_AUTOMATIC_LOOKBACK_DAYS`, `ADVERTISER_AUTOMATIC_MIN_VIEWS`, `ADVERTISER_AUTOMATIC_TARGET_LANGUAGE` | 발굴 기간·조회수·언어; 원문 보존 기한과 별개 |
 | `YOUTUBE_API_KEY`, `RESEARCH_OPENAI_API_KEY`, `RESEARCH_LLM_APPROVED` | 실제 제공자 호출 |
 | `RESEARCH_ANALYSIS_CONCURRENCY` | 실시간 판정 동시성 |
-| `RESEARCH_BATCH_ENABLED`, `RESEARCH_BATCH_SIZE` | 오래된 초기 판정의 Batch 병행 |
+| `RESEARCH_BATCH_ENABLED`, `RESEARCH_BATCH_SIZE` | 24시간 이전 영상의 최초·보정 판정 Batch 대기열 |
 
 기본 발굴은 최근 90일·한국어·조회수 하한 0·유료 프로모션 표시 영상이다. 알려진 채널의 uploads 확보와 검색, 원문 갱신, 판정 대기열을 분리한다. 실제 관계는 설명·작성 채널이 확인된 제작자 댓글과 제한된 명시적 유료광고 제목으로 판단하며 원문 밖의 회사·별칭·URL을 만들지 않는다. 언어 불확실·광고주 미식별 영상은 확보와 공개를 구분해 보존한다. [누락 복구 방식과 개선 전후 검증](../../docs/validation/youtube-paid-recovery/README.md)을 참고한다.
+
+채널 후보는 회원 소유 채널과 별도의 DB에 중복 없이 저장한다. 연락처 없는 JSONL(`channel_id`, `language_hint`만 허용)을 `python manage.py import_youtube_channels --input 파일.jsonl --include-known`으로 등록한다. 한국 추정 후보를 20개씩 배정해 최근 90일을 먼저 읽고 이후 매일 최신 uploads를 갱신한다. 일일 검색은 Pacific 날짜 기준 최대 100회로 제한하고, 실제 프로젝트 할당량이 먼저 소진되면 검색만 해당 재설정까지 기다린다. 검색은 주제별 커서를 이어서 후보를 추가한다. 채널 ID 확보는 영상 API의 무제한 사용을 의미하지 않으며 상세·댓글도 프로젝트 쿼터를 사용한다.
+
+최초·보정 요청은 모두 `gpt-6-luna`의 `reasoning.effort=none`이다. 신규 분석은 설명과 제작자 댓글을 먼저 확보해 한 번에 판정한다. 설명 전문과 선택한 제작자 댓글 전문은 중첩 없이 한 번씩 입력하며, 공개 근거만 실제 연속 원문 900자 이내로 추린다. 댓글은 relevance 최대 3페이지(각 100개)와 답글 최대 2페이지를 확인하고, 광고 고지·링크가 있는 제작자 댓글을 우선해 최대 8개·각 10,000자를 보존한다. 작성 채널을 확인하지 못한 댓글은 근거로 쓰지 않는다. API에는 고정 여부가 없어 고정댓글 전수 확보는 보장하지 않으며, 페이지·선택·크기 상한은 diagnostics에 남긴다.
+
+댓글 확보가 일시 실패하면 먼저 불완전한 입력을 분석하지 않고 확보 재시도를 기다린다. 이미 검증한 판정·원장은 유지한다. 잘못된 후보와 의심스러운 빈 결과는 기존 호출 상한 안에서 한 번 보정하고 검증된 첫 관계를 보존한다. 출력이 잘린 재시도는 none을 유지하며 JSON 출력 공간만 기존 총 호출 상한 안에서 늘린다. Batch가 처리 중이거나 제공자가 거부하면 대량 요청은 대기하며 실시간으로 우회하지 않는다. 최근 24시간 영상과 원문 만료가 임박한 요청은 실시간 경로를 사용한다. 배포 전 Batch 응답은 당시 원문 구간 ID로 해석해 결과를 회수한다.
 
 ## 상태와 보존
 

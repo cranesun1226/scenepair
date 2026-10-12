@@ -106,7 +106,18 @@ def schedule_uploads(store, run, cache, days, channels=None):
             store.save_job(run["id"], saved)
 
 
-def uploads_step(store, run, client, budget, cache, days, channels=None, scheduled=False):
+def uploads_step(
+    store,
+    run,
+    client,
+    budget,
+    cache,
+    days,
+    channels=None,
+    scheduled=False,
+    restrict_pages=False,
+    metadata_only=False,
+):
     channels = seed_channels(store, cache, run) if channels is None else channels
     channel_circuit = cache.get("youtube-circuit:channels") or {}
     channels_blocked = bool(
@@ -163,12 +174,20 @@ def uploads_step(store, run, client, budget, cache, days, channels=None, schedul
                 previous["next_at"] = (utcnow() + timedelta(minutes=5)).isoformat()
                 cache.set("channel:" + channel, previous, days=30)
             return reason
+    if metadata_only:
+        return "circuit_open" if channels_blocked else ""
     if not scheduled:
         schedule_uploads(store, run, cache, days, channels)
+    prefix = (
+        "uploads:" + next(iter(channels)) + ":"
+        if restrict_pages and len(channels) == 1
+        else "uploads:"
+    )
     pages = [
         p
-        for p in store.jobs(run["id"], "uploads:")
+        for p in store.jobs(run["id"], prefix)
         if p["key"].startswith("uploads:")
+        and (not restrict_pages or p["channel_id"] in channels)
         and ready(p)
         and fresh_playlist(cache.get("channel:" + p["channel_id"]))
     ]

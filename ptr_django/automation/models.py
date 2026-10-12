@@ -29,6 +29,35 @@ class VideoSnapshot(models.Model):
         verbose_name_plural = "영상 원문"
 
 
+class YouTubeChannelCandidate(models.Model):
+    """발굴 식별자. 회원 소유권이나 광고 관계를 부여하지 않는다."""
+
+    channel_id = models.CharField(max_length=24, primary_key=True)
+    source = models.CharField(max_length=64)
+    language_hint = models.CharField(max_length=8, default="unknown")
+    priority = models.PositiveSmallIntegerField(default=2)
+    status = models.CharField(max_length=16, default="PENDING")
+    next_scan_at = models.DateTimeField(default=timezone.now)
+    last_scan_at = models.DateTimeField(null=True)
+    last_backfill_at = models.DateTimeField(null=True)
+    claim_token = models.UUIDField(null=True, editable=False)
+    claim_until = models.DateTimeField(null=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def url(self):
+        return "https://www.youtube.com/channel/" + self.channel_id
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["language_hint", "priority", "next_scan_at"], name="yt_candidate_due"
+            )
+        ]
+        verbose_name = "발굴 채널"
+        verbose_name_plural = "발굴 채널"
+
+
 class BrandSuggestion(models.Model):
     class Status(models.TextChoices):
         NEW = "NEW", "검수 대기"

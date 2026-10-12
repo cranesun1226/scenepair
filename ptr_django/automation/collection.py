@@ -205,6 +205,8 @@ def claim(automatic_capabilities=None):
         return None
     job.options.update(version=VERSION, advertiser_identity_version=VERSION, refresh_feed_version=1)
     if job.kind == "automatic":
+        job.options["channel_discovery_version"] = 1
+        job.options["source_collection_version"] = 1
         job.options["title_source_version"] = 1
     job.status, job.lease_token = "RUNNING", uuid.uuid4()
     job.lease_until = now + timedelta(seconds=LEASE_SECONDS)
@@ -275,6 +277,9 @@ def clean_stats(value):
         "uploads_detail_cache_hits",
         "uploads_pages",
         "uploads_channels",
+        "channel_seed_inflight",
+        "channel_seed_completed",
+        "channel_search_results",
         "uploads_backfill_completed",
         "uploads_backfill_pending",
         "transcript_calls",
@@ -296,6 +301,9 @@ def internal_view(request, operation):
         "batches",
         "automatic-results",
         "refresh-videos",
+        "channel-candidates",
+        "discovered-channels",
+        "channel-progress",
         "finish",
     }:
         return JsonResponse({"error": "not_found"}, status=404)
@@ -333,6 +341,18 @@ def internal_view(request, operation):
             return JsonResponse(value or {}, status=200 if value else 204)
         with advertiser_write():
             job = owned_job(body)
+            if operation in {"channel-candidates", "discovered-channels", "channel-progress"}:
+                if job.kind != "automatic":
+                    raise ValidationError("자동 채널 수집 작업을 확인해 주세요.")
+                from .channel_candidates import claim_channels, complete_channel, register
+
+                if operation == "channel-candidates":
+                    return JsonResponse({"channels": claim_channels()})
+                if operation == "discovered-channels":
+                    return JsonResponse(
+                        {"accepted": register(body.get("channels"), "youtube-search", limit=50)}
+                    )
+                return JsonResponse({"updated": complete_channel(body)})
             if operation == "refresh-videos":
                 if job.kind != "automatic":
                     raise ValidationError("자동 갱신 작업을 확인해 주세요.")

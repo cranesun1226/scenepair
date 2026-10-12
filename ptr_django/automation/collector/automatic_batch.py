@@ -58,11 +58,7 @@ class BatchQueue:
         return response
 
     def eligible(self, request):
-        if (
-            not self.enabled
-            or self.cache.get("batch-disabled")
-            or request["context"]["purpose"] != "initial"
-        ):
+        if not self.enabled or request["context"]["purpose"] not in {"initial", "repair"}:
             return False
         try:
             recent = datetime.fromisoformat(
@@ -71,6 +67,11 @@ class BatchQueue:
         except (KeyError, ValueError, TypeError):
             return False
         if recent or relation_retention_days(request["record"]) <= 4:
+            return False
+        return True
+
+    def can_enqueue(self):
+        if self.cache.get("batch-disabled"):
             return False
         group = self.group()
         return (
@@ -88,7 +89,9 @@ class BatchQueue:
                 "state": "BUILDING",
                 "count": 0,
                 "bytes": 0,
-                "limit": self.limit if self.cache.get("batch-canary-verified") else 10,
+                "limit": self.limit
+                if self.cache.get("batch-canary-verified:none-full-fields-v1")
+                else 10,
                 "created": stamp(),
                 "file": None,
                 "batch": None,

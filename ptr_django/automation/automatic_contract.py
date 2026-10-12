@@ -7,6 +7,8 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 
 MODEL = "gpt-6-luna"
+MAX_CREATOR_SOURCES = 8
+MAX_CREATOR_TEXT = 10000
 
 
 def canonical(value):
@@ -62,7 +64,7 @@ def relation_source(record, field):
         return None
     sources = record.get("supplemental_sources", [])
     index = int(match[2])
-    if not isinstance(sources, list) or len(sources) > 4 or index >= len(sources):
+    if not isinstance(sources, list) or len(sources) > MAX_CREATOR_SOURCES or index >= len(sources):
         return None
     source = sources[index]
     if not isinstance(source, dict) or source.get("kind") != match[1]:
@@ -77,7 +79,7 @@ def relation_source(record, field):
     except (KeyError, TypeError, ValueError):
         return None
     text = source.get("text")
-    if not isinstance(text, str) or len(text) > 2000:
+    if not isinstance(text, str) or len(text) > MAX_CREATOR_TEXT:
         return None
     if match[1] == "creator_comment":
         if not record.get("channel_id") or source.get("author_channel_id") != record["channel_id"]:

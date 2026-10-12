@@ -16,6 +16,7 @@ from automation.youtube_advertiser_contract import (
     MAX_ADVERTISERS,
     MAX_ALIASES,
     extract_source_links,
+    name_in_text,
     normalize_advertisers,
     product_in_source,
     title_evidence,
@@ -113,12 +114,28 @@ def source_segments(record):
         text = youtube_source(record, field)
         if not text:
             continue
-        # 겹치는 구간으로 경계의 이름·홍보 문장을 회수한다. 발췌는 이 원문을 그대로 복사한다.
-        for start in range(0, len(text), 700):
-            result.append(
-                {"id": len(result), "source_field": field, "excerpt": text[start : start + 900]}
-            )
+        if record.get("_legacy_source_segments"):
+            for start in range(0, len(text), 700):
+                result.append(
+                    {"id": len(result), "source_field": field, "excerpt": text[start : start + 900]}
+                )
+            continue
+        # 필드 전체를 한 번만 전송한다. 광고 고지/이름이 구간 경계에서 잘리지 않는다.
+        result.append({"id": len(result), "source_field": field, "excerpt": text})
     return result
+
+
+def evidence_excerpt(source, *names):
+    """모델 입력은 온전한 원문, 공개 근거는 그 안의 연속된 최대 900자다."""
+    text = source["excerpt"]
+    if len(text) <= 900:
+        return text
+    windows = [text[start : start + 900] for start in range(0, len(text), 100)]
+    windows.append(text[-900:])
+    for window in windows:
+        if all(isinstance(name, str) and name_in_text(name, window) for name in names):
+            return window
+    raise ValueError("ungrounded_advertiser")
 
 
 def model_text(value, links):
@@ -157,6 +174,9 @@ class ResearchLLM:
             "api": "responses",
             "model": MODEL,
             "search": False,
+            "reasoning_effort": "none",
+            "source_format": "full_fields_v1",
+            "requested_output_tokens": json.loads(payload)["max_output_tokens"],
             "status": "FAILED",
             "call_id": str(uuid.uuid4()),
             **self.context,
@@ -172,8 +192,11 @@ class ResearchLLM:
         if not self.key:
             raise LLMError("llm_not_configured")
         encoded = json.dumps(data, ensure_ascii=False)
-        if len(encoded) > 65000:
+        if len(encoded) > 150000:
             raise LLMError("llm_input_too_large")
+        output_limit = (data.get("previous_attempt") or {}).get("output_token_limit", 6500)
+        if type(output_limit) is not int:
+            output_limit = 6500
         payload = {
             "model": MODEL,
             "store": False,
@@ -192,8 +215,8 @@ class ResearchLLM:
                 {"role": "user", "content": [{"type": "input_text", "text": encoded}]},
             ],
             "prompt_cache_options": {"mode": "explicit", "ttl": "30m"},
-            "reasoning": {"effort": "medium"},
-            "max_output_tokens": 6500,
+            "reasoning": {"effort": "none"},
+            "max_output_tokens": max(6500, min(24000, output_limit)),
             "text": {
                 "format": {
                     "type": "json_schema",
@@ -274,6 +297,18 @@ class ResearchLLM:
                     delay = 60
                 raise LLMError(reason, {"retry_seconds": delay})
             response.raise_for_status()
+            if (
+                result.get("status") == "incomplete"
+                and measurement.get("incomplete_reason") == "max_output_tokens"
+            ):
+                raise LLMError(
+                    "llm_output_incomplete",
+                    {
+                        "output_token_limit": min(
+                            24000, max(6500, measurement.get("requested_output_tokens") or 6500) * 2
+                        )
+                    },
+                )
             if result.get("status") != "completed":
                 raise ValueError
             chunks = [
@@ -403,7 +438,7 @@ class ResearchLLM:
                     reasons.append("invalid_advertiser_links")
                 candidate.update(
                     source_field=source["source_field"],
-                    excerpt=source["excerpt"],
+                    excerpt=evidence_excerpt(source, candidate["name"]),
                     aliases=[],
                     link_indexes=list(dict.fromkeys(grounded_indexes))[:50],
                 )
@@ -419,7 +454,7 @@ class ResearchLLM:
                             "name": raw_alias["name"],
                             "kind": raw_alias["kind"],
                             "source_field": part["source_field"],
-                            "excerpt": part["excerpt"],
+                            "excerpt": evidence_excerpt(part, base["name"], raw_alias["name"]),
                         }
                         base = validate_video_advertisers(
                             record, [{**base, "aliases": base["aliases"] + [alias]}]

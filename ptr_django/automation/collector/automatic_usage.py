@@ -42,9 +42,11 @@ def clean_measurement(value):
             "service_tier",
             "job_id",
             "processing_mode",
+            "reasoning_effort",
+            "source_format",
         )
     }
-    for name in ("attempt", "http_status"):
+    for name in ("attempt", "http_status", "requested_output_tokens"):
         number = value.get(name)
         cleaned[name] = number if type(number) is int and number >= 0 else None
     seconds = value.get("seconds")

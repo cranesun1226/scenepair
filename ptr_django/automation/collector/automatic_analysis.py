@@ -3,7 +3,7 @@
 import copy
 from datetime import datetime, timedelta
 
-from automation.automatic_contract import MODEL, fingerprint
+from automation.automatic_contract import MAX_CREATOR_SOURCES, MODEL, fingerprint
 from automation.collector.automatic_llm import LLMError
 from automation.collector.automatic_usage import MAX_DISPATCHES, CallLedger
 from automation.collector.research_store import utcnow
@@ -66,7 +66,7 @@ def valid_sources(record, sources):
     ]
 
 
-def cached_comments(record, cache, fetch, blocked_reason="", *, expanded=False):
+def cached_comments(record, cache, fetch, blocked_reason="", *, expanded=False, source_version=0):
     key = "comments:" + record["video_id"]
     previous = cache.get(key) or {}
     previous_sources = valid_sources(record, previous.get("sources", []))
@@ -74,6 +74,7 @@ def cached_comments(record, cache, fetch, blocked_reason="", *, expanded=False):
         previous
         and datetime.fromisoformat(previous["next_at"]) > utcnow()
         and (not expanded or previous.get("expanded"))
+        and (not source_version or previous.get("source_version") == source_version)
     ):
         return previous_sources, previous.get("errors", []), previous["next_at"]
     if blocked_reason:
@@ -88,13 +89,19 @@ def cached_comments(record, cache, fetch, blocked_reason="", *, expanded=False):
             preserved.setdefault(
                 fingerprint([source.get("comment_id"), source.get("text")]), source
             )
-        sources = list(preserved.values())[:4]
+        sources = list(preserved.values())[:MAX_CREATOR_SOURCES]
     delay = timedelta(hours=1) if set(errors) & TRANSIENT_SOURCES else timedelta(days=1)
     next_at = (utcnow() + delay).isoformat()
     pause = cache.get("youtube-pause:other") if "quotaExceeded" in errors else None
     if pause:
         next_at = min(next_at, pause["retry_at"])
-    value = {"sources": sources, "errors": errors, "next_at": next_at, "expanded": expanded}
+    value = {
+        "sources": sources,
+        "errors": errors,
+        "next_at": next_at,
+        "expanded": expanded,
+        "source_version": source_version,
+    }
     # 만료 뒤 일시 실패의 fallback도 원래 댓글 확인 기한 내에서만 사용할 수 있다.
     cache.set(key, value, days=relation_retention_days({**record, "supplemental_sources": sources}))
     return sources, errors, next_at
@@ -336,6 +343,9 @@ def evaluate_steps(record, page, llm, cache, store, stats, version):
             "context": context,
         }
     except LLMError as exc:
+        if str(exc) == "llm_output_incomplete":
+            state["repair_pending"] = True
+            page["validation_feedback"] = {**feedback, **exc.feedback}
         state["dispatch_attempts"] = ledger.dispatches(key)
         if not exc.provider_limited:
             state["failure_attempts"] = state.get("failure_attempts", 0) + 1

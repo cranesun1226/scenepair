@@ -1,0 +1,248 @@
+import json
+from datetime import timedelta
+from unittest.mock import Mock
+
+import pytest
+
+from automation.collector import automatic_worker
+from automation.collector.automatic_analysis import evaluate
+from automation.collector.automatic_limits import AutomaticBudget
+from automation.collector.automatic_usage import CallLedger
+from automation.collector.automatic_worker import CACHE_VERSION, AutomaticCache
+from automation.collector.relationship_sources import creator_comments
+from automation.collector.research_store import Store, utcnow
+from automation.collector.tests.test_automatic import model, queue, raw, record
+from automation.collector.tests.test_automatic_batch import batch
+from automation.collector.tests.test_supply import comment
+
+
+def acquisition_off(monkeypatch):
+    for name in (
+        "extend_window",
+        "schedule_refresh",
+        "collect_known_uploads",
+        "discover",
+        "refresh_step",
+    ):
+        monkeypatch.setattr(automatic_worker, name, lambda *args: "")
+
+
+def test_initial_and_bounded_repair_both_use_none(tmp_path):
+    llm, calls = model([raw("없는브랜드")])
+    with Store(tmp_path) as store:
+        ledger, cache = CallLedger(store), AutomaticCache(store)
+        llm.before_dispatch, llm.observe = ledger.start, ledger.finish
+        for _ in range(10):
+            evaluate(record(), {}, llm, cache, store, {}, CACHE_VERSION)
+        assert len(calls) == 2
+        assert all(call["reasoning"] == {"effort": "none"} for call in calls)
+        assert ledger.totals()["llm_repair_calls"] == 1
+    llm.client.close()
+
+
+def test_entire_description_and_long_creator_comment_are_sent_once_with_grounded_tail():
+    video = record()
+    video["description"] = "일상 이야기. " * 400 + "브랜드A 유료광고입니다."
+    text = "앞부분 설명. " * 500 + "브랜드B 구매 혜택을 추천합니다."
+    video["supplemental_sources"] = [comment(video, "creator", text)]
+    llm, calls = model([raw(), raw("브랜드B", source_id=1)])
+    value = llm.advertisers(video)
+    documents = json.loads(calls[0]["input"][1]["content"][0]["text"])["documents"]
+    assert [d["text"] for d in documents] == [video["description"], text]
+    assert sum(len(d["text"]) for d in documents) == len(video["description"]) + len(text)
+    assert {a["name"] for a in value["advertisers"]} == {"브랜드A", "브랜드B"}
+    assert all(len(a["excerpt"]) <= 900 for a in value["advertisers"])
+    assert text.endswith(value["advertisers"][1]["excerpt"].split("브랜드B")[1])
+    llm.client.close()
+
+
+def test_creator_comment_scan_does_not_stop_at_four_and_preserves_important_tail():
+    video, client = record(), Mock()
+    tail = "긴 안내. " * 600 + "브랜드B 유료광고 https://brand.example/buy"
+    items = [
+        {
+            "snippet": {
+                "topLevelComment": {
+                    "id": str(i),
+                    "snippet": {
+                        "authorChannelId": {"value": video["channel_id"]},
+                        "textDisplay": "감사합니다." if i < 8 else "변형된 표시",
+                        **({"textOriginal": tail} if i == 8 else {}),
+                    },
+                }
+            }
+        }
+        for i in range(9)
+    ]
+    client.commentThreads.return_value.list.return_value.execute.return_value = {"items": items}
+    sources, errors = creator_comments(video, client)
+    assert len(sources) == 8 and sources[0]["text"] == tail
+    assert "creator_comment_selection_limited" in errors
+    assert sources[0]["text_offset"] == 0
+
+
+def test_source_first_collects_creator_comment_before_single_analysis(tmp_path, monkeypatch):
+    acquisition_off(monkeypatch)
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    monkeypatch.setenv("RESEARCH_ANALYSIS_CONCURRENCY", "1")
+    video = record()
+    events = []
+    llm, calls = model([raw(), raw("브랜드B", source_id=1)])
+    monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)
+
+    def comments(*args):
+        events.append(len(calls))
+        return [comment(video, "one", "브랜드B 유료광고입니다.")], []
+
+    monkeypatch.setattr(automatic_worker, "creator_comments", comments)
+    remote = Mock()
+    remote.post.return_value = {"completed": 1}
+    with Store(tmp_path) as store:
+        _, job = queue(store, [video])
+        job["options"]["source_collection_version"] = 1
+        status, _ = automatic_worker.run_automatic(
+            remote, job, store, Mock(), AutomaticBudget(lambda *args: None), lambda *args: None
+        )
+        assert status == "COMPLETE" and events == [0] and len(calls) == 1
+        result = remote.post.call_args.args[1]["result"]
+        assert {a["name"] for a in result["advertisers"]} == {"브랜드A", "브랜드B"}
+        assert result["diagnostics"]["comments"]["scope"] == "source_first"
+    llm.client.close()
+
+
+def test_bulk_repair_stays_on_batch_while_another_group_is_submitted(tmp_path, monkeypatch):
+    with Store(tmp_path) as store:
+        batches, _, _ = batch(store, monkeypatch, lambda request: None)
+        request = {
+            "record": {**record(), "published_at": (utcnow() - timedelta(days=2)).isoformat()},
+            "context": {"purpose": "repair"},
+        }
+        batches.save({"id": "active", "state": "SUBMITTED"})
+        assert batches.eligible(request) and not batches.can_enqueue()
+        batches.cache.set("batch-disabled", True, days=1)
+        assert batches.eligible(request) and not batches.can_enqueue()
+
+
+def test_legacy_batch_source_ids_are_decoded_without_issuing_another_call():
+    video = record()
+    video["description"] = "일상 설명. " * 110 + "브랜드B 유료광고입니다."
+    llm, calls = model([])
+    steps = llm.advertisers_steps({**video, "_legacy_source_segments": True})
+    next(steps)
+    with pytest.raises(StopIteration) as completed:
+        steps.send(({"advertisers": [raw("브랜드B", source_id=1)]}, set()))
+    result = completed.value.value
+    assert result["advertisers"][0]["name"] == "브랜드B"
+    assert not calls
+    llm.client.close()
+
+
+def test_bulk_worker_waits_for_batch_instead_of_sending_realtime(tmp_path, monkeypatch):
+    acquisition_off(monkeypatch)
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    monkeypatch.setenv("RESEARCH_ANALYSIS_CONCURRENCY", "1")
+    monkeypatch.setattr(automatic_worker, "creator_comments", lambda *args: ([], []))
+    llm, calls = model([raw()])
+    monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)
+
+    class Stop(Exception):
+        pass
+
+    checks, queued = [], []
+
+    def heartbeat(*args):
+        checks.append(1)
+        if len(checks) > 20:
+            raise Stop()
+
+    with Store(tmp_path) as store:
+        older = {**record(), "published_at": (utcnow() - timedelta(days=2)).isoformat()}
+        run, job = queue(store, [older, {**older, "video_id": "SECONDVID12"}])
+
+        class SubmittedBatch:
+            enabled = True
+
+            def __init__(self, *args):
+                pass
+
+            def tick(self, **kwargs):
+                pass
+
+            def group(self):
+                return {"state": "SUBMITTED"} if queued else None
+
+            def eligible(self, request):
+                return True
+
+            def can_enqueue(self):
+                return not queued
+
+            def enqueue(self, page, request, specification):
+                queued.append(request["record"]["video_id"])
+                current = store.job(run["id"], page["key"])
+                current["retry_at"] = (utcnow() + timedelta(hours=1)).isoformat()
+                store.save_job(run["id"], current)
+
+        monkeypatch.setattr(automatic_worker, "BatchQueue", SubmittedBatch)
+        with pytest.raises(Stop):
+            automatic_worker.run_automatic(
+                Mock(), job, store, Mock(), AutomaticBudget(heartbeat), lambda *args: None
+            )
+        assert len(queued) == 1 and not calls
+    llm.client.close()
+
+
+def test_source_first_waits_for_missing_comments_without_paying_for_partial_input(
+    tmp_path, monkeypatch
+):
+    acquisition_off(monkeypatch)
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    monkeypatch.setenv("RESEARCH_ANALYSIS_CONCURRENCY", "1")
+    llm, calls = model([raw()])
+    monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)
+    monkeypatch.setattr(automatic_worker, "creator_comments", lambda *args: ([], ["quotaExceeded"]))
+    with Store(tmp_path) as store:
+        run, job = queue(store, [record()])
+        job["options"]["source_collection_version"] = 1
+        status, _ = automatic_worker.run_automatic(
+            Mock(), job, store, Mock(), AutomaticBudget(lambda *args: None), lambda *args: None
+        )
+        assert status == "PARTIAL" and not calls
+        page = store.job(run["id"], "analysis:ABCDEFGHIJK")
+        assert page["retry_reason"] == "source_retry_pending" and page["index"] == 0
+    llm.client.close()
+
+
+def test_truncated_none_output_retries_with_more_json_space_and_stops_at_limit(tmp_path):
+    import httpx
+
+    from automation.collector.automatic_llm import LLMError, ResearchLLM
+
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "status": "incomplete",
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "output": [],
+            },
+        )
+
+    llm = ResearchLLM(
+        "synthetic", lambda _: None, httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    with Store(tmp_path) as store:
+        ledger, cache = CallLedger(store), AutomaticCache(store)
+        llm.before_dispatch, llm.observe = ledger.start, ledger.finish
+        page = {}
+        for _ in range(10):
+            try:
+                evaluate(record(), page, llm, cache, store, {}, CACHE_VERSION)
+            except LLMError as exc:
+                assert str(exc) == "llm_output_incomplete"
+        assert [call["max_output_tokens"] for call in calls] == [6500, 13000, 24000]
+        assert all(call["reasoning"] == {"effort": "none"} for call in calls)
+    llm.client.close()

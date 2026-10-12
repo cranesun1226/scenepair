@@ -71,14 +71,20 @@ def execute(request, budget=None):
             return result
         except HttpError as exc:
             try:
-                reason = (
-                    json.loads(exc.content)
-                    .get("error", {})
-                    .get("errors", [{}])[0]
-                    .get("reason", "api_error")
-                )
+                error_body = json.loads(exc.content).get("error", {})
+                reason = error_body.get("errors", [{}])[0].get("reason", "api_error")
             except (ValueError, AttributeError, IndexError):
                 reason = "api_error"
+                error_body = {}
+            # Google의 429 일일 할당량 응답은 legacy errors[].reason이 없기도 한다.
+            quota_text = json.dumps(error_body).lower()
+            if exc.resp.status in {403, 429} and (
+                "queries per day" in quota_text
+                or "queriesperday" in quota_text
+                or "daily limit" in quota_text
+                or "dailylimitexceeded" in quota_text
+            ):
+                raise failure("dailyLimitExceeded", exc.resp.status) from None
             if exc.resp.status == 401:
                 reason = "authError"
             if exc.resp.status != 429 and exc.resp.status < 500:
