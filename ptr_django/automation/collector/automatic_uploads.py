@@ -62,7 +62,15 @@ def schedule_uploads(store, run, cache, days, channels=None):
             # 기간 확대 시 기존 짧은 backfill 완료 표식을 재사용하지 않는다.
             epoch = f"initial:{days}" if scope == "backfill" else str(int(now.timestamp()) // 86400)
             key = f"uploads:{channel}:{scope}:{epoch}"
-            if store.job(run["id"], key):
+            existing = store.job(run["id"], key)
+            if existing:
+                if not existing.get("channel_id"):
+                    # 완료 캐시는 API 식별자를 생략한다. 신선한 채널 메타데이터로
+                    # 작업 문맥만 복원하며 완료/커서/수집 결과는 그대로 유지한다.
+                    existing.update(
+                        channel_id=channel, playlist_id=meta["playlist_id"], scope=scope
+                    )
+                    store.save_job(run["id"], existing)
                 continue
             saved = cache.get("discovery:" + key)
             if saved is None and scope == "backfill":
@@ -103,6 +111,7 @@ def schedule_uploads(store, run, cache, days, channels=None):
                     "persistent": True,
                     "done": False,
                 }
+            saved.update(channel_id=channel, playlist_id=meta["playlist_id"], scope=scope)
             store.save_job(run["id"], saved)
 
 
@@ -187,8 +196,8 @@ def uploads_step(
         p
         for p in store.jobs(run["id"], prefix)
         if p["key"].startswith("uploads:")
-        and (not restrict_pages or p["channel_id"] in channels)
         and ready(p)
+        and (not restrict_pages or p["channel_id"] in channels)
         and fresh_playlist(cache.get("channel:" + p["channel_id"]))
     ]
     if not pages:
