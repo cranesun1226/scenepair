@@ -94,7 +94,16 @@ for (const role of ["business", "creator"] as const) {
       await expect(
         page.locator(role === "business" ? ".creator-row" : ".advertiser-row").first(),
       ).toBeVisible();
-      // 광고주 탐색도 최근 PPL 확인순·새로 공개된 순 정렬을 제공한다.
+      if (role === "creator") {
+        const options = page.getByRole("group", { name: "광고주 정렬" });
+        await expect(options.getByRole("button")).toHaveCount(3);
+        await options.getByRole("button", { name: "PPL 영상 많은 순", exact: true }).tap();
+        await expect(page).toHaveURL(/sort=videos/);
+        await expectPosition(page, 0);
+        await options.getByRole("button", { name: "최근 PPL 확인순", exact: true }).tap();
+        await expectPosition(page, 0);
+        continue;
+      }
       const sort = page.getByRole("combobox", { name: /정렬/ });
       await sort.tap();
       await expect(page.getByRole("listbox")).toBeInViewport();

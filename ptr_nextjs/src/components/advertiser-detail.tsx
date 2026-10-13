@@ -7,22 +7,6 @@ import { safeExternalUrl, youtubeThumbnail } from "@/lib/external-links";
 import { directoryExternalOpened } from "@/lib/directory-analytics";
 import { AdvertiserSourceLinks } from "./advertiser-source-links";
 
-export function delivery(company: Advertiser) {
-  if (company.contact_thread) return { label: "진행 중", tone: "wait" as const };
-  if (!company.eligible) return { label: "지금은 전달할 수 없음", tone: "muted" as const };
-  if (company.account_linked && company.delivery_available)
-    return { label: "가입 · 바로 전달", tone: "ok" as const };
-  return { label: "포투런이 전달", tone: "muted" as const };
-}
-
-function deliverySentence(company: Advertiser) {
-  if (company.contact_thread) return "이미 시작한 대화에서 협업 조건을 이어서 논의해 보세요.";
-  if (!company.eligible) return "지금은 이 기업에 제안을 전달할 수 없어요.";
-  if (company.account_linked && company.delivery_available)
-    return "가입한 기업이라 제안이 바로 전달돼요. 현재 협업 모집 여부는 따로 확인해 주세요.";
-  return "가입하지 않은 기업이라 포투런이 검토한 뒤 전달해요. 협업 의사나 모집 여부는 확인되지 않았어요.";
-}
-
 export function EvidenceThumbnail({
   item,
   compact = false,
@@ -66,15 +50,12 @@ export function AdvertiserDetail({
   backLabel?: string;
 }) {
   const website = safeExternalUrl(company.website);
-  const status = delivery(company);
+
   return (
     <div className="advertiser-detail">
       <div className="advertiser-detail-identity">
         <div>
           <strong>{company.name}</strong>
-          <span className={`advertiser-status advertiser-status--${status.tone}`}>
-            {status.label}
-          </span>
           {website && company.origin !== "YOUTUBE" ? (
             <a
               href={website}
@@ -87,22 +68,25 @@ export function AdvertiserDetail({
           ) : null}
         </div>
       </div>
-      {company.origin === "YOUTUBE" ? (
-        <p className="small-muted">
-          영상에서 확인한 홍보명이에요. 법인이나 가입 기업의 인증을 뜻하지 않아요.
-        </p>
-      ) : null}
       {company.description ? <p>{company.description}</p> : null}
       {company.products && company.products !== company.description ? (
         <p className="small-muted">{company.products}</p>
       ) : null}
+      <div className="advertiser-detail-metrics">
+        <strong>
+          PPL{" "}
+          {number(
+            company.ppl_videos ??
+              company.evidence.filter((item) => item.source === "YOUTUBE").length,
+          )}
+          편
+        </strong>
+        {company.last_ppl_checked_on ? (
+          <span>{dateLabel(company.last_ppl_checked_on)} 최근 확인</span>
+        ) : null}
+      </div>
       <AdvertiserHistory key={company.id} evidence={company.evidence} />
       <div className="advertiser-detail-actions">
-        <section aria-label="전달 방식" className="advertiser-delivery">
-          <h3>전달 방식</h3>
-          <p>{deliverySentence(company)}</p>
-        </section>
-
         <button type="button" className="button primary" disabled={disabled} onClick={onAct}>
           {company.contact_thread ? "대화 이어가기" : "이 광고주에게 제안하기"}
         </button>
@@ -125,7 +109,7 @@ function AdvertiserHistory({ evidence }: { evidence: AdvertisingEvidence[] }) {
   const ppl = history.filter((item) => item.source === "YOUTUBE").length;
   return (
     <section aria-label="확인된 광고 이력" className="advertiser-history">
-      <h3>{ppl ? `확인된 PPL ${number(ppl)}편` : "확인된 광고 이력"}</h3>
+      <h3>{ppl ? "광고 영상" : "광고 이력"}</h3>
       {history.length ? (
         <ul id={historyId}>
           {history.slice(0, visibleCount).map((item) => (
@@ -144,13 +128,10 @@ function AdvertiserHistory({ evidence }: { evidence: AdvertisingEvidence[] }) {
                   {[
                     item.published_on ? `${dateLabel(item.published_on)} 게시` : "",
                     item.channel_name,
-                    item.promoted_names?.join(" · ") || item.brand,
                     item.products?.join(" · ") || item.product,
-                    `${dateLabel(item.checked_on)} 확인`,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
-                  {item.verification === "AUTOMATIC" ? " · 공개 근거 자동 확인" : ""}
                 </p>
                 <AdvertiserSourceLinks links={item.source_links || []} />
               </div>
@@ -200,9 +181,6 @@ function AdvertiserHistory({ evidence }: { evidence: AdvertisingEvidence[] }) {
           </div>
         </div>
       ) : null}
-      <p className="small-muted">
-        포투런이 확인한 이력만 게시일순으로 보여 줘요. 전체 집행 내역이나 현재 모집을 뜻하지 않아요.
-      </p>
     </section>
   );
 }

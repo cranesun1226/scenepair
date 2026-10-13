@@ -845,12 +845,12 @@ class HomeTests(TestCase):
             home = self.client.get("/api/matching/home/").json()
         self.assertEqual(home["total"], 40)
         self.assertEqual(home["market"]["videos"], 40)
-        self.assertEqual(len(home["feed"]["items"]), 9)
-        self.assertEqual(loaded.call_count, 9)
+        self.assertEqual(len(home["feed"]["items"]), 12)
+        self.assertEqual(loaded.call_count, 12)
         with patch.object(
             CompanyAdvertisingEvidence, "from_db", wraps=CompanyAdvertisingEvidence.from_db
         ) as loaded:
-            page = self.client.get("/api/matching/videos/", {"limit": 3, "offset": 9}).json()
+            page = self.client.get("/api/matching/videos/", {"limit": 3, "offset": 12}).json()
         self.assertEqual(page["total"], 40)
         self.assertEqual(len(page["videos"]), 3)
         self.assertEqual(loaded.call_count, 3)

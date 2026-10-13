@@ -8,20 +8,19 @@ import { channelTitle, dateLabel, number, type Channel } from "@/lib/creator-api
 import { matchingApi, type Advertiser, type SearchMatch } from "@/lib/matching-api";
 import {
   ADVERTISER_SORTS,
+  advertiserPageSize,
   readAdvertiserParams,
   writeAdvertiserParams,
   type AdvertiserFilters,
 } from "@/lib/advertiser-params";
-import { latestPplVideo } from "@/lib/external-links";
 import { EmptyState, Modal, Select } from "./ui";
-import { IdentityAvatar } from "./identity-avatar";
 import {
   DiscoveryPagination,
   saveDiscoveryPosition,
   useDiscoveryPosition,
 } from "./discovery-shared";
 import { ContextPanel } from "./chat-detail-panel";
-import { AdvertiserDetail, delivery } from "./advertiser-detail";
+import { AdvertiserDetail } from "./advertiser-detail";
 import { ProposalForm } from "./proposal-form";
 import { guardNavigation } from "./use-unsaved-changes";
 import { LoadingCount } from "./loading-state";
@@ -55,18 +54,6 @@ function matchLabel(match: SearchMatch) {
     default:
       return "소개 일치";
   }
-}
-
-function pplSignal(company: Advertiser) {
-  const latest = latestPplVideo(company.evidence);
-  if (!company.ppl_videos && !latest) return null;
-  return [
-    company.ppl_videos ? `PPL ${number(company.ppl_videos)}편` : "PPL 확인",
-    company.last_ppl_checked_on ? `최근 ${dateLabel(company.last_ppl_checked_on)} 확인` : "",
-    latest?.product || "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 export function CompanyList({
@@ -118,14 +105,15 @@ export function CompanyList({
   const [legacyNotice, setLegacyNotice] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   const countRef = useRef<HTMLParagraphElement>(null);
-  const openedFrom = useRef<HTMLElement | null>(null);
+  const [openedFrom, setOpenedFrom] = useState<HTMLElement | null>(null);
   const pageTurn = useRef(false);
+  const pointerStart = useRef({ x: 0, y: 0 });
   const previousDetail = useRef(detailId);
   useEffect(() => {
-    if (previousDetail.current && !detailId && openedFrom.current?.isConnected)
-      openedFrom.current.focus({ preventScroll: true });
+    if (previousDetail.current && !detailId && openedFrom?.isConnected)
+      openedFrom.focus({ preventScroll: true });
     previousDetail.current = detailId;
-  }, [detailId]);
+  }, [detailId, openedFrom]);
   const activeChannel = eligible.includes(sender) ? sender : "";
   useEffect(() => {
     const sync = () => {
@@ -159,11 +147,27 @@ export function CompanyList({
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, []);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 600px)");
+    const sync = () => {
+      const pageSize = advertiserPageSize();
+      if (pageSize === filters.pageSize) return;
+      const next = { ...filters, page: 1, pageSize };
+      const url = new URL(window.location.href);
+      writeAdvertiserParams(url, next);
+      window.history.replaceState(window.history.state, "", url);
+      setFilters(next);
+    };
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, [filters]);
+  const pageSize = filters.pageSize || 12;
   const params = new URLSearchParams({
     keyword: filters.keyword,
     ordering: filters.sort,
-    limit: "20",
-    offset: String((filters.page - 1) * 20),
+    limit: String(pageSize),
+    offset: String((filters.page - 1) * pageSize),
   });
   if (activeChannel) params.set("channel_id", activeChannel);
   const query = params.toString();
@@ -213,7 +217,7 @@ export function CompanyList({
   }
   function showDetails(company: Pick<Advertiser, "id">, origin?: HTMLElement | null) {
     if (company.id === detailId) return;
-    openedFrom.current = origin || null;
+    setOpenedFrom(origin || null);
     saveDiscoveryPosition();
     const url = new URL(window.location.href);
     url.searchParams.set("advertiser", company.id);
@@ -355,16 +359,17 @@ export function CompanyList({
                 검색
               </button>
             </div>
-            <div className="advertiser-filters">
-              <Select
-                id="advertiser-sort"
-                label="정렬"
-                hideLabel
-                inlineLabel="정렬"
-                value={filters.sort}
-                onChange={(value) => update({ sort: value === "recent" ? "recent" : "ppl" })}
-                options={ADVERTISER_SORTS}
-              />
+            <div className="advertiser-sort-options" role="group" aria-label="광고주 정렬">
+              {ADVERTISER_SORTS.map((option) => (
+                <button
+                  type="button"
+                  key={option.value}
+                  aria-pressed={filters.sort === option.value}
+                  onClick={() => update({ sort: option.value })}
+                >
+                  {option.label}
+                </button>
+              ))}
             </div>
           </form>
           {filters.keyword ? (
@@ -400,74 +405,70 @@ export function CompanyList({
               <AdvertiserPlaceholderRows />
             ) : null}
             {(currentResults ? companies : []).map((company) => {
-              const signal = pplSignal(company);
-              const status = delivery(company);
-              const description = (company.description || company.products).trim();
               return (
                 <article
                   key={company.id}
                   className="discovery-row company-row advertiser-row"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${company.name} 상세 보기`}
+                  aria-pressed={company.id === detailId}
                   data-market-key={company.id}
                   data-selected={company.id === detailId || undefined}
                   onPointerEnter={() =>
                     prefetchDiscovery(`matching/advertisers/${company.id}/`, csrf)
                   }
                   onFocus={() => prefetchDiscovery(`matching/advertisers/${company.id}/`, csrf)}
+                  onPointerDown={(event) => {
+                    pointerStart.current = { x: event.clientX, y: event.clientY };
+                  }}
                   onClick={(event) => {
-                    // 행의 빈 곳을 눌러도 상세를 연다. 내부 버튼·링크는 각자의 동작을 따른다.
-                    if ((event.target as HTMLElement).closest("a, button, input")) return;
-                    showDetails(company, event.currentTarget.querySelector("button"));
+                    if (
+                      event.detail &&
+                      Math.hypot(
+                        event.clientX - pointerStart.current.x,
+                        event.clientY - pointerStart.current.y,
+                      ) > 8
+                    )
+                      return;
+                    showDetails(company, event.currentTarget);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      showDetails(company, event.currentTarget);
+                    }
                   }}
                 >
-                  <IdentityAvatar src={company.logo_url} name={company.name} company />
                   <div className="advertiser-info">
-                    <button
-                      type="button"
-                      className="advertiser-name"
-                      aria-expanded={company.id === detailId}
-                      onClick={(event) => showDetails(company, event.currentTarget)}
-                    >
-                      {company.name}
-                      <span className="sr-only"> 상세 보기</span>
-                    </button>
-                    {description ? (
-                      <p className="advertiser-products" title={description}>
-                        {description}
-                      </p>
-                    ) : null}
-                    {company.keywords?.length ? (
-                      <ul className="keyword-chips" aria-label="홍보 대상 키워드">
-                        {company.keywords.map((value) => (
-                          <li key={value}>{value}</li>
-                        ))}
-                      </ul>
-                    ) : null}
-                    {signal ? (
-                      <p className="advertiser-signal">{signal}</p>
-                    ) : (
-                      <p className="advertiser-signal advertiser-signal--quiet">
-                        PPL 이력 확인 전 · 공식 자료로 공개
-                      </p>
-                    )}
+                    <h3 className="advertiser-name">{company.name}</h3>
+                    <ul className="keyword-chips" aria-label="홍보 대상 키워드">
+                      {(company.keywords || []).slice(0, 3).map((value) => (
+                        <li key={value}>{value}</li>
+                      ))}
+                    </ul>
                     {filters.keyword && company.match ? (
                       <p className="advertiser-match">{matchLabel(company.match)}</p>
                     ) : null}
-                    <span className={`advertiser-status advertiser-status--${status.tone}`}>
-                      {status.label}
-                    </span>
                   </div>
-                  <div className="discovery-actions">
-                    <button
-                      className="button quiet"
-                      onClick={(event) =>
-                        company.contact_thread
-                          ? act(company)
-                          : showDetails(company, event.currentTarget)
-                      }
-                    >
-                      {company.contact_thread ? "대화 이어가기" : "상세 보기"}
-                    </button>
-                  </div>
+                  <dl className="advertiser-card-metrics">
+                    <div>
+                      <dt>PPL 영상</dt>
+                      <dd>
+                        {number(
+                          company.ppl_videos ??
+                            company.evidence.filter((item) => item.source === "YOUTUBE").length,
+                        )}
+                        <small>편</small>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>최근 확인</dt>
+                      <dd>
+                        {company.last_ppl_checked_on ? dateLabel(company.last_ppl_checked_on) : "—"}
+                      </dd>
+                    </div>
+                  </dl>
                 </article>
               );
             })}
@@ -490,6 +491,7 @@ export function CompanyList({
           </div>
           <DiscoveryPagination
             page={filters.page}
+            pageSize={pageSize}
             total={total}
             ready={currentResults}
             loading={loading}
@@ -497,15 +499,44 @@ export function CompanyList({
           />
         </div>
       </div>
-      {detailId && !pitch ? (
+      {!pitch ? (
         <ContextPanel
-          title="광고주 상세"
+          title={detailId ? "광고주 상세" : "광고주 둘러보기"}
           formKey="advertiser-detail"
           open={!!detailId && !pitch}
           onClose={closeDetails}
-          returnFocus={openedFrom.current}
+          returnFocus={openedFrom}
         >
-          {detailError ? (
+          {!detailId ? (
+            <div className="advertiser-overview">
+              <h3>
+                {filters.keyword ? `“${filters.keyword}” 검색 결과` : "내 콘텐츠와 맞는 광고주"}
+              </h3>
+              <p className="small-muted">
+                관심 있는 광고주를 선택해 홍보 제품과 영상 이력을 살펴보세요.
+              </p>
+              <strong>{currentResults ? `${number(total)}곳의 광고주` : "불러오는 중…"}</strong>
+              <h3>현재 목록의 광고주</h3>
+              {companies.slice(0, 5).map((company) => (
+                <button
+                  type="button"
+                  className="advertiser-overview-item"
+                  key={company.id}
+                  onClick={(event) => showDetails(company, event.currentTarget)}
+                >
+                  <span>
+                    <strong>{company.name}</strong>
+                    <small>
+                      {company.ppl_videos
+                        ? `PPL ${number(company.ppl_videos)}편`
+                        : "광고 이력 보기"}
+                    </small>
+                  </span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              ))}
+            </div>
+          ) : detailError ? (
             <p role="alert">
               {detailError}{" "}
               <button className="inline-action" onClick={() => setRetry((v) => v + 1)}>

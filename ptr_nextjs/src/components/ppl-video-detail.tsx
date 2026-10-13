@@ -110,7 +110,6 @@ export function PplVideoDetail({
                 ) : null}
                 {hasSources ? (
                   <div className="home-video-sources">
-                    <p>영상에 안내된 링크</p>
                     <AdvertiserSourceLinks links={row.source_links} />
                   </div>
                 ) : null}

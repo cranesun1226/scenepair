@@ -437,7 +437,7 @@ def list_view(request):
 
     keyword, compact = search_terms(request.GET.get("keyword", ""))
     ordering = request.GET.get("ordering", "recent")
-    if ordering not in {"recent", "ppl"}:
+    if ordering not in {"recent", "ppl", "videos"}:
         raise ValidationError("정렬 조건을 확인해 주세요.")
     ranks = advertiser_search_ranks(keyword, compact) if keyword else {}
     query = visible_advertisers(entry_ids=ranks if keyword else None).exclude(
@@ -465,12 +465,18 @@ def list_view(request):
     ids = list(query.order_by("-published_at", "pk").values_list("pk", flat=True))
     total = len(ids)
     statistics = {}
-    if ordering == "ppl":
+    if ordering in {"ppl", "videos"}:
         statistics = ppl_statistics(ids)
 
         def order_key(pk):
             stats = statistics.get(pk, {})
             checked = stats.get("checked")
+            if ordering == "videos":
+                return (
+                    ranks.get(pk, 0),
+                    -stats.get("videos", 0),
+                    -(checked.toordinal() if checked else 0),
+                )
             return (
                 ranks.get(pk, 0),
                 -(checked.toordinal() if checked else 0),

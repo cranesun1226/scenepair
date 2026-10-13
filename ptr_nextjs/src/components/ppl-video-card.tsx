@@ -4,10 +4,8 @@ import { useRef, useState } from "react";
 import { dateLabel } from "@/lib/creator-api";
 import { directoryExternalOpened } from "@/lib/directory-analytics";
 import { safeExternalUrl, youtubeThumbnail } from "@/lib/external-links";
-import type { PplVideo } from "@/lib/matching-api";
+import type { PplVideo, VideoAdvertiser } from "@/lib/matching-api";
 import { AdvertiserSourceLinks } from "./advertiser-source-links";
-import { Modal } from "./ui";
-import { PplVideoDetail } from "./ppl-video-detail";
 
 /**
  * 탐색 카드에서는 광고주로, 홈 카드에서는 영상 속 광고 상세로 연결한다.
@@ -73,6 +71,7 @@ export function PplVideoCard({
   item,
   selectedAdvertiserId,
   onSelect,
+  onOpenVideo,
   proposeLabel,
   compact = false,
   priority = false,
@@ -80,13 +79,13 @@ export function PplVideoCard({
   item: PplVideo;
   selectedAdvertiserId: string;
   onSelect: (advertiserId: string, origin: HTMLElement) => void;
+  onOpenVideo: (item: PplVideo, advertisers: VideoAdvertiser[], origin: HTMLElement) => void;
   proposeLabel?: string;
   compact?: boolean;
   priority?: boolean;
 }) {
   const list = useRef<HTMLUListElement>(null);
   const informationButton = useRef<HTMLButtonElement>(null);
-  const [showInformation, setShowInformation] = useState(false);
   const advertisers = item.advertisers?.length
     ? item.advertisers
     : [
@@ -147,19 +146,8 @@ export function PplVideoCard({
     );
   }
   function openInformation() {
-    informationButton.current?.focus({ preventScroll: true });
-    setShowInformation(true);
-  }
-  function selectAdvertiser(id: string) {
-    setShowInformation(false);
-    // Close the video dialog before opening the advertiser panel, preserving the card origin.
-    requestAnimationFrame(() => {
-      const origin = informationButton.current;
-      if (origin) {
-        origin.focus({ preventScroll: true });
-        onSelect(id, origin);
-      }
-    });
+    const origin = informationButton.current;
+    if (origin) onOpenVideo(item, advertisers, origin);
   }
   return (
     <li
@@ -220,17 +208,6 @@ export function PplVideoCard({
           ))}
         </ul>
       )}
-      {showInformation ? (
-        <Modal
-          title="영상 속 광고"
-          variant="sheet"
-          dismissOnBackdrop
-          onClose={() => setShowInformation(false)}
-          dirty={false}
-        >
-          <PplVideoDetail item={item} advertisers={advertisers} onSelect={selectAdvertiser} />
-        </Modal>
-      ) : null}
     </li>
   );
 }

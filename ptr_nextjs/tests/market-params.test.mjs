@@ -107,6 +107,7 @@ test("광고주 탐색 정렬은 최근 PPL 확인순이 기본이고 다른 정
     await import("../src/lib/advertiser-params.ts");
   assert.equal(readAdvertiserParams(new URLSearchParams("")).sort, "ppl");
   assert.equal(readAdvertiserParams(new URLSearchParams("sort=recent")).sort, "recent");
+  assert.equal(readAdvertiserParams(new URLSearchParams("sort=videos")).sort, "videos");
   assert.equal(readAdvertiserParams(new URLSearchParams("sort=budget")).sort, "ppl");
   const url = new URL("https://porturun.test/console/discover?sort=recent&page=3&hide=1");
   writeAdvertiserParams(url, { keyword: "", page: 1, sort: "ppl" });
@@ -114,6 +115,8 @@ test("광고주 탐색 정렬은 최근 PPL 확인순이 기본이고 다른 정
   writeAdvertiserParams(url, { keyword: "선크림", page: 2, sort: "recent" });
   assert.equal(url.searchParams.get("sort"), "recent");
   assert.equal(url.searchParams.get("q"), "선크림");
+  writeAdvertiserParams(url, { keyword: "", page: 1, sort: "videos" });
+  assert.equal(url.searchParams.get("sort"), "videos");
 });
 
 test("광고주 탐색 주소를 갱신하면 이전 영상 보기 조건을 제거한다", async () => {

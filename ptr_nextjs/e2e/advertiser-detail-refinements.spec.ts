@@ -77,11 +77,11 @@ test("광고주 상세는 짧은 이력부터 펼치고 접어도 초점과 다�
   const resume = panel.getByRole("button", { name: "대화 이어가기", exact: true });
   await expect(resume).toBeEnabled();
   await expect(resume).toBeInViewport();
-  await expect(panel).toContainText("이미 시작한 대화에서 협업 조건을 이어서 논의해 보세요.");
+  await expect(panel).not.toContainText("포투런이 전달");
   await expect(panel).not.toContainText("지금은 이 기업에 제안을 전달할 수 없어요.");
 });
 
-for (const width of [390, 1440]) {
+for (const width of [320, 390, 768, 1440]) {
   test(`광고주 중심 탐색은 채널 없이 상세를 읽고 제안 단계에서 연결을 안내한다 (${width})`, async ({
     page,
   }) => {
@@ -103,10 +103,22 @@ for (const width of [390, 1440]) {
     await expect(market.getByRole("button", { name: "PPL 영상", exact: true })).toHaveCount(0);
     await expect(market.getByRole("combobox", { name: /제안 채널/ })).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "광고주 상세", exact: true })).toHaveCount(0);
+    if (width === 1440)
+      await expect(
+        page.getByRole("dialog", { name: "광고주 둘러보기", exact: true }),
+      ).toBeVisible();
+    const sorting = market.getByRole("group", { name: "광고주 정렬" });
+    await expect(sorting.getByRole("button")).toHaveCount(3);
+    await sorting.getByRole("button", { name: "PPL 영상 많은 순", exact: true }).click();
+    await expect(
+      sorting.getByRole("button", { name: "PPL 영상 많은 순", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(/sort=videos/);
     const row = market.locator(".advertiser-row");
-    await expect(row).toContainText(first.description);
-    await expect(row.locator(".advertiser-thumb")).toHaveCount(0);
-    const action = row.getByRole("button", { name: "상세 보기", exact: true });
+    await expect(row).not.toContainText(first.products);
+    await expect(row.locator("img")).toHaveCount(0);
+    await expect(row.getByText("PPL 영상", { exact: true })).toBeVisible();
+    const action = row;
     await action.click();
     const panel = page.getByRole("dialog", { name: "광고주 상세", exact: true });
     await expect(panel.getByRole("region", { name: "확인된 광고 이력" })).toBeVisible();
@@ -134,4 +146,78 @@ test("이전 탐색 영상 링크는 검색어를 보존해 홈으로 이동한�
   await expect(page).toHaveURL(/\/console\?home_q=/);
   expect(new URL(page.url()).searchParams.get("home_q")).toBe("선크림");
   await expect(page.locator(".advertiser-discovery:visible")).toHaveCount(0);
+});
+
+test("광고주 카드는 긴 이름과 빈 태그에도 높이를 맞추고 키보드로 선택한다", async ({ page }) => {
+  await creatorLogin(page);
+  const long = {
+    ...second,
+    name: "합성 광고주 아주 긴 이름의 브랜드와 홍보 제품 이름",
+    keywords: ["생활", "가전", "주방"],
+  };
+  await page.route(/\/api\/matching\/advertisers\/\?/, (route) =>
+    route.fulfill({ json: { advertisers: [first, long], total: 2 } }),
+  );
+  await page.route(`**/api/matching/advertisers/${long.id}/`, (route) =>
+    route.fulfill({ json: { advertiser: long } }),
+  );
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${creatorUrl}/console/discover`);
+    const cards = page.locator(".advertiser-row");
+    await expect(cards).toHaveCount(2);
+    const heights = await cards.evaluateAll((nodes) =>
+      nodes.map((node) => node.getBoundingClientRect().height),
+    );
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
+    const title = cards.last().locator(".advertiser-name");
+    await expect(title).toHaveCSS("white-space", "nowrap");
+    await title.evaluate((node) => {
+      node.scrollLeft = node.scrollWidth;
+    });
+    expect(await title.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(1);
+    await cards.last().focus();
+    await cards.last().press("Enter");
+    await expect(cards.last()).toHaveAttribute("aria-pressed", "true");
+    const panel = page.getByRole("dialog", { name: "광고주 상세", exact: true });
+    await panel.getByRole("button", { name: "목록으로 돌아가기", exact: true }).click();
+    await expect(cards.last()).toBeFocused();
+    await expect(cards.last()).toHaveAttribute("aria-pressed", "false");
+  }
+});
+
+test("광고주 페이지 크기는 모바일과 PC에 맞춰 요청과 페이지 수를 함께 바꾼다", async ({ page }) => {
+  await creatorLogin(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const rows = Array.from({ length: 25 }, (_, index) => ({
+    ...first,
+    id: `brand-${index}`,
+    name: `합성 광고주 ${index}`,
+  }));
+  await page.route(/\/api\/matching\/advertisers\/\?/, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const offset = Number(query.get("offset"));
+    const limit = Number(query.get("limit"));
+    return route.fulfill({
+      json: { advertisers: rows.slice(offset, offset + limit), total: rows.length },
+    });
+  });
+  await page.goto(`${creatorUrl}/console/discover`);
+  const cards = page.locator(".advertiser-row");
+  const pagination = page.getByRole("navigation", { name: "탐색 페이지" });
+  await expect(cards).toHaveCount(6);
+  await expect(pagination).toContainText("1 / 5");
+  await pagination.getByRole("button", { name: "다음", exact: true }).click();
+  await expect(cards.first()).toContainText("합성 광고주 6");
+  await expect(pagination).toContainText("2 / 5");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(cards).toHaveCount(12);
+  await expect(cards.first()).toContainText("합성 광고주 0");
+  await expect(pagination).toContainText("1 / 3");
+  await pagination.getByRole("button", { name: "다음", exact: true }).click();
+  await expect(cards.first()).toContainText("합성 광고주 12");
+  await expect(pagination).toContainText("2 / 3");
 });
