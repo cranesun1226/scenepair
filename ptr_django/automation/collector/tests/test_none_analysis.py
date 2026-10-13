@@ -309,7 +309,7 @@ def test_comment_scan_resumes_past_old_page_and_selection_caps_after_restart(tmp
         assert not cache.get("creator-comment-scan:v1:" + video["video_id"])
 
 
-def test_initial_channel_uploads_finish_before_search_and_new_analysis(tmp_path, monkeypatch):
+def test_initial_channel_uploads_allow_analysis_before_search(tmp_path, monkeypatch):
     from automation.collector.server_worker import Stopped
 
     acquisition_off(monkeypatch)
@@ -350,8 +350,8 @@ def test_initial_channel_uploads_finish_before_search_and_new_analysis(tmp_path,
             automatic_worker.run_automatic(
                 remote, job, store, Mock(), AutomaticBudget(pulse), pulse
             )
-        assert events[:3] == ["uploads"] * 3
-        assert events.index("schedule_refresh") > 2
-        assert events.index("refresh_step") > 2
-        assert "search" in events and len(calls) == 1
+        assert events == ["uploads"]
+        assert "search" not in events and "refresh_step" not in events
+        assert len(calls) == 1
+        assert store.job(job["checkpoint"]["run_id"], "analysis:ABCDEFGHIJK")["done"]
     llm.client.close()

@@ -239,3 +239,68 @@ def test_provider_limits_are_used_fully_and_concurrency_is_configurable(monkeypa
     gate.dispatched(9000)
     assert gate.allowed(0, 1000)
     assert not gate.allowed(0, 1001)
+
+
+@pytest.mark.parametrize("concurrency", [1, 8])
+def test_initial_backfill_keeps_acquiring_while_ready_results_are_published(
+    tmp_path, monkeypatch, concurrency
+):
+    from automation.collector.automatic_worker import AutomaticCache
+    from automation.collector.server_worker import Interrupted
+
+    monkeypatch.setenv("RESEARCH_ANALYSIS_CONCURRENCY", str(concurrency))
+    monkeypatch.setenv("RESEARCH_BATCH_ENABLED", "false")
+    acquired, published, requests = [], [], []
+    with Store(tmp_path) as store:
+        videos = [{**record(), "video_id": f"VIDEO{i:06d}"} for i in range(2)]
+        run, job = queue(store, videos)
+        job["options"]["channel_discovery_version"] = 1
+        cache = AutomaticCache(store)
+        cache.set("channel-backfill-pending", True)
+        retained = {**record(), "video_id": "RETAINED001", "paid_promotion": False}
+        store.save_video(retained)
+        store.connection.execute(
+            "INSERT INTO llm_calls VALUES ('prior','prior-fingerprint','{}','prior-time')"
+        )
+        store.connection.commit()
+
+        def acquire(*args):
+            acquired.append(len(published))
+            args[5].stats["discovery_steps"] = len(acquired)
+            assert len(acquired) < 500, "initial acquisition starved ready analysis"
+            return ""
+
+        def progress(*args):
+            if len(published) == 2:
+                raise Interrupted()
+
+        def accept(operation, body):
+            assert operation == "automatic-results"
+            assert cache.get("channel-backfill-pending") is True
+            published.append(body["result"]["record"]["video_id"])
+            return {"completed": 1}
+
+        def handler(request):
+            requests.append(request)
+            return reply()
+
+        llm = ResearchLLM(
+            "synthetic", lambda _: None, httpx.Client(transport=httpx.MockTransport(handler))
+        )
+        monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
+        monkeypatch.setattr("automation.collector.automatic_worker.collect_candidates", acquire)
+        remote = Mock()
+        remote.post.side_effect = accept
+        with pytest.raises(Interrupted):
+            run_automatic(remote, job, store, Mock(), AutomaticBudget(progress), progress)
+        assert set(published) == {video["video_id"] for video in videos}
+        assert len(requests) == 2
+        assert acquired[0] == 0 and 1 in acquired
+        assert cache.get("channel-backfill-pending") is True
+        assert store.video(retained["video_id"]) == retained
+        assert store.connection.execute(
+            "SELECT fingerprint,payload FROM llm_calls WHERE id='prior'"
+        ).fetchone() == ("prior-fingerprint", "{}")
+        for video in videos:
+            page = store.job(run["id"], "analysis:" + video["video_id"])
+            assert page["done"] and not page.get("outbox")
