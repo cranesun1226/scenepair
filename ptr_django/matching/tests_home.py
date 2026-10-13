@@ -1595,6 +1595,10 @@ class HomeTests(TestCase):
                 self.client.get("/api/matching/home/rankings/", {"sort": sort}).json(),
                 market["rankings"][sort],
             )
+        self.assertEqual(
+            self.client.get("/api/matching/home/?section=analysis").json()["market"],
+            {key: market[key] for key in ("videos", "advertisers", "channels", "rankings")},
+        )
         # 만료된 ID는 전체 집계에서도 빠지고 수동 공개 이력의 영상 수는 유지된다.
         VideoSnapshot.objects.filter(channel_id="summary-channel-0").update(
             expires_at=timezone.now() - timedelta(seconds=1)
@@ -1607,6 +1611,67 @@ class HomeTests(TestCase):
                 market["rankings"][sort],
             )
 
+        self.assertEqual(
+            self.client.get("/api/matching/home/?section=analysis").json()["market"],
+            {key: market[key] for key in ("videos", "advertisers", "channels", "rankings")},
+        )
+
+    def test_analysis_counts_duplicate_video_as_known_when_one_relation_has_channel(self):
+        from automation.models import VideoSnapshot
+
+        from .home import feed_evidence, home_entries
+        from .home_market import market_data
+
+        entry, (known,) = self.company("중복 관계", [("OBSERVE0001", "채널", self.today)])
+        candidate = AdvertisingCandidate.objects.create(video_id="OBSERVE0001", url=known.url)
+        VideoSnapshot.objects.create(
+            candidate=candidate,
+            channel_id="known-channel",
+            fetched_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        known.candidate = candidate
+        known.save()
+        CompanyAdvertisingEvidence.objects.create(
+            entry=entry,
+            source="YOUTUBE",
+            url="https://youtu.be/OBSERVE0001",
+            checked_on=self.today,
+        )
+        evidence = feed_evidence(home_entries(self.user))
+        self.assertEqual(evidence.count(), 2)
+        result = market_data(evidence, user=self.user, include_topics=False, hydrate=False)
+        self.assertEqual((result["videos"], result["advertisers"], result["channels"]), (1, 1, 1))
+        self.assertEqual(
+            result["rankings"]["channels"]["items"],
+            [
+                {
+                    "entry_id": entry.pk,
+                    "videos": 1,
+                    "channels": 1,
+                    "unknown_channel_videos": 0,
+                }
+            ],
+        )
+        for label, empty in (
+            ("none", evidence.none()),
+            ("no matches", evidence.filter(entry_id__isnull=True)),
+        ):
+            with self.subTest(query=label):
+                result = market_data(empty, user=self.user, include_topics=False)
+                self.assertEqual(
+                    result,
+                    {
+                        "videos": 0,
+                        "advertisers": 0,
+                        "channels": 0,
+                        "rankings": {
+                            sort: {"items": [], "total": 0, "next_offset": None}
+                            for sort in ("channels", "videos")
+                        },
+                    },
+                )
+
     def test_rankings_page_matches_summary_and_skips_classification(self):
         from .home import feed_evidence, home_entries
         from .home_market import market_data
@@ -1618,6 +1683,14 @@ class HomeTests(TestCase):
         # 첫 20개는 기존 집계에 포함되고 이전 클라이언트용 TOP 5 계약도 유지한다.
         market = market_data(feed_evidence(home_entries(self.user)), user=self.user)
         self.assertEqual(len(market["brands"]), 5)
+        with patch("matching.home_market.category_counts", side_effect=AssertionError("분류 호출")):
+            analysis = market_data(
+                feed_evidence(home_entries(self.user)), user=self.user, include_topics=False
+            )
+        self.assertEqual(
+            analysis,
+            {key: market[key] for key in ("videos", "advertisers", "channels", "rankings")},
+        )
         for sort in ["channels", "videos"]:
             initial = market["rankings"][sort]
             self.assertEqual(

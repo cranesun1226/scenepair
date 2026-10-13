@@ -1,0 +1,46 @@
+{
+  "date": "2026-10-13",
+  "development_baseline_sha": "9398f1e325f406c5da6480134f2ca57f9570beb3",
+  "production_image_sha": "0677a7dfcdb6c51629e77b5c581499c2fce8d83e",
+  "home_market_py_sha256": "144240973f6be73a61064d34fb122b2766879a2bf42bcf5d062e35401912a10e",
+  "method": "Production PostgreSQL REPEATABLE READ READ ONLY, 20s per-statement timeout, fixed timezone.now, unsaved User(pk=-1). Direct unhydrated market_data before versus market_summary after. Proposed definitions loaded only in diagnostic process; no cache or Redis access. One untraced timing each, then separate tracemalloc run each. Excludes HTTP, hydration, cache deadline/revision, browser, DB buffer-cold and p95.",
+  "before": {
+    "ms": 1457.714,
+    "sql_ms": [
+      1.482,
+      916.78
+    ],
+    "sql_queries": 2,
+    "python_peak_bytes": 41511319,
+    "repeat_equal": true
+  },
+  "after": {
+    "ms": 1090.525,
+    "sql_ms": [
+      0.451,
+      1086.223
+    ],
+    "sql_queries": 2,
+    "python_peak_bytes": 151934,
+    "repeat_equal": true
+  },
+  "equal": true,
+  "totals": {
+    "videos": 28380,
+    "advertisers": 14529,
+    "channels": 1892
+  },
+  "relations": 50593,
+  "validation": {
+    "command": "just test-backend matching.tests_home matching.tests_discovery_cache matching.tests_discovery_revision --files matching/home_market.py matching/tests_home.py",
+    "regular_passed": 78,
+    "transaction_passed": 2,
+    "metrics": "/tmp/porturun-check-iot9hrol/timings.jsonl",
+    "followup": {
+      "command": "just test-backend matching.tests_home.HomeTests.test_analysis_counts_duplicate_video_as_known_when_one_relation_has_channel --files matching/home_market.py matching/tests_home.py",
+      "passed": 1,
+      "static_checks_passed": true,
+      "metrics": "/tmp/porturun-check-04esj1b6/timings.jsonl"
+    }
+  }
+}

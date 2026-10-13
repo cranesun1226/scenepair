@@ -2,7 +2,9 @@
 
 from collections import defaultdict
 
-from django.db.models import Count, Exists, F, OuterRef, Q
+from django.core.exceptions import EmptyResultSet
+from django.db import connections
+from django.db.models import Case, CharField, Count, Exists, F, OuterRef, Q, When
 from django.utils import timezone
 
 from automation.automatic_contract import keyword_key
@@ -34,14 +36,18 @@ def public_rankings(rows, user):
     ]
 
 
-def ranking_page(evidence, *, user, sort, offset=0, hydrate=True):
-    """분류·원문 분석 없이 공개 관계를 DB에서 집계하고 요청한 20개만 전달한다."""
-    valid_channel = Q(
+def current_channel_q():
+    return Q(
         metadata_current=True,
         candidate__research_snapshot__available=True,
         candidate__research_snapshot__expires_at__gt=timezone.now(),
         candidate__research_snapshot__channel_id__isnull=False,
     ) & ~Q(candidate__research_snapshot__channel_id="")
+
+
+def ranking_page(evidence, *, user, sort, offset=0, hydrate=True):
+    """분류·원문 분석 없이 공개 관계를 DB에서 집계하고 요청한 20개만 전달한다."""
+    valid_channel = current_channel_q()
     rows = (
         canonical_evidence(evidence)
         .filter(_video_id__isnull=False)
@@ -236,7 +242,98 @@ def category_counts(evidence):
     ]
 
 
+def market_summary(evidence, *, user, hydrate=True):
+    """Aggregate one public relation set; return only totals and two top-20 lists."""
+    from .home import visible_briefs
+
+    relations = (
+        canonical_evidence(evidence)
+        .filter(_video_id__isnull=False)
+        .order_by()
+        .values(
+            video_key=F("_video_id"),
+            advertiser_id=F("entry_id"),
+            channel_key=Case(
+                When(current_channel_q(), then=F("candidate__research_snapshot__channel_id")),
+                default=None,
+                output_field=CharField(),
+            ),
+        )
+    )
+    totals = {"videos": 0, "advertisers": 0, "channels": 0}
+    ranked = {"channels": [], "videos": []}
+    try:
+        sql, parameters = relations.query.get_compiler(using=evidence.db).as_sql()
+    except EmptyResultSet:
+        rows = []
+    else:
+        statement = f"""
+            WITH eligible AS MATERIALIZED ({sql}),
+            brands AS MATERIALIZED (
+                SELECT advertiser_id, count(DISTINCT video_key) AS videos,
+                    count(DISTINCT channel_key) AS channels,
+                    count(DISTINCT video_key)
+                        - count(DISTINCT video_key) FILTER (WHERE channel_key IS NOT NULL)
+                        AS unknown_channel_videos
+                FROM eligible GROUP BY advertiser_id
+            )
+            SELECT 'totals' AS section, NULL AS entry_id,
+                count(DISTINCT video_key) AS videos, count(DISTINCT channel_key) AS channels,
+                0 AS unknown_channel_videos, count(DISTINCT advertiser_id) AS advertisers
+            FROM eligible
+            UNION ALL
+            (SELECT 'channels', advertiser_id, videos, channels, unknown_channel_videos, 0
+             FROM brands ORDER BY channels DESC, videos DESC, advertiser_id LIMIT %s)
+            UNION ALL
+            (SELECT 'videos', advertiser_id, videos, channels, unknown_channel_videos, 0
+             FROM brands ORDER BY videos DESC, channels DESC, advertiser_id LIMIT %s)
+        """
+        with connections[evidence.db].cursor() as cursor:
+            cursor.execute(statement, (*parameters, RANKING_PAGE_SIZE, RANKING_PAGE_SIZE))
+            rows = cursor.fetchall()
+    for section, entry_id, videos, channels, unknown, advertisers in rows:
+        if section == "totals":
+            totals = {"videos": videos, "advertisers": advertisers, "channels": channels}
+        else:
+            ranked[section].append(
+                {
+                    "entry_id": entry_id,
+                    "videos": videos,
+                    "channels": channels,
+                    "unknown_channel_videos": unknown,
+                }
+            )
+    briefs = (
+        visible_briefs(user, {row["entry_id"] for page in ranked.values() for row in page})
+        if hydrate
+        else {}
+    )
+    rankings = {}
+    for sort, selected in ranked.items():
+        other = "videos" if sort == "channels" else "channels"
+        # UNION ALL does not promise subquery order; only these <=20 rows are sorted.
+        selected.sort(key=lambda row: (-row[sort], -row[other], str(row["entry_id"])))
+        rankings[sort] = {
+            "items": [
+                {
+                    "advertiser": briefs[row["entry_id"]],
+                    **{key: value for key, value in row.items() if key != "entry_id"},
+                }
+                for row in selected
+                if row["entry_id"] in briefs
+            ]
+            if hydrate
+            else selected,
+            "total": totals["advertisers"],
+            "next_offset": RANKING_PAGE_SIZE if totals["advertisers"] > RANKING_PAGE_SIZE else None,
+        }
+    return {**totals, "rankings": rankings}
+
+
 def market_data(evidence, *, user, include_topics=True, hydrate=True):
+    if not include_topics:
+        return market_summary(evidence, user=user, hydrate=hydrate)
+
     from .home import visible_briefs
 
     now = timezone.now()
