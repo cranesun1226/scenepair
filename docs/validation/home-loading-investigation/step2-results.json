@@ -1,0 +1,54 @@
+{
+  "date": "2026-10-13",
+  "baseline_sha": "7ae2abc908eaa264a35250346a6d6698b5dea9fa",
+  "source_sha256": {
+    "ptr_django/matching/home_cache.py": "3117b65070ed4bf3a24b8f83f7d3f7c615720fa57093e869db5ff0ca8a791191",
+    "ptr_django/matching/discovery_lease.py": "b8fcb3aee003f8dd5382519f52f41a09ada1293ebb35fc00ef1f170a9713a54a"
+  },
+  "method": "Six simultaneous threads; cold LocMemCache; simulated compute sleep of 1.3 or 5.3 seconds; previous and changed shared_discovery; DB revision/exclusion/deadline reads replaced with fixed synthetic inputs; network-disabled disposable container; one sample per case. Not production SQL or browser performance.",
+  "samples": [
+    {
+      "version": "before",
+      "simulated_compute_seconds": 1.3,
+      "requests": 6,
+      "computations": 6,
+      "min_ms": 1300.77,
+      "max_ms": 2318.86
+    },
+    {
+      "version": "after",
+      "simulated_compute_seconds": 1.3,
+      "requests": 6,
+      "computations": 1,
+      "min_ms": 1305.1,
+      "max_ms": 1326.89
+    },
+    {
+      "version": "before",
+      "simulated_compute_seconds": 5.3,
+      "requests": 6,
+      "computations": 6,
+      "min_ms": 5305.68,
+      "max_ms": 6310.86
+    },
+    {
+      "version": "after",
+      "simulated_compute_seconds": 5.3,
+      "requests": 6,
+      "computations": 1,
+      "min_ms": 5305.79,
+      "max_ms": 5345.41
+    }
+  ],
+  "validation": {
+    "command": "just test-backend matching.tests_discovery_cache matching.tests_home matching.tests_discovery_revision --files matching/discovery_lease.py matching/home_cache.py matching/tests_discovery_cache.py matching/tests_home.py",
+    "regular_passed": 69,
+    "transaction_passed": 2,
+    "static_checks_passed": true,
+    "metrics": "/tmp/porturun-check-wm2fgj_p/timings.jsonl",
+    "backends_tested": [
+      "isolated Redis",
+      "LocMemCache"
+    ]
+  }
+}

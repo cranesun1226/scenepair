@@ -708,14 +708,18 @@ class HomeTests(TestCase):
         compute.assert_called_once()
 
     def test_cache_does_not_store_card_content_or_advertiser_identity(self):
+        from .discovery_lease import DiscoveryLease
+
         self.company("캐시 외부 광고주명", [("RAWCONTENT1", "제작자", self.today)])
-        with patch("matching.home_cache.cache.set", wraps=cache.set) as stored:
+        with patch.object(
+            DiscoveryLease, "publish", autospec=True, side_effect=DiscoveryLease.publish
+        ) as stored:
             self.client.get("/api/matching/home/?section=analysis")
             self.client.get("/api/matching/videos/")
         snapshots = [
-            call.args[1]
+            call.args[2]
             for call in stored.call_args_list
-            if call.args[0].startswith("matching:discovery:")
+            if call.args[1].startswith("matching:discovery:")
         ]
         self.assertEqual(len(snapshots), 2)
         self.assertNotIn("캐시 외부 광고주명", str(snapshots))

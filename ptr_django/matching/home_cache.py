@@ -19,10 +19,13 @@ from django.utils import timezone
 
 from automation.ppl_categories import CLASSIFICATION_VERSION
 
+from .discovery_lease import DiscoveryLease
 from .models import CompanyDirectoryEntry
 
 CACHE_SECONDS = 30
-COALESCE_SECONDS = 1.0
+LEASE_SECONDS = 10
+COALESCE_SECONDS = 12.0
+POLL_SECONDS = 0.05
 # Clock boundaries used by public eligibility, metadata and channel counts.
 # Ordinary changes are recorded by migration 0061; only misses scan these dates.
 SOURCES = (
@@ -122,8 +125,8 @@ def shared_discovery(user, kind, parameters, compute):
     """Cache only counts, entry IDs and selected video IDs, scoped by exclusions.
 
     On cache failure the ordinary DB path remains available. Concurrent misses
-    wait briefly for the first computation, then fall back rather than depending
-    on Redis availability or an abandoned lock.
+    wait for the owner or acquire its released/expired lease. Bounded waiting
+    preserves availability; an uncached fallback cannot overwrite the owner.
     """
     revision, deadline = catalog_revision(kind, parameters)
     excluded = list(
@@ -135,8 +138,7 @@ def shared_discovery(user, kind, parameters, compute):
         [revision, CLASSIFICATION_VERSION, excluded, kind, parameters], default=str
     )
     key = "matching:discovery:v3:" + hashlib.sha256(identity.encode()).hexdigest()
-    lock_key = key + ":loading"
-    owner = str(uuid.uuid4())
+    lease = None
 
     def read():
         hit = cache.get(key)
@@ -145,45 +147,50 @@ def shared_discovery(user, kind, parameters, compute):
             return hit["data"]
         return None
 
-    acquired = False
     try:
-        hit = read()
-        if hit is not None:
-            return hit
-        acquired = cache.add(lock_key, owner, timeout=5)
-        # django-redis IGNORE_EXCEPTIONS returns None on an outage, while an
-        # occupied lock returns False. Do not repeat failed Redis operations.
-        if acquired is not None and not acquired:
-            stop = time.monotonic() + COALESCE_SECONDS
-            while time.monotonic() < stop:
-                time.sleep(0.025)
-                hit = read()
-                if hit is not None:
-                    return hit
-                if cache.get(lock_key) is None:
-                    break
+        stop = time.monotonic() + COALESCE_SECONDS
+        while True:
+            hit = read()
+            if hit is not None:
+                return hit
+            if lease is None:
+                # Older slots released locks non-atomically; use a separate key.
+                lease = DiscoveryLease(cache, key + ":loading:v2", str(uuid.uuid4()))
+            acquired = lease.acquire(LEASE_SECONDS)
+            # IGNORE_EXCEPTIONS returns None on outage, False for a busy lease.
+            if acquired is None or acquired:
+                break
+            remaining = stop - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(POLL_SECONDS, remaining))
     except Exception:
         return compute()
-    if acquired is None:
+    if not acquired:
         return compute()
     try:
+        # The previous owner may have published between our read and acquisition.
+        try:
+            hit = read()
+        except Exception:
+            hit = None
+        if hit is not None:
+            return hit
         deadline = min(deadline, catalog_deadline())
         data = compute()
         remaining = deadline - timezone.now().timestamp()
         if remaining > 0:
             try:
-                cache.set(
+                lease.publish(
                     key,
                     {"data": data, "at": timezone.now().timestamp(), "until": deadline},
-                    timeout=max(1, int(remaining)),
+                    timeout=remaining,
                 )
             except Exception:
                 pass
         return data
     finally:
-        if acquired:
-            try:
-                if cache.get(lock_key) == owner:
-                    cache.delete(lock_key)
-            except Exception:
-                pass
+        try:
+            lease.release()
+        except Exception:
+            pass
