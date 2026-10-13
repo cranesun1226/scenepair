@@ -5,6 +5,9 @@ import { number } from "@/lib/creator-api";
 import { INSIGHTS_CACHE_AGE, readDiscovery } from "@/lib/discovery-data";
 import type { HomeCategory, HomeMarket, HomeRankingPage } from "@/lib/matching-api";
 
+import { LoadingCount } from "./loading-state";
+import { FieldPlaceholders, RankingPlaceholders } from "./home-loading-parts";
+
 type Sort = "channels" | "videos";
 type RankingState = {
   market?: HomeMarket;
@@ -64,7 +67,7 @@ function HomeTopicsAnalysis({
   const fieldMax = Math.max(1, ...fields.map((row) => row.videos));
   const visibleFields = fieldsExpanded ? fields : fields.slice(0, 6);
   const selectedField = fields.find((row) => row.topic === activeTopic);
-  if (selectedField && !visibleFields.includes(selectedField)) visibleFields.push(selectedField);
+  if (selectedField && !visibleFields.includes(selectedField)) visibleFields[5] = selectedField;
   return (
     <section className="home-analysis-section" aria-labelledby={`${idPrefix}-fields-title`}>
       <div className="home-analysis-heading">
@@ -73,17 +76,25 @@ function HomeTopicsAnalysis({
         </h3>
         <span>영상 수</span>
       </div>
-      {topicsError ? (
-        <p role="alert">
-          분야를 불러오지 못했어요{" "}
-          <button className="inline-action" type="button" onClick={onRetryTopics}>
-            분야 다시 불러오기
+      {topicsError || topicsLoading ? (
+        <div className="home-fields-pending">
+          <FieldPlaceholders />
+          {topicsError ? (
+            <p role="alert" className="home-slot-notice">
+              분야를 불러오지 못했어요{" "}
+              <button className="inline-action" type="button" onClick={onRetryTopics}>
+                분야 다시 불러오기
+              </button>
+            </p>
+          ) : (
+            <span className="sr-only" role="status">
+              분야를 불러오고 있어요…
+            </span>
+          )}
+          <button className="home-fields-expand" type="button" disabled>
+            분야 더보기 <span aria-hidden="true">+</span>
           </button>
-        </p>
-      ) : topicsLoading ? (
-        <p className="home-status" role="status">
-          분야를 불러오고 있어요…
-        </p>
+        </div>
       ) : fields.length ? (
         <>
           <ol className="home-field-distribution" id={`${idPrefix}-fields`}>
@@ -115,10 +126,15 @@ function HomeTopicsAnalysis({
               {fieldsExpanded ? "분야 접기" : "분야 더보기"}
               <span aria-hidden="true">{fieldsExpanded ? "−" : "+"}</span>
             </button>
-          ) : null}
+          ) : (
+            <div className="home-fields-action-space" aria-hidden="true" />
+          )}
         </>
       ) : (
-        <p className="home-empty">분류된 유료광고가 아직 없어요.</p>
+        <>
+          <p className="home-empty home-fields-empty">분류된 유료광고가 아직 없어요.</p>
+          <div className="home-fields-action-space" aria-hidden="true" />
+        </>
       )}
     </section>
   );
@@ -210,43 +226,14 @@ export function HomeMarketAnalysis({
       activeTopic={activeTopic}
     />
   );
-  if (error)
-    return (
-      <div className="home-analysis">
-        <p role="alert">
-          {error}{" "}
-          <button className="inline-action" onClick={onRetry}>
-            다시 불러오기
-          </button>
-        </p>
-        {topicsSection}
-      </div>
-    );
-  if (loading)
-    return (
-      <div className="home-analysis">
-        <div className="home-analysis-loading" role="status">
-          <span aria-hidden="true" />
-          광고주 데이터를 불러오고 있어요…
-        </div>
-        {topicsSection}
-      </div>
-    );
-  if (!market)
-    return (
-      <div className="home-analysis">
-        <p className="home-status">분석 집계가 준비되면 이곳에 표시돼요.</p>
-        {topicsSection}
-      </div>
-    );
   const loadedAdvertisers =
-    currentPage?.items ?? (sort === "channels" ? market.brands : market.brands_by_videos) ?? [];
+    currentPage?.items ?? (sort === "channels" ? market?.brands : market?.brands_by_videos) ?? [];
   const advertisers = expanded ? loadedAdvertisers : loadedAdvertisers.slice(0, 5);
   const canExpand = loadedAdvertisers.length > 5 || currentPage?.next_offset != null;
   const canLoadMore = expanded && currentPage?.next_offset != null;
   const rankingMax = Math.max(1, ...advertisers.map((row) => row[sort]));
   return (
-    <div className="home-analysis">
+    <div className="home-analysis" aria-busy={loading}>
       <section className="home-data-overview" aria-labelledby={`${idPrefix}-data-title`}>
         <h3 id={`${idPrefix}-data-title`}>
           <span className="home-data-symbol" aria-hidden="true">
@@ -262,22 +249,42 @@ export function HomeMarketAnalysis({
           <div className="home-data-total">
             <dt>영상</dt>
             <dd>
-              {number(market.videos)}
+              {market ? number(market.videos) : loading ? <LoadingCount /> : "—"}
               <small>편</small>
             </dd>
           </div>
-          {market.advertisers !== undefined ? (
-            <div>
-              <dt>광고주</dt>
-              <dd>{number(market.advertisers)}</dd>
-            </div>
-          ) : null}
-          {market.channels !== undefined ? (
-            <div>
-              <dt>채널</dt>
-              <dd>{number(market.channels)}</dd>
-            </div>
-          ) : null}
+          <div>
+            <dt>광고주</dt>
+            <dd>
+              {market ? (
+                market.advertisers === undefined ? (
+                  "—"
+                ) : (
+                  number(market.advertisers)
+                )
+              ) : loading ? (
+                <LoadingCount />
+              ) : (
+                "—"
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>채널</dt>
+            <dd>
+              {market ? (
+                market.channels === undefined ? (
+                  "—"
+                ) : (
+                  number(market.channels)
+                )
+              ) : loading ? (
+                <LoadingCount />
+              ) : (
+                "—"
+              )}
+            </dd>
+          </div>
         </dl>
       </section>
 
@@ -296,56 +303,88 @@ export function HomeMarketAnalysis({
           <button
             type="button"
             aria-pressed={sort === "channels"}
+            disabled={!market}
             onClick={() => setSort("channels")}
           >
             채널 수
           </button>
-          <button type="button" aria-pressed={sort === "videos"} onClick={() => setSort("videos")}>
+          <button
+            type="button"
+            disabled={!market}
+            aria-pressed={sort === "videos"}
+            onClick={() => setSort("videos")}
+          >
             영상 수
           </button>
         </div>
-        {advertisers.length ? (
-          <ol
-            className="home-advertiser-ranking"
-            id={`${idPrefix}-ranking`}
-            aria-busy={pending === sort}
-          >
-            {advertisers.map((row, index) => (
-              <li key={row.advertiser.id}>
-                <button
-                  type="button"
-                  aria-label={`${row.advertiser.name} 상세 보기`}
-                  aria-describedby={`${idPrefix}-ranking-${row.advertiser.id}`}
-                  onClick={(event) => onSelect(row.advertiser.id, event.currentTarget)}
-                >
-                  <span className="home-ranking-position" aria-hidden="true">
-                    {index + 1}
-                  </span>
-                  <span className="home-ranking-info">
-                    <strong>{row.advertiser.name}</strong>
-                    <small id={`${idPrefix}-ranking-${row.advertiser.id}`}>
-                      영상 {number(row.videos)}편 · 채널 {number(row.channels)}곳
-                    </small>
-                    <span className="home-ranking-bar" aria-hidden="true">
-                      <span style={{ width: `${(row[sort] / rankingMax) * 100}%` }} />
+        <div className="home-ranking-body">
+          {!market && !loading && !error ? (
+            <p className="home-empty">분석 집계가 준비되면 이곳에 표시돼요.</p>
+          ) : !market ? (
+            <div className="home-ranking-pending">
+              <RankingPlaceholders />
+              {error ? (
+                <p role="alert" className="home-slot-notice">
+                  {error}{" "}
+                  <button className="inline-action" onClick={onRetry}>
+                    다시 불러오기
+                  </button>
+                </p>
+              ) : (
+                <span role="status" className="sr-only">
+                  {loading
+                    ? "광고주 데이터를 불러오고 있어요…"
+                    : "분석 집계가 준비되면 이곳에 표시돼요."}
+                </span>
+              )}
+            </div>
+          ) : advertisers.length ? (
+            <ol
+              className="home-advertiser-ranking"
+              id={`${idPrefix}-ranking`}
+              aria-busy={pending === sort}
+            >
+              {advertisers.map((row, index) => (
+                <li key={row.advertiser.id}>
+                  <button
+                    type="button"
+                    aria-label={`${row.advertiser.name} 상세 보기`}
+                    aria-describedby={`${idPrefix}-ranking-${row.advertiser.id}`}
+                    onClick={(event) => onSelect(row.advertiser.id, event.currentTarget)}
+                  >
+                    <span className="home-ranking-position" aria-hidden="true">
+                      {index + 1}
                     </span>
-                  </span>
-                  <span className="home-ranking-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="home-empty">공개된 유료광고 이력이 아직 없어요.</p>
-        )}
+                    <span className="home-ranking-info">
+                      <strong>{row.advertiser.name}</strong>
+                      <small id={`${idPrefix}-ranking-${row.advertiser.id}`}>
+                        영상 {number(row.videos)}편 · 채널 {number(row.channels)}곳
+                      </small>
+                      <span className="home-ranking-bar" aria-hidden="true">
+                        <span style={{ width: `${(row[sort] / rankingMax) * 100}%` }} />
+                      </span>
+                    </span>
+                    <span className="home-ranking-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="home-empty">공개된 유료광고 이력이 아직 없어요.</p>
+          )}
+        </div>
         {rankingError[sort] ? (
           <p role="alert" className="home-status">
             {rankingError[sort]}
           </p>
         ) : null}
-        {canExpand ? (
+        {!market ? (
+          <button className="home-fields-expand" type="button" disabled>
+            광고주 더보기 <span aria-hidden="true">+</span>
+          </button>
+        ) : canExpand ? (
           <div className="home-ranking-actions">
             {canLoadMore ? (
               <button
@@ -376,7 +415,9 @@ export function HomeMarketAnalysis({
               <span aria-hidden="true">{expanded ? "−" : "+"}</span>
             </button>
           </div>
-        ) : null}
+        ) : (
+          <div className="home-fields-action-space" aria-hidden="true" />
+        )}
       </section>
 
       {topicsSection}
