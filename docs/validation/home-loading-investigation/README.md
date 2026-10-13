@@ -99,3 +99,7 @@ feed 뒤 analysis가 시작되므로 위 직렬 경로만 단순 합산해도 �
 ## 4단계 구현
 
 [분석 SQL 집계와 검증 결과](step4.md), [측정 기록](step4-results.json).
+
+## 5단계 구현
+
+[첫 피드 후보 조회와 검증 결과](step5.md), [측정 기록](step5-results.json).

@@ -1079,6 +1079,8 @@ class HomeTests(TestCase):
         self.assertEqual(response.json()["total"], 1)
 
     def test_cold_recent_feed_matches_full_order_and_keeps_older_advertiser_relations(self):
+        from .models import BusinessAccount
+
         self.company(
             "최근 영상",
             [(f"FASTVID{index:04d}", "제작자", self.today) for index in range(14)],
@@ -1086,6 +1088,26 @@ class HomeTests(TestCase):
         old = self.today - timedelta(days=60)
         older_brand, _ = self.company("이전부터 확인된 관계", [("FASTVID0013", "제작자", old)])
         self.company("비공개 최신 영상", [("HIDDENVID01", "제작자", self.today)], False)
+        own, _ = self.company("내 기업", [("OWNRECENT01", "제작자", self.today)])
+        CompanyDirectoryEntry.objects.filter(pk=own.pk).update(
+            linked_business=BusinessAccount.objects.create(user=self.user)
+        )
+        inactive_user = get_user_model().objects.create_user(username="inactive", is_active=False)
+        inactive, _ = self.company("탈퇴 기업", [("INACTIVE001", "제작자", self.today)])
+        CompanyDirectoryEntry.objects.filter(pk=inactive.pk).update(
+            linked_business=BusinessAccount.objects.create(user=inactive_user)
+        )
+        observed, automatic = self.observed_company()
+        automatic.expires_at = timezone.now() - timedelta(seconds=1)
+        automatic.save(update_fields=["expires_at"])
+        # 원문 기업에 남은 수동 관계가 만료된 자동 근거를 대신해서 공개되면 안 된다.
+        CompanyAdvertisingEvidence.objects.create(
+            entry=observed,
+            source="YOUTUBE",
+            url="https://youtu.be/OBSERVE0001",
+            checked_on=self.today,
+            published_on=self.today,
+        )
         complete = self.client.get("/api/matching/home/").json()
         with patch("matching.home.home_entries", side_effect=AssertionError("full catalog")):
             response = self.client.get("/api/matching/home/", {"section": "feed"})
@@ -1095,6 +1117,8 @@ class HomeTests(TestCase):
         self.assertNotIn("total", fast)
         self.assertNotIn("new_24h", fast["feed"])
         self.assertEqual(fast["feed"]["items"], complete["feed"]["items"])
+        visible = {row["id"] for item in fast["feed"]["items"] for row in item["advertisers"]}
+        self.assertFalse(visible & {str(entry.pk) for entry in (own, inactive, observed)})
         shared = next(item for item in fast["feed"]["items"] if item["video_id"] == "FASTVID0013")
         self.assertIn(str(older_brand.pk), {item["id"] for item in shared["advertisers"]})
 
