@@ -66,14 +66,13 @@ async function creatorFixture(page: Page, list = channels, profileEligible = tru
 }
 
 async function openPitch(page: Page) {
-  await page
-    .locator(".advertiser-row")
-    .getByRole("button", { name: "상세 보기", exact: true })
-    .click();
-  await page
-    .getByRole("dialog", { name: "광고주 상세", exact: true })
-    .getByRole("button", { name: "이 광고주에게 제안하기", exact: true })
-    .click();
+  const detail = page.getByRole("dialog", { name: "광고주 상세", exact: true });
+  if (!(await detail.isVisible()))
+    await page
+      .locator(".advertiser-row")
+      .getByRole("button", { name: "상세 보기", exact: true })
+      .click();
+  await detail.getByRole("button", { name: "이 광고주에게 제안하기", exact: true }).click();
 }
 
 async function fill(page: Page) {
@@ -252,7 +251,7 @@ test("locked and stale access opens cost confirmation, existing chats continue, 
   const existing = offers.offers.find((offer: { room?: unknown }) => offer.room);
   expect(existing).toBeTruthy();
   let active = false,
-    attempts = 0,
+    quoteAvailable = false,
     confirms = 0;
   const wallet = {
     balance: 10,
@@ -326,9 +325,8 @@ test("locked and stale access opens cost confirmation, existing chats continue, 
     ],
   };
   await page.route("**/api/business/credits/unlock-quotes/", (route) => {
-    attempts++;
     return route.fulfill(
-      attempts === 1
+      !quoteAvailable
         ? json({ error: "TRANSIENT_ERROR", detail: "합성 견적 오류" }, 503)
         : json({ quote }),
     );
@@ -368,6 +366,7 @@ test("locked and stale access opens cost confirmation, existing chats continue, 
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "채널 해제 확인" });
   await expect(dialog.getByRole("alert")).toContainText("합성 견적 오류");
+  quoteAvailable = true;
   await dialog.getByRole("button", { name: "다시 불러오기" }).click();
   await expect(dialog).toContainText("1크레딧 · 1,000원");
   await expect(page.getByLabel("제안 메시지", { exact: true })).toHaveCount(0);

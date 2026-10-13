@@ -155,11 +155,7 @@ test("필수 동의 복구 후 같은 문서에서 서버 확인을 거쳐 콘�
   await creatorLogin(page);
   // 서버 HTML이 보이는 것만으로는 이벤트 처리기가 준비됐다고 판단하지 않는다.
   await page.getByRole("button", { name: "탐색", exact: true }).click();
-  await expect(
-    page
-      .locator('.console-content:visible input[placeholder="기업명·사업·제품 검색"]:visible')
-      .first(),
-  ).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "기업 검색", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "채팅", exact: true }).click();
   const me = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
   let reads = 0;

@@ -45,7 +45,13 @@ export function useDiscoveryPosition(loading: boolean, setExpanded?: (id: string
   const restored = useRef("");
   const key = typeof window === "undefined" ? "" : locationKey();
   useLayoutEffect(() => {
-    if (loading || restored.current === key) return;
+    if (loading) {
+      // A late channel lookup can replace restored rows with placeholders at the
+      // same URL. Their shorter height clamps scrollTop, so restore again when ready.
+      restored.current = "";
+      return;
+    }
+    if (restored.current === key) return;
     const saved = positions.get(key);
     if (!saved) return;
     setExpanded?.(saved.expanded);

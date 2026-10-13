@@ -297,7 +297,7 @@ test("advertiser search details and proposal preserve the result context without
   await expect(proposal.getByRole("checkbox")).toBeEnabled();
   await proposal.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(proposal).toHaveCount(0);
-  await row.getByRole("button", { name: "상세 보기", exact: true }).click();
+  await expect(back).toBeVisible();
   await panel.getByRole("button", { name: "이 광고주에게 제안하기" }).click();
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
   await expect(
