@@ -178,3 +178,41 @@ test("탐색 링크·행동 이벤트는 고정 분류만 보낸다", () => {
   assert.match(source, /targetType: "creator" \| "business"/);
   assert.match(source, /action: "propose" \| "apply" \| "pitch"/);
 });
+
+test("홈 로딩 측정은 결과·페이지·필터 여부와 시간만 익명 집계한다", () => {
+  const event = sanitizePostHogEvent({
+    event: "home_videos_loaded",
+    properties: {
+      distinct_id: "private-user",
+      $current_url: "/console?home_q=private-search",
+      q: "private-search",
+      advertiser_id: "private-company",
+      error: "private-error",
+      outcome: "ready",
+      page: "first",
+      filtered: true,
+      duration_ms: 250,
+    },
+  });
+  assert.deepEqual(event.properties, {
+    distinct_id: "porturun.performance",
+    $process_person_profile: false,
+    outcome: "ready",
+    page: "first",
+    filtered: true,
+    duration_ms: 250,
+  });
+  const invalid = sanitizePostHogEvent({
+    event: "home_videos_loaded",
+    properties: {
+      outcome: "private-error",
+      page: "private-search",
+      filtered: "private",
+      duration_ms: Infinity,
+    },
+  });
+  assert.deepEqual(invalid.properties, {
+    distinct_id: "porturun.performance",
+    $process_person_profile: false,
+  });
+});

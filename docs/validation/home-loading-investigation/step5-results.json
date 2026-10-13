@@ -1,0 +1,91 @@
+{
+  "date": "2026-10-13",
+  "development_baseline_sha": "ce98857f",
+  "production_image_sha": "0677a7dfcdb6c51629e77b5c581499c2fce8d83e",
+  "home_py_sha256": "93ed3141e8e112267426a5f044bbd202e837e7e20168e32fce3d8661c1d7c432",
+  "method": "Same production PostgreSQL REPEATABLE READ READ ONLY snapshot, fixed timezone.now, statement timeout 20s; unsaved User(pk=-1); direct home_data(section=feed), candidate cache cleared before every sample in isolated LocMemCache. Three alternating before/after pairs. Proposed recent_home_feed loaded only into diagnostic process; no production Redis/code/data changes. Includes hydration and response construction, excludes HTTP/auth/network/browser/JSON serialization; not DB buffer-cold or p95.",
+  "before": [
+    {
+      "ms": 483.423,
+      "sql_ms": [
+        74.825,
+        291.051,
+        0.36,
+        0.428,
+        26.113,
+        0.627
+      ]
+    },
+    {
+      "ms": 493.091,
+      "sql_ms": [
+        74.021,
+        295.559,
+        0.331,
+        0.378,
+        27.247,
+        0.411
+      ]
+    },
+    {
+      "ms": 498.758,
+      "sql_ms": [
+        65.443,
+        322.134,
+        0.395,
+        0.47,
+        34.255,
+        0.414
+      ]
+    }
+  ],
+  "after": [
+    {
+      "ms": 204.961,
+      "sql_ms": [
+        75.223,
+        22.899,
+        0.272,
+        0.454,
+        30.063,
+        0.4
+      ]
+    },
+    {
+      "ms": 236.304,
+      "sql_ms": [
+        64.652,
+        31.403,
+        0.317,
+        0.458,
+        38.034,
+        0.445
+      ]
+    },
+    {
+      "ms": 187.056,
+      "sql_ms": [
+        75.378,
+        21.395,
+        0.284,
+        0.358,
+        23.239,
+        0.402
+      ]
+    }
+  ],
+  "equal": true,
+  "items": 9,
+  "has_more": true,
+  "median_ms": {
+    "before": 493.091,
+    "after": 204.961
+  },
+  "validation": {
+    "command": "just test-backend matching.tests_home --files matching/home.py matching/tests_home.py",
+    "passed": 63,
+    "static_checks_passed": true,
+    "metrics": "/tmp/porturun-check-od97urr7/timings.jsonl",
+    "lock_wait": true
+  }
+}

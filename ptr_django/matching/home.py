@@ -214,10 +214,12 @@ def recent_home_feed(user):
         .filter(published_on__gte=since, visible_published_on__gte=since)
         .values_list("entry_id", "url")[:FEED_CANDIDATE_LIMIT]
     )
+    # Only membership is needed here. Avoid wrapping the public UNION in another
+    # company scan; that can repeat eligibility work for each candidate company.
     visible_ids = set(
-        visible_advertisers(entry_ids={entry_id for entry_id, _ in candidates})
-        .exclude(linked_business__user=user)
-        .values_list("pk", flat=True)
+        public_advertiser_ids(
+            entry_ids={entry_id for entry_id, _ in candidates}, user=user
+        ).values_list("pk", flat=True)
     )
     video_ids = list(
         dict.fromkeys(

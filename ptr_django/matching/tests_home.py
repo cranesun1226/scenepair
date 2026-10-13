@@ -560,6 +560,24 @@ class HomeTests(TestCase):
                 finally:
                     query.update(**original)
 
+    def test_discovery_views_reuse_one_time_boundary_scan(self):
+        from .home_cache import catalog_deadline
+
+        _, automatic = self.observed_company()
+        automatic.product = "선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.save()
+        with patch("matching.home_cache.catalog_deadline", wraps=catalog_deadline) as scan:
+            for url in (
+                "/api/matching/home/topics/",
+                "/api/matching/home/?section=analysis",
+                "/api/matching/videos/?topic=category:beauty",
+                "/api/matching/home/rankings/?sort=videos",
+            ):
+                with self.subTest(url=url):
+                    self.assertEqual(self.client.get(url).status_code, 200)
+            scan.assert_called_once()
+
     def test_shared_cache_expires_at_policy_boundary_without_a_db_write(self):
         _, automatic = self.observed_company()
         now = timezone.now()
@@ -708,14 +726,18 @@ class HomeTests(TestCase):
         compute.assert_called_once()
 
     def test_cache_does_not_store_card_content_or_advertiser_identity(self):
+        from .discovery_lease import DiscoveryLease
+
         self.company("캐시 외부 광고주명", [("RAWCONTENT1", "제작자", self.today)])
-        with patch("matching.home_cache.cache.set", wraps=cache.set) as stored:
+        with patch.object(
+            DiscoveryLease, "publish", autospec=True, side_effect=DiscoveryLease.publish
+        ) as stored:
             self.client.get("/api/matching/home/?section=analysis")
             self.client.get("/api/matching/videos/")
         snapshots = [
-            call.args[1]
+            call.args[2]
             for call in stored.call_args_list
-            if call.args[0].startswith("matching:discovery:")
+            if call.args[1].startswith("matching:discovery:")
         ]
         self.assertEqual(len(snapshots), 2)
         self.assertNotIn("캐시 외부 광고주명", str(snapshots))
@@ -896,6 +918,61 @@ class HomeTests(TestCase):
         self.assertEqual(result["videos"][0]["video_id"], "PLANVID0001")
         self.assertEqual(len(result["videos"][0]["advertisers"]), 2)
 
+    def test_membership_filters_keep_latest_relations_and_undated_videos(self):
+        from django.db.models import Q
+
+        from .home import feed_evidence, home_entries
+        from .ppl import current_video_page_ids, video_membership_plan, video_page_plan
+
+        search, search_rows = self.company(
+            "검색 일치", [(f"WINDOW{i:05d}", "채널", self.today) for i in (1, 2)]
+        )
+        topic, topic_rows = self.company(
+            "분야 일치", [(f"WINDOW{i:05d}", "채널", self.today) for i in (1, 3)]
+        )
+        _, neutral_rows = self.company(
+            "다른 관계", [(f"WINDOW{i:05d}", "채널", self.today) for i in (1, 2, 4)]
+        )
+        CompanyAdvertisingEvidence.objects.filter(pk=search_rows[0].pk).update(
+            published_on=self.today - timedelta(days=5)
+        )
+        CompanyAdvertisingEvidence.objects.filter(
+            pk__in=[topic_rows[0].pk, search_rows[1].pk, neutral_rows[1].pk]
+        ).update(published_on=None)
+        evidence = feed_evidence(home_entries(self.user))
+        expected_relations = {
+            1: {neutral_rows[0].pk},
+            2: {search_rows[1].pk, neutral_rows[1].pk},
+            3: {topic_rows[1].pk},
+            4: {neutral_rows[2].pk},
+        }
+        search_match = Q(entry_id=search.pk)
+        topic_match = Q(entry_id=topic.pk)
+        for matches, selected in (
+            ({}, {1, 2, 3, 4}),
+            ({"search_match": search_match}, {1, 2}),
+            ({"topic_match": topic_match}, {1, 3}),
+            ({"search_match": search_match, "topic_match": topic_match}, {1}),
+            ({"search_match": Q(pk__in=[])}, set()),
+        ):
+            with self.subTest(matches=matches):
+                plan = video_membership_plan(evidence, matches=matches)
+                self.assertEqual(plan["total"], len(selected))
+                self.assertEqual(
+                    {pk for bucket in plan["buckets"] for pk in bucket["relations"]},
+                    set().union(*(expected_relations[index] for index in selected)),
+                )
+                for offset in range(len(selected) + 1):
+                    expected = video_page_plan(evidence, matches=matches, offset=offset, limit=1)
+                    self.assertEqual(
+                        current_video_page_ids(plan, offset=offset, limit=1),
+                        expected["video_ids"],
+                    )
+                if 2 in selected:
+                    self.assertEqual(plan["buckets"][-1]["size"], 1)
+                    self.assertEqual(set(plan["buckets"][-1]["relations"]), expected_relations[2])
+        self.assertEqual(video_membership_plan(evidence.none()), {"total": 0, "buckets": []})
+
     def test_search_and_topic_can_match_different_public_relations_of_one_video(self):
         entry, automatic = self.observed_company()
         automatic.product = "선크림"
@@ -1002,6 +1079,8 @@ class HomeTests(TestCase):
         self.assertEqual(response.json()["total"], 1)
 
     def test_cold_recent_feed_matches_full_order_and_keeps_older_advertiser_relations(self):
+        from .models import BusinessAccount
+
         self.company(
             "최근 영상",
             [(f"FASTVID{index:04d}", "제작자", self.today) for index in range(14)],
@@ -1009,6 +1088,26 @@ class HomeTests(TestCase):
         old = self.today - timedelta(days=60)
         older_brand, _ = self.company("이전부터 확인된 관계", [("FASTVID0013", "제작자", old)])
         self.company("비공개 최신 영상", [("HIDDENVID01", "제작자", self.today)], False)
+        own, _ = self.company("내 기업", [("OWNRECENT01", "제작자", self.today)])
+        CompanyDirectoryEntry.objects.filter(pk=own.pk).update(
+            linked_business=BusinessAccount.objects.create(user=self.user)
+        )
+        inactive_user = get_user_model().objects.create_user(username="inactive", is_active=False)
+        inactive, _ = self.company("탈퇴 기업", [("INACTIVE001", "제작자", self.today)])
+        CompanyDirectoryEntry.objects.filter(pk=inactive.pk).update(
+            linked_business=BusinessAccount.objects.create(user=inactive_user)
+        )
+        observed, automatic = self.observed_company()
+        automatic.expires_at = timezone.now() - timedelta(seconds=1)
+        automatic.save(update_fields=["expires_at"])
+        # 원문 기업에 남은 수동 관계가 만료된 자동 근거를 대신해서 공개되면 안 된다.
+        CompanyAdvertisingEvidence.objects.create(
+            entry=observed,
+            source="YOUTUBE",
+            url="https://youtu.be/OBSERVE0001",
+            checked_on=self.today,
+            published_on=self.today,
+        )
         complete = self.client.get("/api/matching/home/").json()
         with patch("matching.home.home_entries", side_effect=AssertionError("full catalog")):
             response = self.client.get("/api/matching/home/", {"section": "feed"})
@@ -1018,6 +1117,8 @@ class HomeTests(TestCase):
         self.assertNotIn("total", fast)
         self.assertNotIn("new_24h", fast["feed"])
         self.assertEqual(fast["feed"]["items"], complete["feed"]["items"])
+        visible = {row["id"] for item in fast["feed"]["items"] for row in item["advertisers"]}
+        self.assertFalse(visible & {str(entry.pk) for entry in (own, inactive, observed)})
         shared = next(item for item in fast["feed"]["items"] if item["video_id"] == "FASTVID0013")
         self.assertIn(str(older_brand.pk), {item["id"] for item in shared["advertisers"]})
 
@@ -1518,6 +1619,10 @@ class HomeTests(TestCase):
                 self.client.get("/api/matching/home/rankings/", {"sort": sort}).json(),
                 market["rankings"][sort],
             )
+        self.assertEqual(
+            self.client.get("/api/matching/home/?section=analysis").json()["market"],
+            {key: market[key] for key in ("videos", "advertisers", "channels", "rankings")},
+        )
         # 만료된 ID는 전체 집계에서도 빠지고 수동 공개 이력의 영상 수는 유지된다.
         VideoSnapshot.objects.filter(channel_id="summary-channel-0").update(
             expires_at=timezone.now() - timedelta(seconds=1)
@@ -1530,6 +1635,67 @@ class HomeTests(TestCase):
                 market["rankings"][sort],
             )
 
+        self.assertEqual(
+            self.client.get("/api/matching/home/?section=analysis").json()["market"],
+            {key: market[key] for key in ("videos", "advertisers", "channels", "rankings")},
+        )
+
+    def test_analysis_counts_duplicate_video_as_known_when_one_relation_has_channel(self):
+        from automation.models import VideoSnapshot
+
+        from .home import feed_evidence, home_entries
+        from .home_market import market_data
+
+        entry, (known,) = self.company("중복 관계", [("OBSERVE0001", "채널", self.today)])
+        candidate = AdvertisingCandidate.objects.create(video_id="OBSERVE0001", url=known.url)
+        VideoSnapshot.objects.create(
+            candidate=candidate,
+            channel_id="known-channel",
+            fetched_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        known.candidate = candidate
+        known.save()
+        CompanyAdvertisingEvidence.objects.create(
+            entry=entry,
+            source="YOUTUBE",
+            url="https://youtu.be/OBSERVE0001",
+            checked_on=self.today,
+        )
+        evidence = feed_evidence(home_entries(self.user))
+        self.assertEqual(evidence.count(), 2)
+        result = market_data(evidence, user=self.user, include_topics=False, hydrate=False)
+        self.assertEqual((result["videos"], result["advertisers"], result["channels"]), (1, 1, 1))
+        self.assertEqual(
+            result["rankings"]["channels"]["items"],
+            [
+                {
+                    "entry_id": entry.pk,
+                    "videos": 1,
+                    "channels": 1,
+                    "unknown_channel_videos": 0,
+                }
+            ],
+        )
+        for label, empty in (
+            ("none", evidence.none()),
+            ("no matches", evidence.filter(entry_id__isnull=True)),
+        ):
+            with self.subTest(query=label):
+                result = market_data(empty, user=self.user, include_topics=False)
+                self.assertEqual(
+                    result,
+                    {
+                        "videos": 0,
+                        "advertisers": 0,
+                        "channels": 0,
+                        "rankings": {
+                            sort: {"items": [], "total": 0, "next_offset": None}
+                            for sort in ("channels", "videos")
+                        },
+                    },
+                )
+
     def test_rankings_page_matches_summary_and_skips_classification(self):
         from .home import feed_evidence, home_entries
         from .home_market import market_data
@@ -1541,6 +1707,14 @@ class HomeTests(TestCase):
         # 첫 20개는 기존 집계에 포함되고 이전 클라이언트용 TOP 5 계약도 유지한다.
         market = market_data(feed_evidence(home_entries(self.user)), user=self.user)
         self.assertEqual(len(market["brands"]), 5)
+        with patch("matching.home_market.category_counts", side_effect=AssertionError("분류 호출")):
+            analysis = market_data(
+                feed_evidence(home_entries(self.user)), user=self.user, include_topics=False
+            )
+        self.assertEqual(
+            analysis,
+            {key: market[key] for key in ("videos", "advertisers", "channels", "rankings")},
+        )
         for sort in ["channels", "videos"]:
             initial = market["rankings"][sort]
             self.assertEqual(

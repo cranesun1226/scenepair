@@ -122,17 +122,26 @@ def video_membership_plan(evidence, *, matches=None):
     compiled = video_relations_sql(evidence, matches)
     if compiled is None:
         return {"total": 0, "buckets": []}
-    sql, parameters, membership = compiled
+    sql, parameters, _ = compiled
+    quote = connections[evidence.db].ops.quote_name
+    # Each filter may match a different relation, including an older one than
+    # the representative. Aggregate them independently before selecting dates.
+    filters = [
+        f"bool_or({quote(key)}) OVER video AS matched_{index}"
+        for index, key in enumerate(matches or {})
+    ]
+    annotations = ", " + ", ".join(filters) if filters else ""
+    membership = " AND ".join(f"matched_{index}" for index in range(len(filters))) or "TRUE"
     statement = f"""
         WITH eligible AS MATERIALIZED ({sql}),
-        videos AS MATERIALIZED (
-            SELECT video_key, max(published) AS published
-            FROM eligible WHERE {membership} GROUP BY video_key
+        ranked AS (
+            SELECT *, max(published) OVER video AS best_published{annotations}
+            FROM eligible WINDOW video AS (PARTITION BY video_key)
         )
-        SELECT v.published, count(DISTINCT v.video_key), array_agg(e.relation_pk)
-        FROM videos v JOIN eligible e ON e.video_key = v.video_key
-            AND e.published IS NOT DISTINCT FROM v.published
-        GROUP BY v.published ORDER BY v.published DESC NULLS LAST
+        SELECT published, count(DISTINCT video_key), array_agg(relation_pk)
+        FROM ranked
+        WHERE {membership} AND published IS NOT DISTINCT FROM best_published
+        GROUP BY published ORDER BY published DESC NULLS LAST
     """
     with connections[evidence.db].cursor() as cursor:
         cursor.execute(statement, parameters)
