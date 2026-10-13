@@ -28,6 +28,7 @@ class APIError(Exception):
             "budget_exhausted",
             "commentsDisabled",
             "videoNotFound",
+            "playlistNotFound",
             "circuit_open",
         }
         self.reason = reason if reason in allowed else "api_error"

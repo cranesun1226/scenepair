@@ -158,6 +158,50 @@ def test_automatic_runtime_keeps_finish_and_closes_store(tmp_path, monkeypatch, 
         opened[0].connection.execute("SELECT 1")
 
 
+@pytest.mark.parametrize(
+    "reason,status,category", [("api_error", 404, None), ("temporary_api_error", 429, "HTTP429")]
+)
+def test_provider_failure_logs_safe_diagnostics_and_preserves_finish_contract(
+    tmp_path, monkeypatch, capsys, reason, status, category
+):
+    import json
+
+    from automation.collector import automatic_worker
+    from automation.collector.research import APIError
+
+    monkeypatch.setattr(
+        automatic_worker,
+        "run_automatic",
+        Mock(
+            side_effect=APIError(
+                reason, resource="playlistItems", http_status=status, category=category
+            )
+        ),
+    )
+    remote = Mock()
+    remote.post.return_value = {"stop": False}
+    process(
+        remote,
+        {"kind": "automatic", "id": "auto-job", "lease_token": "synthetic-secret"},
+        tmp_path,
+        SimpleNamespace(youtube_api_key="synthetic-api-key"),
+        lambda key: Mock(),
+    )
+    output = capsys.readouterr().out
+    assert "synthetic-secret" not in output and "synthetic-api-key" not in output
+    assert json.loads(output) == {
+        "stage": "youtube",
+        "reason": reason,
+        "resource": "playlistItems",
+        "http_status": status,
+        "category": category,
+    }
+    finish = remote.post.call_args.args[1]
+    assert finish["reason"] == ("network_error" if status == 429 else reason)
+    assert finish["status"] == ("PARTIAL" if status == 429 else "FAILED")
+    assert "diagnostics" not in finish
+
+
 def test_heartbeat_snapshots_and_throttles_without_suppressing_failure():
     from automation.collector.server_worker import LeaseHeartbeat, Stopped
 
