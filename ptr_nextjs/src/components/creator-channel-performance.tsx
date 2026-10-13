@@ -13,6 +13,7 @@ import { DailyChart, ReportNote, ReportTable } from "./creator-reports";
 import { ReportDisclosure } from "./report-disclosure";
 import { VideoThumbnail } from "./creator-channel-videos";
 import { SectionHeader } from "./ui";
+import { ChannelPeriodSummary } from "./channel-report-ui";
 import { channelEvent } from "@/lib/channel-analytics";
 
 export function formatDuration(value: Row[string] | undefined) {
@@ -59,12 +60,6 @@ export function PerformanceReports({
 }) {
   const summaryReport = reports.summary;
   const summary = summaryReport?.rows[0];
-  const actualStart = summaryReport?.actual_start;
-  const actualEnd = summaryReport?.actual_end;
-  const partialPeriod =
-    actualStart &&
-    actualEnd &&
-    (actualStart !== summaryReport.requested_start || actualEnd !== summaryReport.requested_end);
   const gained = summary?.subscribersGained;
   const lost = summary?.subscribersLost;
   const net = gained == null || lost == null ? null : Number(gained) - Number(lost);
@@ -113,25 +108,7 @@ export function PerformanceReports({
   ];
   return (
     <>
-      {actualStart && actualEnd ? (
-        <div className="comparison-period" role="note" aria-label="성과 집계와 비교 기간">
-          <p>
-            집계 {actualStart} ~ {actualEnd} · 미국 태평양 시간
-          </p>
-          {summaryReport.comparison ? (
-            <p>
-              비교 {summaryReport.comparison.start} ~ {summaryReport.comparison.end} · 같은 일수의
-              이전 기간
-            </p>
-          ) : null}
-          {partialPeriod ? (
-            <p>
-              선택 기간 {summaryReport.requested_start} ~ {summaryReport.requested_end} 중 데이터가
-              제공된 날짜만 집계했습니다.
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+      <ChannelPeriodSummary report={summaryReport} />
       <div className="metric-grid">
         {metrics.map((item) => (
           <div className="metric" key={item.title}>
@@ -140,10 +117,8 @@ export function PerformanceReports({
               {item.value}
               <small>{item.unit}</small>
             </strong>
-            {item.comparison ? <span className="metric-comparison">{item.comparison}</span> : null}
-            {"detail" in item && item.detail ? (
-              <span className="metric-detail">{item.detail}</span>
-            ) : null}
+            <span className="metric-comparison">{item.comparison || " "}</span>
+            {"detail" in item ? <span className="metric-detail">{item.detail || " "}</span> : null}
           </div>
         ))}
       </div>

@@ -1,5 +1,12 @@
 "use client";
 
+import { SidebarSectionHeading } from "./sidebar-section-heading";
+import {
+  ChannelPeriodSummary,
+  ChannelSyncStatus,
+  CHANNEL_PERIODS,
+  CHART_METRICS,
+} from "./channel-report-ui";
 import { ChatHomeTabs } from "./chat-home-tabs";
 import { ConsolePageHeader } from "@/components/console-page-header";
 
@@ -11,10 +18,10 @@ import { HomeCategoryFilters } from "./home-category-filters";
 import { HomeMarketAnalysis } from "./home-market-analysis";
 import { ContextPanel } from "./chat-detail-panel";
 import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
-import { DisclosureCaret, InfoTip, SectionHeader, Select, Segmented, Modal } from "./ui";
+import { DisclosureCaret, InfoTip, SectionHeader, Select, Segmented, Tabs, Modal } from "./ui";
 import { useThreadId } from "./use-url-tab";
 import { DiscoveryFilterLoading } from "./discovery-filter-loading";
-import { VideoListScope } from "./video-list-scope";
+import { VideoListScope, VideoResultCount } from "./video-list-scope";
 import { ReportDisclosure } from "./report-disclosure";
 import { ChatIcon } from "./chat-icon";
 import {
@@ -294,20 +301,43 @@ export function ChatOverviewLoading({ creator = false }: { creator?: boolean } =
   );
 }
 
-export function ChatSidebarRowsLoading() {
+export function ChatSidebarRowsLoading({
+  pinned = false,
+  fold = { active: true, before: true, history: false },
+}: {
+  pinned?: boolean;
+  fold?: Record<string, boolean>;
+}) {
+  const sections = [
+    ...(pinned ? [{ key: "pinned", title: "고정됨" }] : []),
+    { key: "active", title: "진행 중" },
+    { key: "before", title: "진행 전" },
+    { key: "history", title: "완료·종료" },
+  ];
   return (
     <Skeleton label="채팅 목록을 불러오고 있습니다…">
       <div className="chat-sidebar-skeleton">
-        {["고정됨", "진행 중", "진행 전", "완료·종료"].map((title) => (
-          <section key={title}>
-            <h3 className="workspace-section-title">{title}</h3>
-            {[0, 1].map((key) => (
-              <div className="workspace-room-row" key={key}>
-                <Placeholder className="skeleton-chat-avatar" />
-                <SkeletonLines count={2} />
-              </div>
-            ))}
-          </section>
+        {sections.map(({ key, title }) => (
+          <div
+            className={`workspace-section${key === "before" ? " workspace-section-separated" : ""}`}
+            key={key}
+          >
+            <SidebarSectionHeading title={title} open={!!fold[key]} loading />
+            {fold[key]
+              ? [0, 1].map((index) => (
+                  <div className="workspace-room-row" key={index} aria-hidden="true" inert>
+                    <div className="workspace-room-item">
+                      <Placeholder className="identity-avatar skeleton-avatar" />
+                      <div className="workspace-room-copy">
+                        <Placeholder className="skeleton-title" />
+                        <Placeholder />
+                        <Placeholder className="skeleton-short" />
+                      </div>
+                    </div>
+                  </div>
+                ))
+              : null}
+          </div>
         ))}
       </div>
     </Skeleton>
@@ -319,17 +349,17 @@ export function ChatSidebarLoading() {
     <section className="chat-panel">
       <div className="chat-search">
         <ChatIcon name="search" />
-        <input type="search" disabled placeholder="채팅 검색" />
+        <input type="search" disabled placeholder="상대·협업 찾기" />
       </div>
       <ChatSidebarRowsLoading />
     </section>
   );
 }
 
-export function CollaborationSettingsLoading() {
+export function CollaborationSettingsLoading({ embedded = false }: { embedded?: boolean } = {}) {
   return (
     <Skeleton label="협업 설정을 불러오고 있습니다…">
-      <section className="creator-matching">
+      <section className={embedded ? undefined : "creator-matching"}>
         <SectionHeader
           title="협업 설정"
           description="제공할 유형을 선택하고 확정가를 입력하세요."
@@ -340,6 +370,8 @@ export function CollaborationSettingsLoading() {
               value={Object.fromEntries(PPL_TYPES.map((type) => [type.value, ""]))}
               onChange={() => {}}
               disabled
+              reservePriceSpace
+              loading
             />
             <div className="form-actions">
               <button className="button primary" disabled>
@@ -368,9 +400,7 @@ export function ChannelReportsLoading({ audience = false }: { audience?: boolean
               </div>
             ))}
           </dl>
-          <p className="small-muted">
-            <Placeholder />
-          </p>
+          <ChannelPeriodSummary loading audience />
           <div className="audience-report-grid">
             <section className="report-section">
               <SectionHeader title="시청자 연령·성별" description="YouTube 로그인 시청자 기준" />
@@ -396,13 +426,14 @@ export function ChannelReportsLoading({ audience = false }: { audience?: boolean
           </div>
           <ReportDisclosure title="기기별 조회수">
             <section className="report-section">
+              <SectionHeader title="기기별 조회수" />
               <PlaceholderTable headings={["기기", "조회수"]} />
             </section>
           </ReportDisclosure>
         </>
       ) : (
         <>
-          <p className="comparison-period">이전 같은 기간 대비</p>
+          <ChannelPeriodSummary loading />
           <div className="metric-grid">
             {["조회수", "총 시청시간", "평균 시청시간", "순증 구독자"].map((label) => (
               <div className="metric" key={label}>
@@ -424,16 +455,13 @@ export function ChannelReportsLoading({ audience = false }: { audience?: boolean
           <div className="performance-main-grid">
             <section className="report-section daily-chart-section">
               <SectionHeader title="일별 추이" description="차트에서 날짜별 수치를 확인하세요." />
-              <div className="segmented">
-                <span className="segmented-label">추이 지표</span>
-                <div className="segmented-options">
-                  {["조회수", "시청시간", "유효 조회수", "순증 구독자"].map((label) => (
-                    <button className="segmented-option" disabled key={label}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <Segmented
+                label="추이 지표"
+                value="views"
+                onChange={() => {}}
+                options={CHART_METRICS}
+                disabled
+              />
               <p className="chart-readout">
                 <Placeholder />
               </p>
@@ -450,7 +478,7 @@ export function ChannelReportsLoading({ audience = false }: { audience?: boolean
                 }
               />
               <ul className="top-videos-list">
-                {[0, 1, 2, 3, 4].map((key) => (
+                {[0].map((key) => (
                   <li key={key}>
                     <Placeholder className="video-thumbnail" />
                     <div>
@@ -466,6 +494,10 @@ export function ChannelReportsLoading({ audience = false }: { audience?: boolean
           </div>
           <ReportDisclosure title="시청과 반응">
             <section className="report-section response-section">
+              <SectionHeader
+                title="시청과 반응"
+                description="유효 조회수: 첫 프레임을 넘겨 시청했거나 직접 재생한 횟수"
+              />
               <dl className="secondary-metrics">
                 {["유효 조회수", "평균 시청 비율", "좋아요", "댓글", "공유"].map((label) => (
                   <div key={label}>
@@ -487,7 +519,7 @@ export function ChannelReportsLoading({ audience = false }: { audience?: boolean
                     headings={
                       title === "콘텐츠 유형별 성과"
                         ? ["콘텐츠", "조회수", "유효 조회수"]
-                        : ["유형", "조회수"]
+                        : ["유입 경로", "조회수"]
                     }
                   />
                 </section>
@@ -644,7 +676,7 @@ export function PublicVideosLoading() {
             </select>
           </label>
         </div>
-        <p className="small-muted">공개 영상을 불러오고 있습니다…</p>
+        <VideoResultCount loading />
         <VideoPlaceholderRows />
       </section>
     </Skeleton>
@@ -847,13 +879,14 @@ export function ConsolePanelLoading({
   side,
   tab,
   sub = "overview",
-  channelCount = 0,
+  period = 28,
   onCloseManage,
 }: {
   side: "creator" | "business";
   tab: string;
   sub?: string;
   channelCount?: number;
+  period?: number;
   onCloseManage?: () => void;
 }) {
   if (tab === "workspace" || tab === "requests")
@@ -890,23 +923,26 @@ export function ConsolePanelLoading({
             </div>
           </section>
           <div className="channel-navigation">
-            {channelCount > 1 ? (
-              <Select
-                label="채널"
-                inlineLabel="채널"
-                value=""
-                options={[]}
+            <Select
+              inlineLabel="채널"
+              value=""
+              options={[]}
+              onChange={() => {}}
+              disabled
+              placeholder="채널 불러오는 중"
+            />
+            <fieldset className="channel-menu-loading" disabled>
+              <Tabs
+                label="채널 메뉴"
+                value={sub === "videos" || sub === "manage" ? "overview" : sub || "overview"}
                 onChange={() => {}}
-                disabled
+                items={[
+                  { key: "overview", label: "성과" },
+                  { key: "audience", label: "시청자" },
+                  { key: "profile", label: "협업 설정" },
+                ]}
               />
-            ) : null}
-            <div className="tabs tabs--surface">
-              {["성과", "시청자", "협업 설정"].map((label) => (
-                <button disabled key={label}>
-                  {label}
-                </button>
-              ))}
-            </div>
+            </fieldset>
           </div>
           {sub === "profile" ? (
             <CollaborationSettingsLoading />
@@ -927,20 +963,14 @@ export function ConsolePanelLoading({
                 <div className="dashboard-controls">
                   <Segmented
                     label="분석 기간"
-                    value={28}
+                    value={period}
                     onChange={() => {}}
                     disabled
-                    options={[
-                      { value: 28, label: "28일" },
-                      { value: 90, label: "90일" },
-                      { value: 365, label: "1년" },
-                    ]}
+                    options={CHANNEL_PERIODS}
                   />
                   <span className="analysis-timezone">미국 태평양 시간</span>
                 </div>
-                <div className="sync-line">
-                  <Placeholder />
-                </div>
+                <ChannelSyncStatus pending />
               </div>
               <ChannelReportsLoading audience={sub === "audience"} />
             </>

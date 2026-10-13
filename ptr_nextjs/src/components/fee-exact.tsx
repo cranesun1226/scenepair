@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { Placeholder } from "./loading-state";
 import { PPL_TYPES, feeWonLabel } from "@/lib/matching-options";
 
 export function ExactFeeInput({
@@ -108,11 +109,15 @@ export function PplPriceRows({
   onChange,
   disabled,
   variant,
+  reservePriceSpace = false,
+  loading = false,
 }: {
   value: Record<string, string>;
   onChange: (value: Record<string, string>) => void;
   disabled?: boolean;
   variant?: "cards";
+  reservePriceSpace?: boolean;
+  loading?: boolean;
 }) {
   const [focusCode, setFocusCode] = useState("");
   function toggle(code: string, enabled: boolean) {
@@ -125,7 +130,7 @@ export function PplPriceRows({
     }
   }
   function row(type: (typeof PPL_TYPES)[number]) {
-    const enabled = type.value in value;
+    const enabled = !loading && type.value in value;
     return (
       <div className="ppl-price-row" key={type.value} data-enabled={enabled || undefined}>
         <div className="ppl-price-info">
@@ -141,11 +146,18 @@ export function PplPriceRows({
           </label>
           <p className="ppl-type-description">{shortDescriptions[type.value]}</p>
         </div>
-        {enabled ? (
+        {loading ? (
+          <span className="ppl-price-input">
+            <span className="money-input">
+              <Placeholder />
+              <span className="money-input-unit">원</span>
+            </span>
+          </span>
+        ) : enabled || reservePriceSpace ? (
           <PplMoneyInput
             label={type.label}
-            raw={value[type.value]}
-            disabled={disabled}
+            raw={value[type.value] || ""}
+            disabled={disabled || !enabled}
             autoFocus={focusCode === type.value}
             onChange={(amount) => onChange({ ...value, [type.value]: amount })}
           />

@@ -1,5 +1,6 @@
 "use client";
 
+import { SidebarSectionHeading } from "./sidebar-section-heading";
 import { ChatHomeTabs } from "./chat-home-tabs";
 import { ConsolePageHeader } from "./console-page-header";
 
@@ -193,25 +194,6 @@ function PinIcon() {
   );
 }
 
-function ChevronIcon() {
-  return (
-    <svg
-      className="fold-chevron"
-      width="12"
-      height="12"
-      viewBox="0 0 12 12"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="m3 4.5 3 3 3-3" />
-    </svg>
-  );
-}
-
 /** 버튼식 접힘 섹션. 네이티브 details 마커의 엔진별 편차를 피한다. */
 function RoomSection({
   title,
@@ -225,6 +207,7 @@ function RoomSection({
   emptyText,
   separator = false,
   history = false,
+  keepEmpty = false,
   pinnedIds,
   onOpen,
   onTogglePin,
@@ -242,32 +225,20 @@ function RoomSection({
   emptyText?: string;
   separator?: boolean;
   history?: boolean;
+  keepEmpty?: boolean;
   pinnedIds: string[];
   onOpen: (item: RoomItem) => void;
   onTogglePin: (id: string) => void;
   onToggle: () => void;
   onMore: () => void;
 }) {
-  if (!count && !emptyText) return null;
+  if (!count && !emptyText && !keepEmpty) return null;
   const visible = items.slice(0, limit);
   return (
     <div
       className={`workspace-section${separator ? " workspace-section-separated" : ""}${history ? " workspace-history" : ""}`}
     >
-      {count ? (
-        <button
-          type="button"
-          className="workspace-section-title workspace-fold-toggle"
-          aria-expanded={open}
-          onClick={onToggle}
-        >
-          {title}
-          <span className="workspace-section-count">{count}</span>
-          <ChevronIcon />
-        </button>
-      ) : (
-        <h3 className="workspace-section-title">{title}</h3>
-      )}
+      <SidebarSectionHeading title={title} count={count} open={open} onToggle={onToggle} />
       {count ? (
         open ? (
           <>
@@ -404,7 +375,6 @@ export function ChatPanelList({
     }),
     [view.groups],
   );
-  const total = Object.values(view.counts).reduce((sum, count) => sum + count, 0);
   const [fold, setFold] = useState<Record<string, boolean>>({
     pinned: true,
     active: true,
@@ -491,8 +461,10 @@ export function ChatPanelList({
           </button>
         </p>
       ) : null}
-      {!view.ready && !view.error ? <ChatSidebarRowsLoading /> : null}
-      {view.ready && total ? (
+      {!view.ready && !view.error ? (
+        <ChatSidebarRowsLoading pinned={pinnedIds.length > 0} fold={fold} />
+      ) : null}
+      {view.ready ? (
         <>
           <RoomSection
             title={PINNED_TITLE}
@@ -510,6 +482,7 @@ export function ChatPanelList({
             onMore={() => more("pinned")}
           />
           <RoomSection
+            keepEmpty
             title={SECTION_TITLES.active}
             items={sections.active}
             count={view.counts.active || 0}
@@ -525,6 +498,7 @@ export function ChatPanelList({
             onMore={() => more("active")}
           />
           <RoomSection
+            keepEmpty
             title={SECTION_TITLES.before}
             items={sections.before}
             count={view.counts.before || 0}
@@ -541,6 +515,7 @@ export function ChatPanelList({
             onMore={() => more("before")}
           />
           <RoomSection
+            keepEmpty
             title={SECTION_TITLES.history}
             items={sections.history}
             count={view.counts.history || 0}

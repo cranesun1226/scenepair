@@ -20,6 +20,8 @@ test("업무 홈은 공유 검색과 서버 고정, 단계별 기록과 복귀�
   await expect(card).toHaveCount(1);
   await card.getByRole("button", { name: /고정하기/ }).click();
   const panel = page.getByRole("region", { name: "채팅 목록" });
+  const mobile = (page.viewportSize()?.width || 1440) <= 920;
+  if (mobile) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
   await expect(panel.locator(".workspace-section").first()).toContainText(
     "QA 조건 협의 · 양측 승인",
   );
@@ -28,6 +30,7 @@ test("업무 홈은 공유 검색과 서버 고정, 단계별 기록과 복귀�
     .filter({ hasText: "QA 조건 협의 · 양측 승인" })
     .getByRole("button", { name: /고정 해제/ })
     .click();
+  if (mobile) await page.keyboard.press("Escape");
   await expect(card.getByRole("button", { name: /고정하기/ })).toBeVisible();
   await card.locator(".chat-overview-card-main").click();
   await expect(page).toHaveURL(/thread=offer%3A/);
@@ -99,6 +102,8 @@ test("광고주 채팅은 협업 단계와 서버 고정을 함께 보여준다"
 
 test("인플루언서는 완료와 거절·철회·만료를 완료·종료에서 구분한다", async ({ page }) => {
   await creatorLogin(page);
+  if ((page.viewportSize()?.width || 1440) <= 920)
+    await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
   const panel = page.getByRole("region", { name: "채팅 목록" });
   await expect(panel).toContainText("진행 중");
   await expect(panel).toContainText("진행 전");

@@ -1,0 +1,347 @@
+/* Cards describe task boundaries; rules only separate data inside each card. */
+.console .creator-channel-view {
+  --channel-card-padding: 20px;
+  --channel-card-gap: 20px;
+  padding-bottom: 24px;
+}
+.console .creator-channel-view .channel-summary,
+.console .creator-channel-view .dashboard-toolbar,
+.console .creator-channel-view .report-section,
+.console .creator-channel-view .creator-matching,
+.console .creator-channel-view .audience-summary > div,
+.console .creator-channel-view .metric {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  padding: var(--channel-card-padding);
+  box-sizing: border-box;
+}
+.console .creator-channel-view .channel-summary {
+  background: var(--neutral-soft);
+  margin-bottom: 16px;
+}
+.console .creator-channel-view .channel-navigation {
+  border: 0;
+  padding: 0;
+  margin-bottom: 24px;
+  gap: 16px;
+}
+.console .creator-channel-view .dashboard-toolbar {
+  background: var(--neutral-soft);
+  margin-bottom: 20px;
+}
+.channel-sync-value {
+  min-width: 15ch;
+  min-height: 1.6em;
+  display: inline-flex;
+  align-items: center;
+}
+.console .creator-channel-view .comparison-period {
+  margin: 0 0 16px;
+}
+.channel-period-primary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+}
+.channel-period-value {
+  display: inline-flex;
+  align-items: center;
+  min-width: 24ch;
+  min-height: 1.6em;
+}
+.console .creator-channel-view .metric-grid {
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.console .creator-channel-view .metric {
+  min-width: 0;
+  min-height: 154px;
+  border-top: 1px solid var(--line);
+}
+.console .creator-channel-view .metric strong {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  line-height: 1.3;
+}
+.console .creator-channel-view .metric-comparison,
+.console .creator-channel-view .metric-detail {
+  display: block;
+  min-height: 1.6em;
+}
+.console .creator-channel-view .performance-main-grid,
+.console .creator-channel-view .performance-breakdown-grid,
+.console .creator-channel-view .audience-report-grid {
+  gap: var(--channel-card-gap);
+  align-items: stretch;
+  margin-bottom: 24px;
+}
+.console .creator-channel-view .report-section {
+  margin: 0;
+  min-width: 0;
+}
+.console .creator-channel-view .performance-main-grid > .report-section {
+  min-height: 480px;
+}
+.console .creator-channel-view .top-videos-section {
+  border-left: 1px solid var(--line);
+  padding: var(--channel-card-padding);
+}
+.console .creator-channel-view .daily-chart-section .segmented {
+  margin-bottom: 16px;
+}
+.console .creator-channel-view .chart-readout {
+  min-height: 30px;
+}
+.console .creator-channel-view .trend-chart {
+  height: 210px;
+  width: 100%;
+}
+.console .creator-channel-view .report-disclosure {
+  border: 0;
+  margin: 0 0 24px;
+  padding: 0;
+}
+.console .creator-channel-view .secondary-metrics {
+  border: 0;
+  gap: 16px;
+}
+.console .creator-channel-view .secondary-metrics > div {
+  background: var(--neutral-soft);
+  border: 0;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+}
+.console .creator-channel-view .audience-summary {
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  margin-bottom: 16px;
+}
+.console .creator-channel-view .audience-summary > div {
+  min-height: 100px;
+}
+.console .creator-channel-view .audience-summary dd {
+  min-height: 24px;
+}
+.console .creator-channel-view .audience-report-grid > .report-section {
+  min-height: 330px;
+}
+.console .creator-channel-view .table-scroll {
+  margin: 0;
+}
+.console .creator-channel-view table thead {
+  background: var(--neutral-soft);
+}
+.console .creator-channel-view .creator-matching {
+  margin-bottom: 24px;
+}
+.console .creator-channel-view .ppl-price-grid {
+  gap: 16px;
+}
+.console .creator-channel-view .ppl-price-row {
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  min-height: 128px;
+  background: var(--neutral-soft);
+}
+.console .creator-channel-view .ppl-price-row[data-enabled] {
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+.console .creator-channel-view .ppl-price-row .money-input {
+  min-height: 44px;
+}
+.console .creator-channel-view .ppl-price-row .money-input > .skeleton-block {
+  width: 80px;
+  margin: 12px;
+}
+.console .channel-manage-primary,
+.console .channel-manage-row,
+.console .channel-manage-add {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  background: var(--surface);
+}
+.console .channel-manage-panel {
+  gap: 20px;
+}
+.console .channel-manage-list {
+  gap: 12px;
+}
+.console .channel-manage-row {
+  margin-block: 12px;
+}
+.workspace-section-count {
+  min-width: 4ch;
+  min-height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-section-count .loading-count {
+  width: 100%;
+}
+.workspace-fold-toggle:disabled {
+  opacity: 1;
+  color: var(--muted);
+  cursor: default;
+}
+.chat-sidebar-skeleton .workspace-room-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.chat-sidebar-skeleton .workspace-room-item {
+  min-height: 112px;
+}
+@media (min-width: 768px) {
+  .creator-channel-view .report-disclosure > div[hidden] {
+    display: block;
+  }
+}
+@media (max-width: 767px) {
+  .console .creator-channel-view {
+    --channel-card-padding: 16px;
+    --channel-card-gap: 16px;
+  }
+  .console .creator-channel-view .channel-summary {
+    padding: 16px;
+  }
+  .console .creator-channel-view .metric {
+    min-height: 148px;
+  }
+  .console .creator-channel-view .performance-main-grid > .daily-chart-section {
+    min-height: 500px;
+  }
+  .console .creator-channel-view .performance-main-grid > .top-videos-section {
+    min-height: 240px;
+  }
+  .console .creator-channel-view .ppl-price-row {
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 184px;
+  }
+  .console .creator-channel-view .ppl-price-row .ppl-price-input {
+    width: 100%;
+  }
+  .console .creator-channel-view .report-disclosure-toggle {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--neutral-soft);
+    padding: 16px;
+  }
+  .console .creator-channel-view .report-disclosure > div {
+    padding-top: 12px;
+  }
+}
+.console .creator-channel-view .channel-identity {
+  min-height: 44px;
+}
+.console .creator-channel-view .channel-meta {
+  min-height: 1.6em;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.channel-menu-loading {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.console .creator-channel-view .channel-navigation button:disabled {
+  opacity: 1;
+}
+.console .creator-channel-view .metric strong {
+  font-size: clamp(20px, 2.1cqi, 28px);
+}
+.chat-sidebar-skeleton .workspace-room-row {
+  padding: 0;
+}
+.video-result-count > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 4ch;
+  min-height: 1.6em;
+  font-variant-numeric: tabular-nums;
+}
+.video-result-count .loading-count {
+  width: 100%;
+}
+.console .creator-channel-view .video-list-scope {
+  min-height: 24px;
+}
+.console .creator-channel-view .video-sync-time {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.6em;
+}
+@media (max-width: 767px) {
+  .console .creator-channel-view .metric {
+    min-height: 200px;
+  }
+  .console .creator-channel-view .metric strong {
+    min-height: 52px;
+  }
+  .console .creator-channel-view .metric-comparison,
+  .console .creator-channel-view .metric-detail {
+    min-height: 3em;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+}
+.console-account-name {
+  display: block;
+  line-height: 1.6;
+  height: 1.6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.console-account-name .skeleton-block {
+  width: min(100%, 120px);
+  margin-top: 0.35em;
+}
+.console-account-trigger .account-identity-placeholder {
+  width: var(--avatar-size, 36px);
+  height: var(--avatar-size, 36px);
+  flex: none;
+}
+.console .creator-channel-view .secondary-metrics dd {
+  min-height: 1.6em;
+}
+.console .creator-channel-view .performance-breakdown-grid > .report-section {
+  min-height: 280px;
+}
+.console .creator-channel-view .report-disclosure > div > .report-section:not(.response-section) {
+  min-height: 280px;
+}
+
+.console .creator-channel-view .chart-empty-state {
+  min-height: 210px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  margin: 16px 0 0;
+  border-radius: var(--radius-lg);
+  background: var(--neutral-soft);
+  box-sizing: border-box;
+  text-align: center;
+}
+.console[data-console-role="creator"] .account-identity-placeholder,
+.creator-channel-view .channel-summary .skeleton-avatar {
+  border-radius: 50%;
+}

@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test("성과는 실제 집계와 비교 날짜를 보여주고 부분 집계를 구분한다", async ({ page }) => {
   await creatorLogin(page);
   await page.route("**/api/channels/*/dashboard/?period=28&section=overview", async (route) => {

@@ -134,7 +134,12 @@ export function CreatorMatching({
   const connected = channelStatus === "CONNECTED";
   const profileForm = (
     <form className="matching-form" onSubmit={save}>
-      <PplPriceRows value={prices} onChange={setPrices} disabled={busy || !connected} />
+      <PplPriceRows
+        reservePriceSpace
+        value={prices}
+        onChange={setPrices}
+        disabled={busy || !connected}
+      />
       {analyticsEnabled && !analyticsConsented ? (
         <label className="consent analytics-optin">
           <input
@@ -213,7 +218,7 @@ export function CreatorMatching({
         </div>
       ) : null}
       {loading ? (
-        <CollaborationSettingsLoading />
+        <CollaborationSettingsLoading embedded />
       ) : channelId && !loaded ? null : channelId ? (
         <>
           <SectionHeader

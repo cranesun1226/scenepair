@@ -34,6 +34,7 @@ export async function CreatorWorkspace({
       initialSession={me || undefined}
       initialTab={resolved}
       initialChannelTab={params.channelTab}
+      initialPeriod={params.period}
       mainHomeUrl={SURFACE_URLS.influencer}
       connecting={connecting}
       notice={params.notice}
