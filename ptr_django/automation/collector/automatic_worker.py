@@ -826,10 +826,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 other_reason = refresh_step(store, run, client, budget, cache)
                 discovery_reason = reason or other_reason or discovery_reason
                 next_discovery = utcnow()
-            if initial_backfill and acquisition_progress:
-                # 엑셀/기존 ID의 uploads·상세 확보를 먼저 끝낸다. 제출된 Batch/HTTP
-                # 결과는 위에서 계속 회수하며 댓글·신규 분석이 확보를 막지 않는다.
-                continue
+            # 초기 확보도 한 단계 뒤 분석에 실행 기회를 준다. 확보 완료를 기다리지 않고
+            # 준비된 원문을 분석·접수하며 진행 중인 HTTP/Batch 결과도 계속 회수한다.
             revised = getattr(budget, "analysis_control_id", control_id)
             if revised != control_id:
                 control_id = revised
