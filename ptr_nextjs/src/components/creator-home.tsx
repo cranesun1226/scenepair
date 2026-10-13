@@ -166,6 +166,15 @@ export function CreatorHome({
   );
   const detail = detailData?.advertiser;
   const [openedFrom, setOpenedFrom] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const clear = () => {
+      setVideo(null);
+      setSelected("");
+      setOpenedFrom(null);
+    };
+    window.addEventListener("porturun:access-reset", clear);
+    return () => window.removeEventListener("porturun:access-reset", clear);
+  }, []);
   const previousSelection = useRef(selected);
   const [viewedAt] = useState(Date.now);
   const stale =

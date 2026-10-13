@@ -124,8 +124,12 @@
 .enrollment-password input {
   padding-right: 66px !important;
 }
+.settings-group .enrollment-password input {
+  font-size: 16px;
+}
 .enrollment-password .enrollment-link {
   position: absolute;
+  min-width: 44px;
   right: 8px;
   top: 0;
   bottom: 0;

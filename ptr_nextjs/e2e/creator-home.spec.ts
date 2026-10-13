@@ -725,6 +725,24 @@ test("이전 서버의 통합 분석 응답에서도 분야 필터를 유지한�
   );
 });
 
+test("접근 거절은 열려 있는 홈 영상 상세도 닫는다", async ({ page }) => {
+  await creatorLogin(page, undefined, { landing: "home" });
+  await homeFixture(page);
+  let deny!: () => void;
+  const denied = new Promise<void>((resolve) => (deny = resolve));
+  await page.route("**/api/matching/home/topics/", async (route) => {
+    await denied;
+    await route.fulfill({ status: 403, json: { error: "ACCESS_DENIED" } });
+  });
+  await page.goto(`${creatorUrl}/console`);
+  await page.locator(".home-card-open").first().click();
+  const information = page.getByRole("dialog", { name: "영상 속 광고", exact: true });
+  await expect(information).toBeVisible();
+  deny();
+  await expect(information).toHaveCount(0);
+  await expect(page.getByText("합성 홈 PPL 영상", { exact: true })).toHaveCount(0);
+});
+
 test("접근 거절 뒤 검색을 바꿔도 이전 광고주를 노출하지 않는다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   const { brand } = await homeFixture(page);
@@ -756,14 +774,16 @@ test("이전 광고주 링크가 없어도 정상 탐색과 제안은 사용할 
   const market = page.getByRole("region", { name: "탐색", exact: true });
   const dismiss = market.getByRole("button", { name: "이전 광고주 링크 안내 닫기", exact: true });
   await expect(dismiss).toBeVisible();
-  await expect(
-    market.locator(".advertiser-row").getByRole("button", { name: "상세 보기", exact: true }),
-  ).toBeEnabled();
+  const card = market.getByRole("button", { name: `${brand.name} 상세 보기`, exact: true });
+  await expect(card).toBeEnabled();
   await dismiss.click();
   await expect(dismiss).toHaveCount(0);
+  await card.click();
+  const panel = page.getByRole("dialog", { name: "광고주 상세", exact: true });
+  await panel.getByRole("button", { name: "이 광고주에게 제안하기", exact: true }).click();
   await expect(
-    market.locator(".advertiser-row").getByRole("button", { name: "상세 보기", exact: true }),
-  ).toBeEnabled();
+    page.getByRole("dialog", { name: `${brand.name}에 제안하기`, exact: true }),
+  ).toBeVisible();
 });
 
 test("홈의 유휴 시간에 준비된 탐색은 첫 화면부터 광고주를 표시한다", async ({ page }) => {
