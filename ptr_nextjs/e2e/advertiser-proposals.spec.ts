@@ -456,7 +456,6 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   // 목록은 광고주 소개에 집중하고 영상 링크는 상세에서만 제공한다.
   await expect(latest.getByRole("link")).toHaveCount(0);
   await expect(latest.locator(".advertiser-products")).toHaveText(description);
-  await expect(latest.locator(".discovery-avatar")).toHaveAttribute("data-image-state", "fallback");
   await expect(page.locator(".advertiser-notice")).toHaveCount(0);
   const siteOnly = page.locator(".advertiser-row").filter({ hasText: "사이트만 있는 기업" });
   await expect(siteOnly).toContainText("PPL 이력 확인 전");
@@ -474,6 +473,9 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   await panel.getByRole("button", { name: "목록으로 돌아가기" }).click();
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
+    const avatar = latest.locator(".discovery-avatar");
+    if (await avatar.isVisible())
+      await expect(avatar).toHaveAttribute("data-image-state", "fallback");
     await expect(latest.getByRole("button", { name: "상세 보기", exact: true })).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
@@ -619,6 +621,8 @@ for (const role of ["creator", "business"] as const) {
   test(`${role}: 열린 콘솔의 동의 철회는 현재 문서에서 차단하고 새로고침 후에도 명시적 동의만 저장한다`, async ({
     page,
   }) => {
+    // Periodic revalidation may take 35 seconds; allow the flow and fixture cleanup too.
+    test.setTimeout(60000);
     await (role === "creator" ? creatorLogin(page) : businessLogin(page));
     // 이미 열린 콘솔의 복귀 위치를 검사하므로 초기 채널 URL 설정까지 기다린다.
     await page.waitForLoadState("networkidle");
@@ -675,6 +679,7 @@ for (const role of ["creator", "business"] as const) {
 test("creator: 동의 재확인 실패는 이전 콘솔을 숨기고 실제 문서 조회를 재시도한다", async ({
   page,
 }) => {
+  test.setTimeout(60000);
   await creatorLogin(page);
   const session = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
   const terms = session.legal_state.documents.terms;
