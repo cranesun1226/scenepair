@@ -73,10 +73,7 @@ test("advertiser discovery shows external links without company expansion", asyn
   ).toHaveAttribute("target", "_blank");
   if (await page.getByRole("button", { name: "광고주 상세 닫기" }).isVisible())
     await page.getByRole("button", { name: "광고주 상세 닫기" }).click();
-  const filter = page.getByRole("button", { name: "필터", exact: true });
-  if (await filter.isVisible()) await filter.click();
-  await page.getByRole("button", { name: "진행 중 제외 안내" }).click();
-  await expect(page.getByRole("tooltip")).toContainText("내 계정의 모든 채널");
+  await expect(page.getByRole("button", { name: "진행 중 제외 안내" })).toHaveCount(0);
 });
 
 test("reverse pitch receives without claiming delivery and leaves channel prices unchanged", async ({
@@ -460,7 +457,7 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   await expect(latest.getByRole("link")).toHaveCount(0);
   await expect(latest.locator(".advertiser-products")).toHaveText(description);
   await expect(latest.locator(".discovery-avatar")).toHaveAttribute("data-image-state", "fallback");
-  await expect(page.locator(".advertiser-notice")).toHaveCount(1);
+  await expect(page.locator(".advertiser-notice")).toHaveCount(0);
   const siteOnly = page.locator(".advertiser-row").filter({ hasText: "사이트만 있는 기업" });
   await expect(siteOnly).toContainText("PPL 이력 확인 전");
   for (const advertiser of rows) {
@@ -539,11 +536,8 @@ test("대화에서 돌아오면 탐색 검색·페이지·스크롤을 복원한
     "QA",
   );
   await expect.poll(async () => Math.abs((await scrollTop()) - top)).toBeLessThanOrEqual(2);
-  const filter = page.getByRole("button", { name: "필터", exact: true });
-  if (await filter.isVisible()) await filter.click();
-  await expect(page.getByRole("checkbox", { name: "진행 중 제외", exact: true })).toBeChecked();
-  if (await filter.isVisible())
-    await page.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "진행 중 제외", exact: true })).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).searchParams.has("hide")).toBe(false);
   await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("2");
   await page.goBack();
   await expect.poll(() => new URL(page.url()).searchParams.has("page")).toBe(false);
