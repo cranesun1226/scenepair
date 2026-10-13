@@ -155,8 +155,12 @@ class Store:
         ready_at = job.get("retry_at", "") if not job.get("outbox") else ""
         if ready_at:
             ready_at = datetime.fromisoformat(ready_at).astimezone(timezone.utc).isoformat()
-        urgent = job["key"].startswith("refresh:") and any(
-            not r.get("available") or r.get("paid_promotion") is not True for r in records[index:]
+        urgent = bool(job.get("analysis_result_ready") or job.get("outbox")) or (
+            job["key"].startswith("refresh:")
+            and any(
+                not r.get("available") or r.get("paid_promotion") is not True
+                for r in records[index:]
+            )
         )
         self.connection.execute(
             "INSERT INTO job_queue VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,key) "
@@ -186,6 +190,18 @@ class Store:
                 for sequence, payload in rows:
                     self._index_job(run_id, json.loads(payload))
                 cursor = rows[-1][0]
+        if self.connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='automatic_cache'"
+        ).fetchone():
+            # 이전 worker가 이미 회수한 결과도 재호출 없이 먼저 접수한다.
+            self.connection.execute(
+                "UPDATE job_queue SET urgent=1 WHERE run_id=? AND done=0 AND key IN ("
+                "SELECT j.key FROM jobs j JOIN automatic_cache c "
+                "ON c.key='llm-outcome:' || json_extract(j.payload,'$.analysis_fingerprint') "
+                "WHERE j.run_id=? AND c.expires>?)",
+                (run_id, run_id, stamp()),
+            )
+            self.connection.commit()
 
     def ready_jobs(self, run_id, kind, limit=64):
         rows = self.connection.execute(

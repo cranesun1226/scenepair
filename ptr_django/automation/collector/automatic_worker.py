@@ -328,6 +328,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             budget.stats[key] += counts.get(key, 0)
         page.pop("outbox", None)
         page.pop("outbox_algorithm", None)
+        page.pop("analysis_result_ready", None)
         page["index"] = page.get("index", 0) + 1
         current = page.pop("pending_record", None)
         if current:

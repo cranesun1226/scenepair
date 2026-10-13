@@ -389,6 +389,7 @@ class BatchQueue:
         if page:
             page.pop("retry_at", None)
             page.pop("retry_reason", None)
+            page["analysis_result_ready"] = True
             self.store.save_job(item["run_id"], page)
         self.stats["batch_completed" if not outcome.error else "batch_failed"] = (
             self.stats.get("batch_completed" if not outcome.error else "batch_failed", 0) + 1
