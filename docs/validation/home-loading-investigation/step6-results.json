@@ -1,0 +1,42 @@
+{
+  "date": "2026-10-13",
+  "development_baseline_sha": "8bd77780",
+  "source_sha256": {
+    "src/components/creator-home.tsx": "4e90d0c9b96edcbcf2d75335f53e58d5f4881f1e700828095ba17c17a0a43cb7",
+    "src/components/use-home-load-performance.ts": "235376d1a3d7eb0718e43710b17d3b68ccfef83a79ba1668811f0525bda2bd60",
+    "src/lib/discovery-data.ts": "b466b7a58435bd126efddf820482b8b43602e241e99133db219922b6338a4b79",
+    "src/lib/posthog.ts": "28099f995d7583cfa61cf9b163cc0aa60c0adbe4e080a1906f29ed05bd9c67df",
+    "src/products/creator/app.tsx": "d227162561dad498b503106bac55fc17e3347cd2e48d47936a5614bf47233b76"
+  },
+  "validation": {
+    "static_metrics": "/tmp/porturun-check-cehvdsl9/timings.jsonl",
+    "lint_format_typecheck_passed": true,
+    "unit_passed": 209,
+    "e2e_metrics": "/tmp/porturun-e2e-metrics-gamuwurr/timings.jsonl",
+    "e2e_passed": 16,
+    "projects": [
+      "desktop",
+      "mobile-390"
+    ],
+    "e2e_command": "scripts/test-e2e home-loading.spec.ts creator-home.spec.ts --project=desktop --project=mobile-390 --grep '필터 진입|필터 실패|기본 영상은|늦게 끝난|분석이 늦어도|분야 조회 실패|이전 서버의 통합|영상과 분석을'"
+  },
+  "synthetic_render_samples": [
+    {
+      "project": "desktop",
+      "ms": 327.4,
+      "default_feed_requests": 0,
+      "analysis_requests_after_video": 1
+    },
+    {
+      "project": "mobile-390",
+      "ms": 337.4,
+      "default_feed_requests": 0,
+      "analysis_requests_before_open": 0,
+      "analysis_requests_after_open": 1
+    }
+  ],
+  "method": "Isolated QA DB/Redis and synthetic user, development Next.js, route-controlled synthetic video response and intentionally held topics. Measured from panel navigation start or document performance origin through two requestAnimationFrame callbacks after selected results/error commit. Single sample each; excludes image decode completeness and is not production LCP/p95 or before/after speed proof. Consent-gated performance event strips user identifiers, URLs, query text and raw errors.",
+  "production_browser_verified": false,
+  "production_browser_limit": "Company profile could not be confirmed in profile UI; browser security policy rejected chrome://settings/people. No workaround or production browser actions followed.",
+  "deployed": false
+}

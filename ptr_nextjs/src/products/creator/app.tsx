@@ -25,13 +25,7 @@ import {
 } from "@/lib/creator-api";
 import { clearApiReads } from "@/lib/api-read";
 import { matchingApi } from "@/lib/matching-api";
-import {
-  HOME_FEED_PATH,
-  discoveryTabPath,
-  homeVideosPath,
-  prefetchDiscovery,
-  readDiscovery,
-} from "@/lib/discovery-data";
+import { discoveryTabPath, prefetchDiscovery, readDiscovery } from "@/lib/discovery-data";
 const AudienceReports = dynamic(
   () => import("@/components/creator-reports").then((m) => m.AudienceReports),
   {
@@ -380,21 +374,20 @@ export function CreatorApp({
   }, [connecting, initialSession, channelRetry, session]);
 
   // Start useful data alongside the panel chunk and channel lookup, not after they mount.
+  const prefetchedPanel = useRef("");
   useEffect(() => {
     if (!session?.user || !session.verified || needsSignupCompletion(session) || connecting) return;
     const videos = new URLSearchParams(window.location.search).get("show") === "videos";
     if (tab === "market" && !videos && !channelsReady) return;
     const channelId = effectiveDiscoveryChannelId(channels, selected, window.location.search);
     const path = discoveryTabPath(tab, window.location.search, channelId);
-    if (path) prefetchDiscovery(path, session.csrf_token);
+    const key = JSON.stringify([session.csrf_token, path]);
+    if (path && prefetchedPanel.current !== key) {
+      prefetchedPanel.current = key;
+      prefetchDiscovery(path, session.csrf_token);
+    }
     if (tab === "home") {
       void import("@/components/creator-home");
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("home_q") || params.get("home_topic"))
-        prefetchDiscovery(
-          homeVideosPath(params.get("home_q") || "", params.get("home_topic") || ""),
-          session.csrf_token,
-        );
     } else if (tab === "market") void preloadCompanyList();
   }, [tab, session, connecting, channelsReady, channels, selected]);
 
@@ -409,6 +402,10 @@ export function CreatorApp({
       connecting
     )
       return;
+    // A filtered home is active discovery; do not start unrelated advertiser warming
+    // or retry its selected-video read when the channel lookup finishes later.
+    const homeParams = new URLSearchParams(window.location.search);
+    if (homeParams.get("home_q") || homeParams.get("home_topic")) return;
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
       .connection;
     if (connection?.saveData) return;
@@ -446,7 +443,7 @@ export function CreatorApp({
     };
     window.addEventListener("porturun:access-reset", cancel);
     // This coalesces with the active feed read and never competes with first-video delivery.
-    void readDiscovery(HOME_FEED_PATH, scope, controller.signal)
+    void readDiscovery(discoveryTabPath("home", window.location.search), scope, controller.signal)
       .then(() => {
         if (cancelled) return;
         if (typeof window.requestIdleCallback === "function")

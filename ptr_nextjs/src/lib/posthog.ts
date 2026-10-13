@@ -27,7 +27,11 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
   if (!event) return event;
   if (!event.properties) event.properties = {};
   const properties = event.properties as Record<string, unknown>;
-  if (["web_vital", "console_panel_ready", "console_panel_painted"].includes(event.event)) {
+  if (
+    ["web_vital", "console_panel_ready", "console_panel_painted", "home_videos_loaded"].includes(
+      event.event,
+    )
+  ) {
     const safe: Record<string, unknown> = {
       distinct_id: "porturun.performance",
       $process_person_profile: false,
@@ -53,6 +57,8 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
       ],
       phase: ["initial", "navigation"],
       device: ["mobile", "desktop"],
+      outcome: ["ready", "error"],
+      page: ["first", "more"],
     };
     for (const [key, allowed] of Object.entries(classifications))
       if (typeof properties[key] === "string" && allowed.includes(properties[key] as string))
@@ -60,6 +66,8 @@ export function sanitizePostHogEvent(event: CaptureResult | null): CaptureResult
     for (const key of ["value", "duration_ms"])
       if (typeof properties[key] === "number" && Number.isFinite(properties[key]))
         safe[key] = properties[key];
+    if (event.event === "home_videos_loaded" && typeof properties.filtered === "boolean")
+      safe.filtered = properties.filtered;
     event.properties = safe;
     return event;
   }

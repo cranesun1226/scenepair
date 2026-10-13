@@ -1,0 +1,46 @@
+{
+  "date": "2026-10-13",
+  "development_baseline_sha": "1c9e0f1a329be567bafb3903dbe5f3a5f915ae2d",
+  "production_image_sha": "0677a7dfcdb6c51629e77b5c581499c2fce8d83e",
+  "home_cache_py_sha256": "856d5c5956a066a3ffe82c263fc542c32fcea112559494ff884b0c2e476c9cc9",
+  "method": "Production PostgreSQL REPEATABLE READ READ ONLY; same revision and fixed caller deadline; four direct boundary requests; changed functions loaded only into diagnostic process; isolated LocMemCache; no production Redis or code mutation. One sample per request. Excludes HTTP/browser and real Redis latency.",
+  "before": {
+    "ms": [
+      307.149,
+      294.275,
+      300.214,
+      298.178
+    ],
+    "sql_queries": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "total_ms": 1199.816,
+    "same_absolute_deadline": true
+  },
+  "after": {
+    "ms": [
+      299.321,
+      0.06,
+      0.023,
+      0.019
+    ],
+    "sql_queries": [
+      1,
+      0,
+      0,
+      0
+    ],
+    "total_ms": 299.423,
+    "same_absolute_deadline": true
+  },
+  "validation": {
+    "command": "just test-backend matching.tests_discovery_cache matching.tests_home matching.tests_discovery_revision --files matching/home_cache.py matching/tests_discovery_cache.py matching/tests_home.py",
+    "regular_passed": 77,
+    "transaction_passed": 2,
+    "static_checks_passed": true,
+    "metrics": "/tmp/porturun-check-4q9yesmz/timings.jsonl"
+  }
+}
