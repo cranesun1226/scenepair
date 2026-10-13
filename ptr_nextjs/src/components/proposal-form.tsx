@@ -25,6 +25,7 @@ type Props = {
   channelId: string;
   channelName: string;
   channelEligible?: boolean;
+  showSenderSummary?: boolean;
   advertiserId?: string;
   advertiserName?: string;
   accountLinked?: boolean;
@@ -40,6 +41,7 @@ export function ProposalForm({
   channelId,
   channelName,
   channelEligible,
+  showSenderSummary = true,
   advertiserId,
   advertiserName,
   accountLinked,
@@ -297,7 +299,7 @@ export function ProposalForm({
         noValidate={side === "creator" && !consent}
         onSubmit={submit}
       >
-        {side === "creator" ? (
+        {side === "creator" && showSenderSummary ? (
           <p className="proposal-sender">
             제안 채널 <strong>{channelName}</strong>
           </p>

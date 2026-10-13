@@ -17,6 +17,12 @@ export async function CreatorWorkspace({
   const me = await productSession();
   // 홈 이전의 대화 링크(`/console?thread=`)는 채팅으로 연다.
   const resolved = params.tab || (tab === "home" && params.thread ? "workspace" : tab);
+  if (resolved === "market" && params.show === "videos") {
+    const search = new URLSearchParams();
+    if (params.q) search.set("home_q", params.q);
+    if (params.advertiser) search.set("advertiser", params.advertiser);
+    redirect(`/console${search.size ? `?${search}` : ""}`);
+  }
   const target = connecting
     ? "/onboarding/channel"
     : productTabPath("creator", resolved) + productQuery(params);

@@ -528,3 +528,17 @@
     display: none;
   }
 }
+
+@media (min-width: 921px) {
+  .console--with-context:has(.advertiser-discovery):not(
+      :has(.console-context-rail .chat-detail-panel)
+    ) {
+    grid-template-columns: 248px minmax(0, 1fr);
+  }
+  .console--with-context:has(.advertiser-discovery):not(
+      :has(.console-context-rail .chat-detail-panel)
+    )
+    .console-context-rail {
+    display: none;
+  }
+}

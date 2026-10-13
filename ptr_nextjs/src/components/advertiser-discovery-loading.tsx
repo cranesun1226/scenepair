@@ -1,20 +1,15 @@
 "use client";
-import { useContext } from "react";
-import { ConsoleLoadingContext } from "./console-loading-context";
 import { Select } from "./ui";
 import { LoadingCount } from "./loading-state";
 
 export function AdvertiserPlaceholderRows() {
   return Array.from({ length: 4 }, (_, index) => (
     <div className="discovery-row company-row advertiser-skeleton" aria-hidden="true" key={index}>
+      <span className="discovery-avatar advertiser-placeholder" />
       <div className="advertiser-info">
         <span className="advertiser-placeholder advertiser-placeholder-name" />
         <span className="advertiser-placeholder advertiser-placeholder-description" />
       </div>
-      <div className="advertiser-media">
-        <span className="advertiser-thumb advertiser-placeholder" />
-      </div>
-      <span className="advertiser-status" />
       <div className="discovery-actions">
         <span className="advertiser-placeholder advertiser-placeholder-button" />
       </div>
@@ -23,7 +18,6 @@ export function AdvertiserPlaceholderRows() {
 }
 
 export function AdvertiserDiscoveryLoading() {
-  const { proposalChannelPicker } = useContext(ConsoleLoadingContext);
   return (
     <section
       className="creator-market discovery advertiser-discovery"
@@ -39,6 +33,7 @@ export function AdvertiserDiscoveryLoading() {
           <LoadingCount />
         </p>
       </div>
+      <p className="small-muted advertiser-intro">내 콘텐츠와 어울리는 광고주를 찾아보세요.</p>
       <div className="discovery-panel-layout">
         <div className="discovery-panel-results">
           <div className="discovery-toolbar" aria-hidden="true" inert>
@@ -67,18 +62,6 @@ export function AdvertiserDiscoveryLoading() {
                   <span>진행 중 제외</span>
                 </label>
               </div>
-              {proposalChannelPicker ? (
-                <Select
-                  label="제안 채널"
-                  hideLabel
-                  inlineLabel="제안 채널"
-                  value=""
-                  options={[]}
-                  onChange={() => {}}
-                  disabled
-                  placeholder=""
-                />
-              ) : null}
             </div>
           </div>
           <div className="discovery-list advertiser-list-loading">

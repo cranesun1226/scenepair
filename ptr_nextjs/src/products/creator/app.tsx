@@ -382,8 +382,6 @@ export function CreatorApp({
   // Start useful data alongside the panel chunk and channel lookup, not after they mount.
   useEffect(() => {
     if (!session?.user || !session.verified || needsSignupCompletion(session) || connecting) return;
-    const videos = new URLSearchParams(window.location.search).get("show") === "videos";
-    if (tab === "market" && !videos && !channelsReady) return;
     const channelId = effectiveDiscoveryChannelId(channels, selected, window.location.search);
     const path = discoveryTabPath(tab, window.location.search, channelId);
     if (path) prefetchDiscovery(path, session.csrf_token);

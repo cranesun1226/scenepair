@@ -58,7 +58,7 @@ for (const role of ["business", "creator"] as const) {
       } else {
         // 광고주는 한 줄씩 비교한다. 공식 사이트는 상세 패널에서 연다.
         await expect(row.getByRole("link", { name: "공식 사이트" })).toHaveCount(0);
-        await expect(row.getByRole("button", { name: /상세 보기/ })).toBeVisible();
+        await expect(row.locator(".advertiser-name")).toBeVisible();
         const market = page.locator(".advertiser-discovery");
         const marketBox = (await market.boundingBox())!;
         const contentBox = await page.locator(".console-content").evaluate((element) => ({
@@ -121,7 +121,7 @@ test("creator cold discovery keeps controls and the responsive frame while data 
   await page.goto(`${creatorUrl}/console/discover`);
   const market = page.locator(".advertiser-discovery:visible");
   const list = market.getByRole("group", { name: "광고주 목록" });
-  await expect(market.getByRole("combobox", { name: /제안 채널/ })).toBeEnabled();
+  await expect(market.getByRole("combobox", { name: /제안 채널/ })).toHaveCount(0);
   await expect(list).toHaveAttribute("aria-busy", "true");
   await expect(list.locator(".advertiser-skeleton")).toHaveCount(4);
   const measure = () =>
@@ -174,7 +174,7 @@ test("creator loading preserves the responsive frame and hides stale rows when f
   // 스트리밍 중 숨겨진 서버 사본은 제외하고 실제로 보이는 탐색만 측정한다.
   const market = page.locator(".advertiser-discovery:visible");
   const list = market.getByRole("group", { name: "광고주 목록" });
-  await expect(market.getByRole("combobox", { name: /제안 채널/ })).toBeVisible();
+  await expect(market.getByRole("combobox", { name: /제안 채널/ })).toHaveCount(0);
   await expect(list.locator(".advertiser-skeleton")).toHaveCount(4);
   await expect(list.getByRole("button")).toHaveCount(0);
   const measure = () =>
@@ -266,7 +266,7 @@ test("advertiser search details and proposal preserve the result context without
   ).not.toBeChecked();
   const row = market
     .locator(".advertiser-row")
-    .filter({ has: page.getByRole("button", { name: "제안하기", exact: true }) })
+    .filter({ has: page.getByRole("button", { name: "상세 보기", exact: true }) })
     .first();
   await expect(row).toBeVisible();
   const resultsUrl = page.url();
@@ -278,7 +278,7 @@ test("advertiser search details and proposal preserve the result context without
   // 상세는 넓은 화면에서 우측 패널, 좁은 화면에서 시트로 열리고 뒤로 가기로 닫힌다.
   const panel = page.getByRole("dialog", { name: "광고주 상세" });
   const back = panel.getByRole("button", { name: "목록으로 돌아가기" });
-  await row.getByRole("button", { name: /상세 보기/ }).click();
+  await row.locator(".advertiser-name").click();
   await expect(back).toBeVisible();
   await expect(page).toHaveURL(/advertiser=/);
   await expect(row).toHaveAttribute("data-selected", "true");
@@ -293,14 +293,15 @@ test("advertiser search details and proposal preserve the result context without
   ).toEqual(scrollBefore);
   await page.goForward();
   await expect(back).toBeVisible();
-  const proposal = page.getByRole("dialog", { name: /역제안/ });
+  const proposal = page.getByRole("dialog", { name: /에 제안하기/ });
   await panel.getByRole("button", { name: "이 광고주에게 제안하기" }).click();
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
   await proposal.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(back).toBeVisible();
   await back.click();
   await expect(back).toHaveCount(0);
-  await row.getByRole("button", { name: "제안하기", exact: true }).click();
+  await row.getByRole("button", { name: "상세 보기", exact: true }).click();
+  await panel.getByRole("button", { name: "이 광고주에게 제안하기" }).click();
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
   await expect(
     proposal.getByRole("button", { name: /운영팀에 제안 접수|광고주에게 제안 보내기/ }),
@@ -308,7 +309,8 @@ test("advertiser search details and proposal preserve the result context without
   await expect(proposal.getByRole("checkbox")).toBeEnabled();
   await proposal.getByRole("button", { name: "닫기", exact: true }).click();
   await expect(proposal).toHaveCount(0);
-  await row.getByRole("button", { name: "제안하기", exact: true }).click();
+  await row.getByRole("button", { name: "상세 보기", exact: true }).click();
+  await panel.getByRole("button", { name: "이 광고주에게 제안하기" }).click();
   await expect(page.getByText(/제안 수신:/)).toBeVisible();
   await expect(
     proposal.getByRole("button", { name: /운영팀에 제안 접수|광고주에게 제안 보내기/ }),

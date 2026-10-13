@@ -110,11 +110,11 @@ test("인플루언서는 홈에서 시작하고 유료광고 트렌드에서 제
   await expect(page).toHaveURL(/\/console\/discover/);
   // 제안 작성 창까지만 열고 보내지 않는다.
   await expect(
-    page.getByRole("dialog", { name: new RegExp(`${brand.name}에 역제안`) }),
+    page.getByRole("dialog", { name: new RegExp(`${brand.name}에 제안하기`) }),
   ).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.has("propose")).toBe(false);
   // 홈 기록에는 일회성 제안 의도가 남지 않아, 돌아와서 탐색을 다시 열어도 제안 창이 뜨지 않는다.
-  const proposal = page.getByRole("dialog", { name: new RegExp(`${brand.name}에 역제안`) });
+  const proposal = page.getByRole("dialog", { name: new RegExp(`${brand.name}에 제안하기`) });
   await proposal.getByRole("button", { name: "닫기", exact: true }).click();
   await page.goBack();
   await expect.poll(() => new URL(page.url()).pathname).toBe("/console");
@@ -717,49 +717,22 @@ test("이전 서버의 통합 분석 응답에서도 분야 필터를 유지한�
   );
 });
 
-test("접근 거절 뒤 보기 전환은 숨겨진 탐색 결과를 다시 노출하지 않는다", async ({ page }) => {
+test("접근 거절 뒤 검색을 바꿔도 이전 광고주를 노출하지 않는다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "home" });
   const { brand } = await homeFixture(page);
-  let blockAdvertisers = false;
-  let releaseAdvertisers!: () => void;
-  const advertiserResponse = new Promise<void>((resolve) => {
-    releaseAdvertisers = resolve;
-  });
-  await page.route(/\/api\/matching\/advertisers\/\?/, async (route) => {
-    if (blockAdvertisers) await advertiserResponse;
-    await route.fulfill({ json: { advertisers: [brand], total: 1 } });
-  });
-  let releaseDenial!: () => void;
-  const deniedResponse = new Promise<void>((resolve) => {
-    releaseDenial = resolve;
-  });
-  await page.route(/\/api\/matching\/videos\/\?/, async (route) => {
-    await deniedResponse;
-    await route.fulfill({ status: 403, json: { error: "ACCESS_DENIED" } });
+  await page.route(/\/api\/matching\/advertisers\/\?/, (route) => {
+    const keyword = new URL(route.request().url()).searchParams.get("keyword");
+    return keyword
+      ? route.fulfill({ status: 403, json: { error: "ACCESS_DENIED" } })
+      : route.fulfill({ json: { advertisers: [brand], total: 1 } });
   });
   await page.goto(`${creatorUrl}/console/discover`);
   const market = page.getByRole("region", { name: "탐색", exact: true });
   await expect(market.locator(".advertiser-row")).toHaveCount(1);
-  // Keyboard activation avoids speculative hover reads before the advertiser hook becomes inactive.
-  await market.getByRole("radio", { name: "PPL 영상", exact: true }).press("Enter");
-  await expect(market.getByRole("radio", { name: "PPL 영상", exact: true })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
-  releaseDenial();
+  await market.getByRole("textbox", { name: "기업 검색" }).fill("다른 검색");
+  await market.getByRole("button", { name: "검색", exact: true }).click();
   await expect(market.getByRole("alert")).toBeVisible();
-  blockAdvertisers = true;
-  await market.getByRole("radio", { name: "광고주", exact: true }).press("Enter");
-  try {
-    await expect(market.getByRole("radio", { name: "광고주", exact: true })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    await expect(market.locator(".advertiser-row")).toHaveCount(0);
-  } finally {
-    releaseAdvertisers();
-  }
-  await expect(market.locator(".advertiser-row")).toHaveCount(1);
+  await expect(market.locator(".advertiser-row")).toHaveCount(0);
 });
 
 test("이전 광고주 링크가 없어도 정상 탐색과 제안은 사용할 수 있다", async ({ page }) => {
@@ -776,12 +749,12 @@ test("이전 광고주 링크가 없어도 정상 탐색과 제안은 사용할 
   const dismiss = market.getByRole("button", { name: "이전 광고주 링크 안내 닫기", exact: true });
   await expect(dismiss).toBeVisible();
   await expect(
-    market.locator(".advertiser-row").getByRole("button", { name: "제안하기", exact: true }),
+    market.locator(".advertiser-row").getByRole("button", { name: "상세 보기", exact: true }),
   ).toBeEnabled();
   await dismiss.click();
   await expect(dismiss).toHaveCount(0);
   await expect(
-    market.locator(".advertiser-row").getByRole("button", { name: "제안하기", exact: true }),
+    market.locator(".advertiser-row").getByRole("button", { name: "상세 보기", exact: true }),
   ).toBeEnabled();
 });
 

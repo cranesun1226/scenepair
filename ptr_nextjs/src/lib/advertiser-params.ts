@@ -5,7 +5,6 @@ export type AdvertiserFilters = {
   hideContacted: boolean;
   page: number;
   sort: AdvertiserSort;
-  videos?: boolean;
 };
 export const ADVERTISER_SORTS: { value: AdvertiserSort; label: string }[] = [
   { value: "ppl", label: "최근 PPL 확인순" },
@@ -17,7 +16,6 @@ export function readAdvertiserParams(params: URLSearchParams): AdvertiserFilters
     hideContacted: parseFlagParam(params.get("hide")),
     page: parsePageParam(params.get("page")),
     sort: params.get("sort") === "recent" ? "recent" : "ppl",
-    videos: params.get("show") === "videos",
   };
 }
 export function writeAdvertiserParams(url: URL, filters: AdvertiserFilters) {
@@ -44,5 +42,4 @@ export function writeAdvertiserParams(url: URL, filters: AdvertiserFilters) {
   if (filters.hideContacted) url.searchParams.set("hide", "1");
   if (filters.page > 1) url.searchParams.set("page", String(filters.page));
   if (filters.sort === "recent") url.searchParams.set("sort", "recent");
-  if (filters.videos) url.searchParams.set("show", "videos");
 }

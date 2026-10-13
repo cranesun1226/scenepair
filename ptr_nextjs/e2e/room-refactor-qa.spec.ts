@@ -91,8 +91,12 @@ test("미연결 기업 역제안은 전달 보장 없이 명시적인 동의를 
   await creatorLogin(page);
   await page.goto(`${creatorUrl}/?tab=market`);
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
-  await row.getByRole("button", { name: "제안하기", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: /역제안/ });
+  await row.getByRole("button", { name: "상세 보기", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "광고주 상세", exact: true })
+    .getByRole("button", { name: "이 광고주에게 제안하기", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: /에 제안하기/ });
   await expect(dialog).toContainText("접수는 기업 전달을 뜻하지 않으며");
   await expect(dialog.getByLabel("희망 보수", { exact: true })).not.toHaveValue("");
   await expect

@@ -65,6 +65,17 @@ async function creatorFixture(page: Page, list = channels, profileEligible = tru
   );
 }
 
+async function openPitch(page: Page) {
+  await page
+    .locator(".advertiser-row")
+    .getByRole("button", { name: "상세 보기", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "광고주 상세", exact: true })
+    .getByRole("button", { name: "이 광고주에게 제안하기", exact: true })
+    .click();
+}
+
 async function fill(page: Page) {
   await page.getByLabel("콘텐츠 아이디어", { exact: true }).fill("합성 제안 내용");
   await page.getByLabel("가능 일정 (선택)", { exact: true }).fill("다음 달");
@@ -77,20 +88,14 @@ test("ineligible selected channels require explicit keyboard selection; sender, 
   await creatorFixture(page);
   for (const selected of ["paused", "no-price"]) {
     await page.goto(`${creatorUrl}/?tab=market&channel=${selected}`);
-    await expect(
-      page.getByText("제안할 채널을 직접 선택해 주세요.", { exact: false }),
-    ).toBeVisible();
-    await expect(
-      page.locator(".advertiser-row").getByRole("button", { name: "제안하기" }),
-    ).toBeDisabled();
+    await openPitch(page);
     const picker = page.getByRole("combobox", { name: /제안 채널/ });
     await picker.focus();
     await page.keyboard.press("Home");
     await page.keyboard.press("Enter");
     await expect(picker).toContainText("첫 번째 채널");
-    await page.locator(".advertiser-row").getByRole("button", { name: "제안하기" }).click();
-    const dialog = page.getByRole("dialog", { name: /합성 접수 브랜드에 역제안/ });
-    await expect(dialog.locator(".proposal-sender")).toContainText("첫 번째 채널");
+    const dialog = page.getByRole("dialog", { name: /합성 접수 브랜드에 제안하기/ });
+    await expect(dialog.getByRole("combobox", { name: /제안 채널/ })).toContainText("첫 번째 채널");
     await expect(dialog.getByLabel("희망 보수", { exact: true })).toHaveValue("111111");
     await fill(page);
     await dialog.getByRole("button", { name: "닫기", exact: true }).click();
@@ -101,14 +106,14 @@ test("ineligible selected channels require explicit keyboard selection; sender, 
     await dialog.getByRole("button", { name: "닫기", exact: true }).click();
     await page.getByRole("button", { name: "변경 버리기", exact: true }).click();
   }
+  await openPitch(page);
   const picker = page.getByRole("combobox", { name: /제안 채널/ });
   await picker.focus();
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await expect(picker).toContainText("두 번째 채널");
-  await page.locator(".advertiser-row").getByRole("button", { name: "제안하기" }).click();
-  const dialog = page.getByRole("dialog", { name: /합성 접수 브랜드에 역제안/ });
-  await expect(dialog.locator(".proposal-sender")).toContainText("두 번째 채널");
+  const dialog = page.getByRole("dialog", { name: /합성 접수 브랜드에 제안하기/ });
+  await expect(dialog.getByRole("combobox", { name: /제안 채널/ })).toContainText("두 번째 채널");
   await expect(dialog.getByLabel("희망 보수", { exact: true })).toHaveValue("222222");
   await expect(dialog.getByLabel("콘텐츠 아이디어", { exact: true })).toHaveValue("");
   await fill(page);
@@ -119,7 +124,7 @@ test("ineligible selected channels require explicit keyboard selection; sender, 
     history.replaceState(history.state, "", url);
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  await expect(dialog.locator(".proposal-sender")).toContainText("두 번째 채널");
+  await expect(dialog.getByRole("combobox", { name: /제안 채널/ })).toContainText("두 번째 채널");
   await expect(dialog.getByLabel("희망 보수", { exact: true })).toHaveValue("222222");
   const sent: Record<string, unknown>[] = [];
   let release!: () => void;
@@ -153,8 +158,8 @@ test("single-channel composer names sender; fresh ineligible profile blocks subm
   await creatorFixture(page, [channels[2]], false);
   await page.goto(`${creatorUrl}/?tab=market&channel=a`);
   await expect(page.getByRole("combobox", { name: /제안 채널/ })).toHaveCount(0);
-  await page.locator(".advertiser-row").getByRole("button", { name: "제안하기" }).click();
-  const dialog = page.getByRole("dialog", { name: /합성 접수 브랜드에 역제안/ });
+  await openPitch(page);
+  const dialog = page.getByRole("dialog", { name: /합성 접수 브랜드에 제안하기/ });
   await expect(dialog.locator(".proposal-sender")).toContainText("첫 번째 채널");
   await expect(dialog.getByRole("alert")).toContainText("이 채널은 현재 제안할 수 없습니다");
   await expect(dialog.getByRole("button", { name: "운영팀에 제안 접수" })).toBeDisabled();
@@ -169,13 +174,18 @@ test("fresh server delivery eligibility overrides linked-account copy and recons
     route.fulfill(json({ advertiser: current })),
   );
   await page.goto(`${creatorUrl}/?tab=market&channel=a`);
-  await page.locator(".advertiser-row").getByRole("button", { name: "제안하기" }).click();
-  const dialog = page.getByRole("dialog", { name: /합성 접수 브랜드에 역제안/ });
-  await expect(dialog.getByRole("button", { name: "운영팀에 제안 접수" })).toBeDisabled();
-  await expect(dialog.getByRole("alert")).toContainText("기업 정보를 확인 중");
-  await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+  await page
+    .locator(".advertiser-row")
+    .getByRole("button", { name: "상세 보기", exact: true })
+    .click();
+  const detail = page.getByRole("dialog", { name: "광고주 상세", exact: true });
+  await expect(
+    detail.getByRole("button", { name: "이 광고주에게 제안하기", exact: true }),
+  ).toBeDisabled();
+  const dialog = page.getByRole("dialog", { name: /합성 접수 브랜드에 제안하기/ });
   current = { ...brand, account_linked: true, delivery_available: true, eligible: true };
-  await page.locator(".advertiser-row").getByRole("button", { name: "제안하기" }).click();
+  await page.reload();
+  await detail.getByRole("button", { name: "이 광고주에게 제안하기", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "광고주에게 제안 보내기" })).not.toHaveAttribute(
     "disabled",
     "",
@@ -201,8 +211,8 @@ test("disconnect after composer opens revalidates sender without losing authored
 }) => {
   await creatorFixture(page, [channels[2]]);
   await page.goto(`${creatorUrl}/?tab=market&channel=a`);
-  await page.locator(".advertiser-row").getByRole("button", { name: "제안하기" }).click();
-  const dialog = page.getByRole("dialog", { name: /합성 접수 브랜드에 역제안/ });
+  await openPitch(page);
+  const dialog = page.getByRole("dialog", { name: /합성 접수 브랜드에 제안하기/ });
   await fill(page);
   await dialog.getByLabel("희망 보수", { exact: true }).fill("345678");
   let refreshes = 0;
