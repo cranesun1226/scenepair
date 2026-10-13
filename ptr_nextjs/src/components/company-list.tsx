@@ -1,5 +1,7 @@
 "use client";
 
+import { ConsolePageHeader } from "./console-page-header";
+
 import { useEffect, useRef, useState } from "react";
 import { useDiscoveryData } from "./use-discovery-data";
 import { prefetchDiscovery } from "@/lib/discovery-data";
@@ -307,19 +309,21 @@ export function CompanyList({
       aria-label="탐색"
       ref={sectionRef}
     >
-      <div className="section-header advertiser-heading">
-        <h2>광고주 탐색</h2>
-        <p className="discovery-count" ref={countRef} tabIndex={-1}>
-          <span className="sr-only">광고주 </span>
-          {currentResults ? `${number(total)}곳` : error ? "집계 불가" : <LoadingCount />}
-          {loading ? (
-            <span className="sr-only" role="status">
-              불러오는 중…
-            </span>
-          ) : null}
-        </p>
-      </div>
-      <p className="small-muted advertiser-intro">내 콘텐츠와 어울리는 광고주를 찾아보세요.</p>
+      <ConsolePageHeader
+        title="광고주 탐색"
+        description="내 콘텐츠와 어울리는 광고주를 찾아보세요."
+        meta={
+          <p className="discovery-count" ref={countRef} tabIndex={-1}>
+            <span className="sr-only">광고주 </span>
+            {currentResults ? `${number(total)}곳` : error ? "집계 불가" : <LoadingCount />}
+            {loading ? (
+              <span className="sr-only" role="status">
+                불러오는 중…
+              </span>
+            ) : null}
+          </p>
+        }
+      />
       <div className="discovery-panel-layout">
         <div className="discovery-panel-results">
           {legacyNotice ? (

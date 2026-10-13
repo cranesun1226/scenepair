@@ -1,5 +1,7 @@
 "use client";
 
+import { ConsolePageHeader } from "@/components/console-page-header";
+
 import { PPL_TYPES } from "@/lib/matching-options";
 import { PplPriceRows } from "./fee-exact";
 import { advertiserPageSize } from "@/lib/advertiser-params";
@@ -194,24 +196,60 @@ export function ChatMainLoading() {
   return thread ? <ChatRoomLoading /> : <ChatOverviewLoading />;
 }
 
-export function ChatOverviewLoading() {
+export function CreatorChatMainLoading() {
+  const thread = useThreadId();
+  return thread ? <ChatRoomLoading /> : <ChatOverviewLoading creator />;
+}
+
+export function ChatOverviewLoading({ creator = false }: { creator?: boolean } = {}) {
   return (
-    <section className="chat-overview">
-      <SectionHeader title="협업 현황" />
-      <div className="chat-overview-toolbar">
-        <div className="chat-overview-tools">
-          <label className="chat-overview-search">
+    <section className={creator ? "chat-overview chat-task-home" : "chat-overview"}>
+      {creator ? (
+        <ConsolePageHeader
+          title="채팅"
+          description="광고주와 나눈 대화와 진행 중인 협업을 확인하세요."
+        />
+      ) : (
+        <SectionHeader title="협업 현황" />
+      )}
+      {creator ? (
+        <>
+          <label className="chat-home-search chat-overview-search">
             <ChatIcon name="search" />
-            <input type="search" disabled placeholder="기업·채널명 검색" />
+            <input type="search" disabled placeholder="상대·협업 찾기" />
           </label>
-          <button className="chat-overview-filter" disabled>
-            내 할 일
-          </button>
-          <button className="chat-overview-filter" disabled>
-            읽지 않음
-          </button>
+          <div className="chat-home-tabs">
+            {["내 할 일", "읽지 않음", "응답 대기"].map((label) => (
+              <button type="button" disabled key={label}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="chat-home-all-actions">
+            <button type="button" className="button quiet" disabled>
+              전체 협업 보기
+            </button>
+            <button type="button" className="button quiet" disabled>
+              보관함
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="chat-overview-toolbar">
+          <div className="chat-overview-tools">
+            <label className="chat-overview-search">
+              <ChatIcon name="search" />
+              <input type="search" disabled placeholder="기업·채널명 검색" />
+            </label>
+            <button className="chat-overview-filter" disabled>
+              내 할 일
+            </button>
+            <button className="chat-overview-filter" disabled>
+              읽지 않음
+            </button>
+          </div>
         </div>
-      </div>
+      )}
       <ChatBoardLoading />
     </section>
   );
@@ -779,7 +817,8 @@ export function ConsolePanelLoading({
   channelCount?: number;
   onCloseManage?: () => void;
 }) {
-  if (tab === "workspace" || tab === "requests") return <ChatMainLoading />;
+  if (tab === "workspace" || tab === "requests")
+    return side === "creator" ? <CreatorChatMainLoading /> : <ChatMainLoading />;
   if (tab === "home") return <HomeLoading />;
   if (tab === "market") return <AdvertiserDiscoveryLoading />;
   if (tab === "creators") return <CreatorDiscoveryLoading />;
@@ -789,6 +828,10 @@ export function ConsolePanelLoading({
     return (
       <Skeleton label="채널 정보를 불러오고 있습니다…">
         <div className="creator-channel-view">
+          <ConsolePageHeader
+            title="채널"
+            description="내 채널의 성과와 시청자를 확인하고 협업 조건을 관리하세요."
+          />
           <section className="channel-summary">
             <div>
               <div className="channel-identity">

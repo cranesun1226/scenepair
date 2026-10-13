@@ -1,4 +1,6 @@
 "use client";
+
+import { ConsolePageHeader } from "./console-page-header";
 import { ContextPanel } from "./chat-detail-panel";
 import { DiscoveryPagination } from "./discovery-shared";
 import { Placeholder } from "./loading-state";
@@ -83,16 +85,18 @@ export function AdvertiserDiscoveryLoading() {
       aria-label="탐색"
       aria-busy="true"
     >
-      <div className="section-header advertiser-heading">
-        <h2>광고주 탐색</h2>
-        <p className="discovery-count">
-          <span role="status" className="sr-only">
-            탐색을 불러오고 있습니다…
-          </span>
-          <span>광고주</span> <LoadingCount />
-        </p>
-      </div>
-      <p className="small-muted advertiser-intro">내 콘텐츠와 어울리는 광고주를 찾아보세요.</p>
+      <ConsolePageHeader
+        title="광고주 탐색"
+        description="내 콘텐츠와 어울리는 광고주를 찾아보세요."
+        meta={
+          <p className="discovery-count">
+            <span role="status" className="sr-only">
+              탐색을 불러오고 있습니다…
+            </span>
+            <span>광고주</span> <LoadingCount />
+          </p>
+        }
+      />
       <div className="discovery-panel-layout">
         <div className="discovery-panel-results">
           <div className="discovery-toolbar" aria-hidden="true" inert>

@@ -1543,7 +1543,7 @@
   margin: 6px 0;
 }
 @media (min-width: 921px) {
-  .chat-home-search {
+  .console:not([data-console-role="creator"]) .chat-home-search {
     display: none !important;
   }
 }

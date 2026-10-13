@@ -107,7 +107,7 @@ test("보관함에서 전체 협업으로 돌아오면 단계가 초기화되고
   await home.getByRole("button", { name: "단계 필터 해제" }).click();
   await expect(home.getByText("합성 진행 협업", { exact: true })).toBeVisible();
   await expect(home.getByText("합성 완료 협업", { exact: true })).toBeVisible();
-  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).fill("없는 검색어");
+  await home.getByRole("searchbox", { name: "상대·협업 찾기" }).fill("없는 검색어");
   await expect(home.getByText("검색 결과가 없습니다.")).toBeVisible();
   await home.getByRole("button", { name: "검색어 지우기" }).click();
   await expect(home.getByText("합성 진행 협업", { exact: true })).toBeVisible();

@@ -1,5 +1,7 @@
 "use client";
 
+import { ConsolePageHeader } from "./console-page-header";
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { type Channel } from "@/lib/creator-api";
@@ -703,7 +705,14 @@ function ChatOverview({
   );
   return (
     <section className="chat-overview chat-task-home" aria-label="채팅" hidden={hidden}>
-      <SectionHeader title="채팅" />
+      {side === "creator" ? (
+        <ConsolePageHeader
+          title="채팅"
+          description="광고주와 나눈 대화와 진행 중인 협업을 확인하세요."
+        />
+      ) : (
+        <SectionHeader title="채팅" />
+      )}
       <label className="chat-home-search chat-overview-search">
         <ChatIcon name="search" />
         <input

@@ -1,5 +1,7 @@
 "use client";
 
+import { ConsolePageHeader } from "@/components/console-page-header";
+
 import {
   useCallback,
   useEffect,
@@ -49,7 +51,7 @@ import {
   AdvertiserOverviewLoading,
 } from "@/components/advertiser-discovery-loading";
 import {
-  ChatMainLoading,
+  CreatorChatMainLoading,
   ChatSidebarLoading,
   PublicVideosLoading,
   SettingsLoading,
@@ -94,7 +96,7 @@ import { useChatWorkspace } from "@/components/use-chat-workspace";
 const ChatMain = dynamic(
   () => import("@/components/collaboration-workspace").then((m) => m.ChatMain),
   {
-    loading: ChatMainLoading,
+    loading: CreatorChatMainLoading,
   },
 );
 const ChatPanelList = dynamic(
@@ -1237,6 +1239,10 @@ export function CreatorApp({
 
                 {tab === "channel" ? (
                   <div className="creator-channel-view">
+                    <ConsolePageHeader
+                      title="채널"
+                      description="내 채널의 성과와 시청자를 확인하고 협업 조건을 관리하세요."
+                    />
                     {channel ? (
                       <section className="channel-summary">
                         <div>

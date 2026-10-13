@@ -1452,3 +1452,66 @@
     --avatar-size: 42px;
   }
 }
+
+/* All creator tabs share the home's content origin, including without a context rail. */
+.console[data-console-role="creator"] .console-content--uniform {
+  max-width: none;
+  padding: 24px 16px 64px;
+}
+.console-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-4);
+  min-width: 0;
+}
+.console-page-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.console-page-title-row h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: 1.4;
+  letter-spacing: -0.035em;
+}
+.console-page-intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+.console-page-actions {
+  margin-left: auto;
+}
+.creator-home > .console-page-header {
+  margin-bottom: 0;
+}
+.console-page-title-row .discovery-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.console[data-console-role="creator"] .chat-task-home > .chat-overview-search {
+  display: flex;
+  width: 100%;
+  max-width: none;
+  margin-bottom: var(--space-4);
+  box-sizing: border-box;
+}
+@media (min-width: 640px) {
+  .console[data-console-role="creator"] .console-content--uniform {
+    padding-inline: 24px;
+  }
+}
+@media (min-width: 921px) {
+  .console[data-console-role="creator"] .console-content--uniform {
+    padding: 18px 24px 32px;
+  }
+}
+.console[data-console-role="creator"] .console-content--uniform:has(> .chat-main) {
+  padding-bottom: 0;
+}
