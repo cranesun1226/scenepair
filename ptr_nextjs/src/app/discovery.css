@@ -1199,7 +1199,9 @@
   min-height: 32px;
   scrollbar-width: thin;
 }
-.advertiser-row .keyword-chips > li {
+.discovery-row:is(.advertiser-row, .advertiser-skeleton, .advertiser-space-slot)
+  .keyword-chips
+  > li {
   display: inline-flex;
   align-items: center;
   justify-content: center;
