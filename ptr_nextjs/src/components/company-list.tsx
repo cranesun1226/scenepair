@@ -24,7 +24,10 @@ import { AdvertiserDetail } from "./advertiser-detail";
 import { ProposalForm } from "./proposal-form";
 import { guardNavigation } from "./use-unsaved-changes";
 import { LoadingCount } from "./loading-state";
-import { AdvertiserPlaceholderRows } from "./advertiser-discovery-loading";
+import {
+  AdvertiserPlaceholderRows,
+  AdvertiserOverviewPlaceholders,
+} from "./advertiser-discovery-loading";
 
 type Props = {
   channels: Channel[];
@@ -387,14 +390,6 @@ export function CompanyList({
               </button>
             </div>
           ) : null}
-          {error ? (
-            <p className="notice" role="alert">
-              {error}{" "}
-              <button className="inline-action" onClick={() => setRetry((v) => v + 1)}>
-                다시 불러오기
-              </button>
-            </p>
-          ) : null}
           <div
             className="discovery-list"
             role="group"
@@ -402,7 +397,7 @@ export function CompanyList({
             aria-busy={!error && (loading || !currentResults)}
           >
             {((loading && !companies.length) || !currentResults) && !error ? (
-              <AdvertiserPlaceholderRows />
+              <AdvertiserPlaceholderRows count={pageSize} />
             ) : null}
             {(currentResults ? companies : []).map((company) => {
               return (
@@ -472,6 +467,20 @@ export function CompanyList({
                 </article>
               );
             })}
+            {currentResults || error ? (
+              <AdvertiserPlaceholderRows
+                count={Math.max(0, pageSize - (currentResults ? companies.length : 0))}
+                reserve
+              />
+            ) : null}
+            {error ? (
+              <p className="notice discovery-result-message" role="alert">
+                {error}{" "}
+                <button className="inline-action" onClick={() => setRetry((v) => v + 1)}>
+                  다시 불러오기
+                </button>
+              </p>
+            ) : null}
             {currentResults && !loading && !error && !companies.length ? (
               <EmptyState
                 title="조건에 맞는 광고주가 없습니다"
@@ -515,26 +524,41 @@ export function CompanyList({
               <p className="small-muted">
                 관심 있는 광고주를 선택해 홍보 제품과 영상 이력을 살펴보세요.
               </p>
-              <strong>{currentResults ? `${number(total)}곳의 광고주` : "불러오는 중…"}</strong>
+              <strong>
+                {currentResults ? (
+                  `${number(total)}곳의 광고주`
+                ) : error ? (
+                  "집계 불가"
+                ) : (
+                  <LoadingCount />
+                )}
+              </strong>
               <h3>현재 목록의 광고주</h3>
-              {companies.slice(0, 5).map((company) => (
-                <button
-                  type="button"
-                  className="advertiser-overview-item"
-                  key={company.id}
-                  onClick={(event) => showDetails(company, event.currentTarget)}
-                >
-                  <span>
-                    <strong>{company.name}</strong>
-                    <small>
-                      {company.ppl_videos
-                        ? `PPL ${number(company.ppl_videos)}편`
-                        : "광고 이력 보기"}
-                    </small>
-                  </span>
-                  <span aria-hidden="true">→</span>
-                </button>
-              ))}
+              {!currentResults ? (
+                <AdvertiserOverviewPlaceholders reserve={!!error} />
+              ) : (
+                companies.slice(0, 5).map((company) => (
+                  <button
+                    type="button"
+                    className="advertiser-overview-item"
+                    key={company.id}
+                    onClick={(event) => showDetails(company, event.currentTarget)}
+                  >
+                    <span>
+                      <strong>{company.name}</strong>
+                      <small>
+                        {company.ppl_videos
+                          ? `PPL ${number(company.ppl_videos)}편`
+                          : "광고 이력 보기"}
+                      </small>
+                    </span>
+                    <span aria-hidden="true">→</span>
+                  </button>
+                ))
+              )}
+              {currentResults ? (
+                <AdvertiserOverviewPlaceholders count={Math.max(0, 5 - companies.length)} reserve />
+              ) : null}
             </div>
           ) : detailError ? (
             <p role="alert">

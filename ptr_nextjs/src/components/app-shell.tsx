@@ -278,6 +278,7 @@ export function AppShell({
   status,
   chrome,
   panel,
+  contextFallback,
   children,
   mainHomeUrl,
   mobileHeader,
@@ -289,6 +290,7 @@ export function AppShell({
   status?: string;
   chrome?: AppChrome;
   panel?: ReactNode;
+  contextFallback?: ReactNode;
   children: ReactNode;
 }) {
   useGuardedHistory(chrome?.role === "business" ? "advertiser" : chrome?.role);
@@ -630,7 +632,13 @@ export function AppShell({
           aria-label="우측 업무 패널"
           inert={sidebarOpen}
           ref={setContextHost}
-        />
+        >
+          {contextRoute && contextFallback ? (
+            <div className="console-context-fallback" aria-hidden="true" inert>
+              {contextFallback}
+            </div>
+          ) : null}
+        </aside>
       </div>
     </ConsoleContextHost>
   );
