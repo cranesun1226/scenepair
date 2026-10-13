@@ -40,101 +40,125 @@ const home: CreatorHomeData = {
   feed: { items: [video] },
 };
 
-test("홈 카드의 브랜드와 제품은 바로 보이고 광고 정보는 카드 크기를 바꾸지 않고 열린다", async ({
-  page,
-}) => {
+for (const count of [1, 2, 7]) {
+  test(`홍보 대상 ${count}개도 홈 카드는 간결하고 상세에서 모두 탐색할 수 있다`, async ({
+    page,
+  }) => {
+    await creatorLogin(page);
+    await page.route("https://i.ytimg.com/**", (route) => route.abort());
+    const advertisers = Array.from({ length: count }, (_, index) => ({
+      ...video.advertisers![0],
+      id: `11111111-1111-4111-8111-${String(index + 1).padStart(12, "0")}`,
+      name: `합성 브랜드 ${index + 1}`,
+      promoted_names: [`합성 브랜드 ${index + 1}`],
+      products: [`합성 제품 ${index + 1}`],
+    }));
+    const last = advertisers.at(-1)!;
+    await page.route("**/api/matching/home/**", (route) =>
+      route.fulfill({
+        json: { ...home, feed: { items: [{ ...video, advertisers }] } },
+      }),
+    );
+    await page.route(`**/api/matching/advertisers/${last.id}/`, (route) =>
+      route.fulfill({
+        json: { advertiser: { ...brand, ...last, products: last.products[0] } },
+      }),
+    );
+    await page.goto(`${creatorUrl}/console`);
+    const card = page.locator('.home-card[data-video-id="ABCDEFGHIJK"]');
+    await expect(
+      card.getByRole("button", { name: `${advertisers[0].name} 상세 보기`, exact: true }),
+    ).toBeVisible();
+    await expect(card.getByText(advertisers[0].products[0], { exact: true })).toHaveCount(0);
+    await expect(card.locator("img")).toHaveCount(0);
+    const information = card.locator(".home-card-open");
+    await information.focus();
+    await information.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "영상 속 광고", exact: true });
+    await expect
+      .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
+      .toBe(true);
+    await expect(
+      dialog.getByRole("list", { name: "영상 속 홍보 대상" }).locator(":scope > li"),
+    ).toHaveCount(count);
+    await expect(dialog.getByText(last.products[0], { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("link", { name: /YouTube에서 원본 보기/ })).toHaveAttribute(
+      "href",
+      video.url,
+    );
+    await expect(
+      dialog.getByRole("link", { name: /영상 설명 · example.test/ }).first(),
+    ).toHaveAttribute("href", "https://example.test/product");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(information).toBeFocused();
+    await card.locator(".home-card-open").click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: `${last.name} 상세 보기`, exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const detail = page.getByRole("dialog", { name: "광고주 상세", exact: true });
+    await expect(detail).toContainText(last.name);
+    await detail.getByRole("button", { name: "홈으로 돌아가기", exact: true }).click();
+    await expect(information).toBeFocused();
+    await expect(page.getByRole("dialog", { name: "저장하지 않은 변경사항" })).toHaveCount(0);
+    const tag = card.getByRole("button", { name: `${last.name} 상세 보기`, exact: true });
+    await tag.focus();
+    await tag.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(detail).toContainText(last.name);
+    await detail.getByRole("button", { name: "홈으로 돌아가기", exact: true }).click();
+    await expect(tag).toBeFocused();
+    const tags = card.locator(".home-card-tags");
+    const positions = await tags
+      .locator("button")
+      .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+    expect(new Set(positions).size).toBe(1);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThanOrEqual(1);
+  });
+}
+
+test("출처와 제품이 없는 영상도 상세가 열리고 중복 홍보명은 표시하지 않는다", async ({ page }) => {
   await creatorLogin(page);
-  await page.route("https://i.ytimg.com/**", (route) => route.abort());
-  await page.route("**/api/matching/home/**", (route) => route.fulfill({ json: home }));
-  await page.route(`**/api/matching/advertisers/${brand.id}/`, (route) =>
-    route.fulfill({ json: { advertiser: brand } }),
+  const item = {
+    ...video,
+    advertisers: [
+      { ...video.advertisers![0], products: [brand.name], keywords: [], source_links: [] },
+    ],
+  };
+  await page.route("**/api/matching/home/**", (route) =>
+    route.fulfill({ json: { ...home, feed: { items: [item] } } }),
   );
   await page.goto(`${creatorUrl}/console`);
-  const card = page.locator('.home-card[data-video-id="ABCDEFGHIJK"]');
-  await expect(card.getByText(brand.products, { exact: true })).toBeVisible();
-  const media = card.locator(".home-card-media");
-  await expect(media.locator("img")).toHaveCount(0);
-  // A failed image still leaves a usable thumbnail and keeps its source link inside it.
-  await expect
-    .poll(async () => {
-      const thumbnail = await media.locator(".home-card-open").boundingBox();
-      const source = await media.getByRole("link", { name: /PPL 영상 보기/ }).boundingBox();
-      return Boolean(
-        thumbnail &&
-        source &&
-        thumbnail.width > 0 &&
-        thumbnail.height > 0 &&
-        source.x >= thumbnail.x &&
-        source.y >= thumbnail.y &&
-        source.x + source.width <= thumbnail.x + thumbnail.width &&
-        source.y + source.height <= thumbnail.y + thumbnail.height,
-      );
-    })
-    .toBe(true);
-  const select = card.getByRole("button", { name: `${brand.name} 상세 보기`, exact: true });
-  await expect(select).toBeVisible();
-  const information = card.getByRole("button", { name: "광고 정보·출처", exact: true });
-  const heightBefore = (await card.boundingBox())!.height;
-  await information.focus();
-  await information.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "광고 정보·출처", exact: true });
-  await expect
-    .poll(() => dialog.evaluate((element) => element.contains(document.activeElement)))
-    .toBe(true);
-  await expect(dialog.getByText("자외선 차단", { exact: true })).toBeVisible();
-  await expect(dialog.getByRole("link", { name: /영상 설명 · example.test/ })).toHaveAttribute(
-    "href",
-    "https://example.test/product",
-  );
-  expect((await card.boundingBox())!.height).toBeCloseTo(heightBefore, 0);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  await expect(information).toBeFocused();
-  await expect(page.getByRole("dialog", { name: "저장하지 않은 변경사항" })).toHaveCount(0);
-  await select.press("Enter");
-  const detail = page.getByRole("dialog", { name: "광고주 상세", exact: true });
-  await expect(detail).toContainText(brand.name);
-  await detail.getByRole("button", { name: "홈으로 돌아가기", exact: true }).click();
-  await expect(select).toBeFocused();
-  await media.locator(".home-card-open").click();
-  await expect(detail).toContainText(brand.name);
-  await detail.getByRole("button", { name: "홈으로 돌아가기", exact: true }).click();
+  await page.locator(".home-card-open").click();
+  const dialog = page.getByRole("dialog", { name: "영상 속 광고", exact: true });
+  await expect(dialog.getByText(brand.name, { exact: true })).toHaveCount(1);
+  await expect(dialog.getByRole("list", { name: "영상에 안내된 링크" })).toHaveCount(0);
+  await expect(dialog.getByRole("link", { name: /YouTube에서 원본 보기/ })).toBeVisible();
+  await expect(dialog.getByRole("link", { name: /영상 설명|제작자 댓글/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(page.locator(".home-card-open")).toBeFocused();
 });
 
-test("추가 광고주를 펼치면 마지막 브랜드까지 선택하고 원래 목록으로 돌아올 수 있다", async ({
-  page,
-}) => {
+test("영상 패널 내부 클릭은 유지되고 배경 클릭은 홈의 원래 카드로 돌아간다", async ({ page }) => {
   await creatorLogin(page);
-  const advertisers = Array.from({ length: 7 }, (_, index) => ({
-    ...video.advertisers![0],
-    id: `11111111-1111-4111-8111-${String(index + 1).padStart(12, "0")}`,
-    name: `합성 브랜드 ${index + 1}`,
-    promoted_names: [`합성 브랜드 ${index + 1}`],
-    products: [`합성 제품 ${index + 1}`],
-  }));
-  const data = { ...home, feed: { ...home.feed, items: [{ ...video, advertisers }] } };
-  await page.route("**/api/matching/home/**", (route) => route.fulfill({ json: data }));
-  const last = advertisers.at(-1)!;
-  await page.route(`**/api/matching/advertisers/${last.id}/`, (route) =>
-    route.fulfill({ json: { advertiser: { ...brand, ...last, products: last.products[0] } } }),
-  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route("**/api/matching/home/**", (route) => route.fulfill({ json: home }));
   await page.goto(`${creatorUrl}/console`);
-  const card = page.locator('.home-card[data-video-id="ABCDEFGHIJK"]');
-  await expect(card.getByText("합성 제품 1", { exact: true })).toBeVisible();
-  await expect(card.getByText("합성 제품 2", { exact: true })).toBeVisible();
-  const lastBrand = card.getByRole("button", { name: `${last.name} 상세 보기`, exact: true });
-  await expect(lastBrand).toBeHidden();
-  await card.getByText("다른 광고주 5곳 보기", { exact: true }).click();
-  await expect(lastBrand).toBeVisible();
-  await lastBrand.click();
-  const detail = page.getByRole("dialog", { name: "광고주 상세", exact: true });
-  await expect(detail).toContainText(last.name);
-  await detail.getByRole("button", { name: "홈으로 돌아가기", exact: true }).click();
-  await expect(lastBrand).toBeFocused();
-  await card.getByRole("button", { name: "광고 정보·출처", exact: true }).click();
-  const information = page.getByRole("dialog", { name: "광고 정보·출처", exact: true });
-  await expect(
-    information.getByRole("list", { name: "영상 속 광고 정보" }).locator(":scope > li"),
-  ).toHaveCount(7);
-  await information.getByRole("button", { name: "닫기", exact: true }).click();
+  const origin = page.locator(".home-card-open");
+  await origin.click();
+  const dialog = page.getByRole("dialog", { name: "영상 속 광고", exact: true });
+  await dialog.getByRole("heading", { name: "영상 속 광고", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  const card = await dialog.locator(".dialog-card").boundingBox();
+  await page.mouse.move(card!.x + 30, card!.y + 25);
+  await page.mouse.down();
+  await page.mouse.move(20, 25);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await dialog.click({ position: { x: 20, y: 25 } });
+  await expect(dialog).toHaveCount(0);
+  await expect(origin).toBeFocused();
+  await expect(page.getByRole("region", { name: "홈", exact: true })).toBeVisible();
 });

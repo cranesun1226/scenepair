@@ -83,17 +83,15 @@ test("인플루언서는 홈에서 시작하고 유료광고 트렌드에서 제
   await expect(home).not.toContainText("최근 24시간");
   await expect(home.getByRole("button", { name: "광고주 탐색", exact: true })).toBeVisible();
   await expectCurrentTab(page, "홈");
-  await expect(home.getByRole("link", { name: "PPL 영상 보기: 합성 홈 PPL 영상" })).toHaveAttribute(
+  await expect(home.getByRole("heading", { name: "최근 PPL 영상" })).toBeVisible();
+  const card = home.locator(".home-card").filter({ hasText: "합성 홈 PPL 영상" });
+  await card.locator(".home-card-open").click();
+  const information = page.getByRole("dialog", { name: "영상 속 광고", exact: true });
+  await expect(information.getByRole("link", { name: /YouTube에서 원본 보기/ })).toHaveAttribute(
     "target",
     "_blank",
   );
-  await expect(home.getByRole("link", { name: "PPL 영상 보기: 합성 홈 PPL 영상" })).toContainText(
-    "YouTube",
-  );
-  await expect(home.getByRole("heading", { name: "최근 PPL 영상" })).toBeVisible();
-  const card = home.locator(".home-card").filter({ hasText: "합성 홈 PPL 영상" });
-  // 썸네일 면을 눌러도 서비스 안에서 광고주 상세가 열리고 새 탭은 열리지 않는다.
-  await card.locator(".home-card-open").click();
+  await information.getByRole("button", { name: `${brand.name} 상세 보기` }).click();
   await expect(page).toHaveURL(new RegExp(`advertiser=${brand.id}`));
   await expect(page.getByRole("dialog", { name: "광고주 상세" })).toBeVisible();
   await page
@@ -101,7 +99,8 @@ test("인플루언서는 홈에서 시작하고 유료광고 트렌드에서 제
     .getByRole("button", { name: "홈으로 돌아가기" })
     .click();
   await expect(page).not.toHaveURL(/advertiser=/);
-  await card.getByRole("button", { name: `${brand.name} 상세 보기` }).click();
+  await card.locator(".home-card-open").click();
+  await information.getByRole("button", { name: `${brand.name} 상세 보기` }).click();
   await expect(page).toHaveURL(new RegExp(`advertiser=${brand.id}`));
   const panel = page.getByRole("dialog", { name: "광고주 상세" });
   await expect(panel.getByRole("button", { name: "홈으로 돌아가기" })).toBeVisible();
@@ -355,23 +354,14 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
   await expect(card).toHaveCount(1);
   await expect(card.locator(".home-card-media img")).toHaveCount(1);
   await expect(card.locator(".discovery-avatar")).toHaveCount(0);
-  await expect(card.getByText("다른 광고주 1곳 보기", { exact: true })).toBeVisible();
-  await expect(card.getByText("인터넷 결합", { exact: true })).toBeVisible();
-  await expect(card.getByText("휴대폰", { exact: true })).toBeVisible();
-  await expect(card.getByRole("button", { name: "QA 세 번째 홍보명 상세 보기" })).toHaveCount(0);
+  await expect(card.getByText("인터넷 결합", { exact: true })).toHaveCount(0);
+  await expect(card.getByText("휴대폰", { exact: true })).toHaveCount(0);
   await card.locator(".home-card-open").click();
-  await expect(card.getByRole("button", { name: `${brand.name} 상세 보기` })).toBeFocused();
-  await expect(card.getByRole("button", { name: "QA 세 번째 홍보명 상세 보기" })).toBeVisible();
+  const information = page.getByRole("dialog", { name: "영상 속 광고", exact: true });
+  await expect(
+    information.getByRole("button", { name: "QA 세 번째 홍보명 상세 보기" }),
+  ).toBeVisible();
   expect(new URL(page.url()).searchParams.has("advertiser")).toBe(false);
-  await card.getByRole("button", { name: `${other.name} 상세 보기` }).click();
-  await expect(page).toHaveURL(new RegExp(`advertiser=${other.id}`));
-  const panel = page.getByRole("dialog", { name: "광고주 상세" });
-  await expect(panel).toContainText("법인이나 가입 기업의 인증을 뜻하지 않아요");
-  await expect(panel.getByRole("link", { name: /공식 사이트/ })).toHaveCount(0);
-  await panel.getByRole("button", { name: "홈으로 돌아가기" }).click();
-  await expect(card.getByRole("button", { name: `${other.name} 상세 보기` })).toBeFocused();
-  await card.getByRole("button", { name: "광고 정보·출처", exact: true }).click();
-  const information = page.getByRole("dialog", { name: "광고 정보·출처", exact: true });
   await expect(
     information.getByRole("link", { name: /영상 설명 · advertiser.example/ }),
   ).toHaveAttribute("href", "https://advertiser.example/internet");
@@ -379,13 +369,17 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
     information.getByRole("link", { name: /제작자 댓글 · advertiser.example/ }),
   ).toHaveAttribute("rel", "noopener noreferrer");
   await information.getByRole("button", { name: "닫기", exact: true }).click();
+  const origin = card.locator(".home-card-open");
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(card.getByRole("button", { name: `${other.name} 상세 보기` })).toBeVisible();
-    await card.getByRole("button", { name: `${other.name} 상세 보기` }).press("Enter");
-    await expect(panel).toContainText(other.name);
+    await origin.click();
+    await information.getByRole("button", { name: `${other.name} 상세 보기` }).click();
+    await expect(page).toHaveURL(new RegExp(`advertiser=${other.id}`));
+    const panel = page.getByRole("dialog", { name: "광고주 상세" });
+    await expect(panel).toContainText("법인이나 가입 기업의 인증을 뜻하지 않아요");
+    await expect(panel.getByRole("link", { name: /공식 사이트/ })).toHaveCount(0);
     await panel.getByRole("button", { name: "홈으로 돌아가기" }).click();
-    await expect(card.getByRole("button", { name: `${other.name} 상세 보기` })).toBeFocused();
+    await expect(origin).toBeFocused();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);
@@ -413,11 +407,12 @@ test("더 보기 뒤 상세를 닫아도 추가 영상과 원래 버튼 초점�
   await expect(home.locator(".home-card")).toHaveCount(9);
   await home.getByRole("button", { name: "PPL 영상 더 보기", exact: true }).click();
   await expect(home.locator(".home-card")).toHaveCount(12);
-  const origin = home
-    .locator(".home-card")
-    .last()
-    .getByRole("button", { name: /상세 보기/ });
+  const origin = home.locator(".home-card").last().locator(".home-card-open");
   await origin.click();
+  await page
+    .getByRole("dialog", { name: "영상 속 광고", exact: true })
+    .getByRole("button", { name: /상세 보기/ })
+    .click();
   await page
     .getByRole("dialog", { name: "광고주 상세" })
     .getByRole("button", { name: "홈으로 돌아가기" })

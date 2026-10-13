@@ -19,6 +19,7 @@ export function AdvertiserSourceLinks({ links }: { links: AdvertiserSourceLink[]
       {valid.map((link) => (
         <li key={link.href}>
           <a
+            className="button quiet advertiser-source-link"
             href={link.href}
             target="_blank"
             rel="noopener noreferrer"
