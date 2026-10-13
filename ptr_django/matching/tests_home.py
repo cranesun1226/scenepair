@@ -1368,16 +1368,37 @@ class HomeTests(TestCase):
         self.assertEqual(len(detail["evidence"]), 1)
         self.assertEqual(set(detail["evidence"][0]["promoted_names"]), {"아정당", "아정당 모바일"})
 
-    def test_active_collection_is_the_home_update_time(self):
-        from automation.models import CollectionJob
+    def test_home_update_time_is_public_receipt_even_when_job_failed(self):
+        import uuid
 
-        job = CollectionJob.objects.create(
-            kind="automatic", status="RUNNING", requested_by=self.operator
-        )
         from django.utils.dateparse import parse_datetime
 
-        updated = parse_datetime(self.client.get("/api/matching/home/").json()["updated_at"])
-        self.assertAlmostEqual(updated.timestamp(), job.updated_at.timestamp(), places=2)
+        from automation.models import CollectionBatch, CollectionJob
+
+        job = CollectionJob.objects.create(
+            kind="automatic", status="FAILED", reason="api_error", requested_by=self.operator
+        )
+        receipt = CollectionBatch.objects.create(
+            job=job, key=uuid.uuid4(), digest="synthetic", counts={"updated_public_videos": 1}
+        )
+        # A later heartbeat and a held/preserved result do not refresh public data.
+        CollectionJob.objects.create(
+            kind="automatic", status="RUNNING", requested_by=self.operator, active_key=None
+        )
+        CollectionBatch.objects.create(
+            job=job, key=uuid.uuid4(), digest="held", counts={"held": 1, "preserved": 1}
+        )
+        for section in ("", "feed"):
+            updated = parse_datetime(
+                self.client.get("/api/matching/home/", {"section": section}).json()["updated_at"]
+            )
+            self.assertAlmostEqual(updated.timestamp(), receipt.received_at.timestamp(), places=2)
+
+    def test_running_collection_without_public_receipt_has_no_update_time(self):
+        from automation.models import CollectionJob
+
+        CollectionJob.objects.create(kind="automatic", status="RUNNING", requested_by=self.operator)
+        self.assertIsNone(self.client.get("/api/matching/home/").json()["updated_at"])
 
     def observed_company(self):
         from automation.models import AutomaticBrand, AutomaticEvidence, VideoSnapshot

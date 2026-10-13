@@ -333,4 +333,17 @@ def uploads_step(
         budget.stats["discovery_steps"] = budget.stats.get("discovery_steps", 0) + 1
         return ""
     except APIError as exc:
+        if exc.reason == "playlistNotFound":
+            # 비공개/삭제된 uploads 한 개가 전체 작업과 다른 채널을 중단하지 않는다.
+            # 이미 수집된 영상·공개 관계는 기존 검증/만료 정책에 맡긴다.
+            page.update(done=True, unavailable=True, api_error=exc.diagnostics)
+            page.pop("retry_at", None)
+            save_scan(store, run, page, cache)
+            meta.update(playlist_id=None, next_at=(utcnow() + timedelta(days=1)).isoformat())
+            cache.set(
+                "channel:" + page["channel_id"],
+                meta,
+                expires=datetime.fromisoformat(meta["fetched_at"]) + timedelta(days=30),
+            )
+            return ""
         return failed_page(page, exc, store, run, cache)

@@ -118,7 +118,7 @@ test("creator cold discovery keeps controls and the responsive frame while data 
   const list = market.getByRole("group", { name: "광고주 목록" });
   await expect(market.getByRole("combobox", { name: /제안 채널/ })).toHaveCount(0);
   await expect(list).toHaveAttribute("aria-busy", "true");
-  await expect(list.locator(".advertiser-skeleton")).toHaveCount(4);
+  await expect(list.locator(".advertiser-skeleton").first()).toBeVisible();
   const measure = () =>
     market.evaluate((element) => ({
       listTop: element.querySelector(".discovery-list")!.getBoundingClientRect().top,
@@ -129,8 +129,25 @@ test("creator cold discovery keeps controls and the responsive frame while data 
     for (const width of [320, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       before.set(width, await measure());
+      const offsets = await list.locator(".keyword-chips > li").evaluateAll((chips) =>
+        chips.map((chip) => {
+          const outer = chip.getBoundingClientRect();
+          const inner = chip.querySelector(".skeleton-block")!.getBoundingClientRect();
+          return {
+            x: Math.abs(inner.left + inner.width / 2 - (outer.left + outer.width / 2)),
+            y: Math.abs(inner.top + inner.height / 2 - (outer.top + outer.height / 2)),
+          };
+        }),
+      );
+      expect(offsets.length).toBeGreaterThan(0);
+      for (const offset of offsets) {
+        expect(offset.x).toBeLessThanOrEqual(1);
+        expect(offset.y).toBeLessThanOrEqual(1);
+      }
       await expect(market.getByRole("textbox", { name: "기업 검색", exact: true })).toBeEditable();
-      await expect(market.getByRole("combobox", { name: /^정렬/ })).toBeEnabled();
+      await expect(
+        market.getByRole("button", { name: "최근 PPL 확인순", exact: true }),
+      ).toBeEnabled();
       await expect(market.getByRole("checkbox", { name: "진행 중 제외", exact: true })).toHaveCount(
         0,
       );

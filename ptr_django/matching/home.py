@@ -58,17 +58,22 @@ def visible_briefs(user, entry_ids):
 
 
 def last_collection():
-    from automation.models import CollectionJob
+    from automation.models import CollectionBatch
 
-    job = (
-        CollectionJob.objects.filter(
-            kind="automatic", status__in=["RUNNING", "COMPLETE", "PARTIAL"]
+    receipt = (
+        CollectionBatch.objects.filter(job__kind="automatic")
+        .filter(
+            Q(counts__newly_public_videos__gt=0)
+            | Q(counts__updated_public_videos__gt=0)
+            | Q(counts__videos__gt=0)
         )
-        .order_by("-updated_at")
-        .only("updated_at")
+        .order_by("-received_at")
+        .only("received_at")
         .first()
     )
-    return job.updated_at if job else None
+    # 작업의 heartbeat/종료 상태와 공개 데이터 반영은 별개다.
+    # 결과 반영 후 작업이 실패해도 이미 접수된 갱신 시각을 유지한다.
+    return receipt.received_at if receipt else None
 
 
 def feed_evidence(entries=None):

@@ -161,3 +161,59 @@ def test_existing_recent_scan_does_not_skip_required_90_day_backfill(tmp_path):
         assert cache.get("channel-intake:v1")[0]["scope"] == "backfill"
         assert remote.post.call_args.args[0] == "channel-candidates"
         assert not store.job(run["id"], f"uploads:{CHANNEL}:backfill:initial:90")["done"]
+
+
+def test_missing_uploads_playlist_skips_one_channel_and_continues_without_erasing_history(tmp_path):
+    healthy = "UC" + "2" * 22
+    with Store(tmp_path) as store:
+        run, budget, cache = setup(store)
+        now = utcnow().isoformat()
+        for channel in (CHANNEL, healthy):
+            cache.set(
+                "channel:" + channel,
+                {
+                    "id": channel,
+                    "fetched_at": now,
+                    "playlist_id": "playlist-" + channel,
+                    "next_at": now,
+                },
+            )
+        retained = {"video_id": VIDEO, "fetched_at": now, "title": "existing synthetic result"}
+        store.save_video(retained)
+        store.connection.execute(
+            "INSERT INTO llm_calls VALUES ('prior','fingerprint','{}',?)", (now,)
+        )
+        store.connection.commit()
+        raw, remote = Mock(), Mock()
+        incoming = [
+            {"channel_id": CHANNEL, "token": "one"},
+            {"channel_id": healthy, "token": "two"},
+        ]
+
+        def response(op, body):
+            if op == "channel-candidates":
+                rows = incoming[:]
+                incoming.clear()
+                return {"channels": rows}
+            return {}
+
+        remote.post.side_effect = response
+        raw.playlistItems.return_value.list.return_value.execute.side_effect = [
+            HttpError(
+                httplib2.Response({"status": "404"}),
+                json.dumps({"error": {"errors": [{"reason": "playlistNotFound"}]}}).encode(),
+            ),
+            {"items": []},
+        ]
+        client = LimitedClient(raw, budget)
+        assert collect_candidates(store, run, remote, JOB, client, budget, cache) == ""
+        assert remote.post.call_args.args[1]["state"] == "unavailable"
+        page = store.job(run["id"], f"uploads:{CHANNEL}:backfill:initial:90")
+        assert page["done"] and page["api_error"]["reason"] == "playlistNotFound"
+        assert cache.get("channel:" + CHANNEL)["playlist_id"] is None
+        assert collect_candidates(store, run, remote, JOB, client, budget, cache) == ""
+        assert remote.post.call_args.args[1]["state"] == "complete"
+        assert cache.get("channel-intake:v1") == []
+        assert store.video(VIDEO) == retained
+        assert store.connection.execute("SELECT count(*) FROM llm_calls").fetchone()[0] == 1
+        raw.videos.assert_not_called()

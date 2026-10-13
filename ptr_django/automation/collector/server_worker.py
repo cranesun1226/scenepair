@@ -263,6 +263,8 @@ def process(
                     status, reason, interrupted = "PARTIAL", "network_error", True
                 except APIError as exc:
                     status, reason = _api_failure_outcome(exc)
+                    # APIError는 허용된 오류 코드만 보관한다. URL/키/원문은 출력하지 않는다.
+                    print(json.dumps({"stage": "youtube", **exc.diagnostics}), flush=True)
             remote.post(
                 "finish",
                 {
