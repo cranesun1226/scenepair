@@ -60,6 +60,40 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+test("광고주 상세 실패는 홈 피드를 다시 읽지 않고 상세만 재시도한다", async ({ page }) => {
+  const { video, feed, analysis } = await fixture(page);
+  let feedCalls = 0;
+  let detailCalls = 0;
+  await page.route("**/api/matching/home/**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/topics/")) return route.fulfill({ json: { categories: [] } });
+    if (url.searchParams.get("section") === "feed") {
+      feedCalls++;
+      return route.fulfill({ json: feed });
+    }
+    return route.fulfill({ json: analysis });
+  });
+  await page.route(`**/api/matching/advertisers/${video.advertiser.id}/`, (route) => {
+    detailCalls++;
+    return detailCalls === 1
+      ? route.fulfill({ status: 503, json: { error: "상세 조회 실패" } })
+      : route.fulfill({ json: { advertiser: video.advertiser } });
+  });
+  await page.goto(`${creatorUrl}/console`);
+  await page
+    .locator(".home-card")
+    .getByRole("button", { name: `${video.advertiser.name} 상세 보기`, exact: true })
+    .click();
+  const detail = page.getByRole("dialog", { name: "광고주 상세", exact: true });
+  await expect(detail.getByRole("alert")).toBeVisible();
+  const previousFeedCalls = feedCalls;
+  await detail.getByRole("button", { name: "다시 불러오기", exact: true }).click();
+  await expect(detail.getByRole("alert")).toHaveCount(0);
+  await expect(detail.getByText(video.advertiser.name, { exact: true })).toBeVisible();
+  expect(detailCalls).toBe(2);
+  expect(feedCalls).toBe(previousFeedCalls);
+});
+
 test("필터 진입은 선택 영상을 먼저 표시하고 닫힌 모바일 분석은 요청하지 않는다", async ({
   page,
 }, info) => {

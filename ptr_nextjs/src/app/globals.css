@@ -462,7 +462,7 @@
 }
 .directory-card-head h3 a:hover {
   color: var(--action);
-  text-decoration: underline;
+  text-decoration: none;
 }
 .directory-card-head h3 a::after {
   content: "";
@@ -1037,13 +1037,27 @@ button:disabled {
   font-weight: 600;
 }
 .inline-action {
-  background: none;
-  border: 0;
-  color: var(--action);
-  padding: 4px;
-  text-decoration: underline;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--neutral-soft);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 550;
+  text-decoration: none;
   cursor: pointer;
   min-height: 44px;
+}
+.inline-action:hover:not(:disabled) {
+  background: var(--selection);
+}
+.inline-action:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 @media (min-width: 800px) {
   .role-entry {
@@ -3330,7 +3344,11 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--muted);
   font-size: 12px;
   cursor: pointer;
-  text-decoration: underline;
+  text-decoration: none;
+  min-height: var(--control-height);
+  padding: 8px 16px;
+  border-radius: var(--radius-md);
+  background: var(--neutral-soft);
 }
 .room-older:hover {
   color: var(--action);

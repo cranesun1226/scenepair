@@ -150,7 +150,7 @@ export function DisclosureSummary({ children }: { children: ReactNode }) {
   );
 }
 
-/** Esc로 닫히는 공용 모달. 폼 유실을 막기 위해 오버레이 클릭으로는 닫지 않는다. */
+/** Esc로 닫히는 공용 모달. 배경 클릭 닫기는 읽기 전용 화면에서 명시적으로 활성화한다. */
 export function Modal({
   title,
   onClose,
@@ -162,18 +162,21 @@ export function Modal({
   onSaveDraft,
   returnFocus,
   standalone = false,
+  dismissOnBackdrop = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   variant?: "center" | "sheet" | "task";
   standalone?: boolean;
+  dismissOnBackdrop?: boolean;
   busy?: boolean;
   dirty?: boolean;
   allowNavigation?: boolean;
   onSaveDraft?: () => Promise<boolean>;
   returnFocus?: () => HTMLElement | null;
 }) {
+  const backdropPressed = useRef(false);
   const contextPanel = useContext(PanelContext);
   const panel = standalone || variant === "task" ? null : contextPanel;
   const focusTarget = useRef(returnFocus);
@@ -266,6 +269,17 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        onPointerDown={(event) => {
+          backdropPressed.current = event.target === event.currentTarget && event.button === 0;
+        }}
+        onPointerCancel={() => {
+          backdropPressed.current = false;
+        }}
+        onClick={(event) => {
+          const outside = backdropPressed.current && event.target === event.currentTarget;
+          backdropPressed.current = false;
+          if (dismissOnBackdrop && !busy && outside) close();
+        }}
         onCancel={(event) => {
           event.stopPropagation();
           event.preventDefault();

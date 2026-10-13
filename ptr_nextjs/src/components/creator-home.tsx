@@ -417,7 +417,10 @@ export function CreatorHome({
       {error ? (
         <p className="notice" role="alert">
           {error}{" "}
-          <button className="inline-action" onClick={() => setRetry((value) => value + 1)}>
+          <button
+            className="button quiet home-utility-action"
+            onClick={() => setRetry((value) => value + 1)}
+          >
             다시 불러오기
           </button>
         </p>
@@ -441,7 +444,11 @@ export function CreatorHome({
             </span>
           ) : null}
           {filter.q || filter.topic ? (
-            <button className="inline-action" type="button" onClick={() => applyFilter("", "")}>
+            <button
+              className="button quiet home-utility-action"
+              type="button"
+              onClick={() => applyFilter("", "")}
+            >
               전체 영상 보기
             </button>
           ) : null}
@@ -450,7 +457,7 @@ export function CreatorHome({
           <p className="notice" role="alert">
             {videosError}{" "}
             <button
-              className="inline-action"
+              className="button quiet home-utility-action"
               onClick={() => {
                 setVideosLoading(true);
                 setVideosRetry((value) => value + 1);
@@ -569,7 +576,10 @@ export function CreatorHome({
         {!selected ? null : detailError ? (
           <p role="alert">
             {detailError}{" "}
-            <button className="inline-action" onClick={() => setDetailRetry((value) => value + 1)}>
+            <button
+              className="button quiet home-utility-action"
+              onClick={() => setDetailRetry((value) => value + 1)}
+            >
               다시 불러오기
             </button>
           </p>
