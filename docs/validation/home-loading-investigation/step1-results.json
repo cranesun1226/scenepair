@@ -1,0 +1,74 @@
+{
+  "date": "2026-10-13",
+  "baseline_sha": "0677a7dfcdb6c51629e77b5c581499c2fce8d83e",
+  "ppl_py_sha256": "bdff1f801a26d310c90dcd4bb6d8b3aac43890269f72a4c0740cd60cab9b4eb6",
+  "method": "Production PostgreSQL REPEATABLE READ READ ONLY; unsaved User(pk=-1); direct old/new video_membership_plan calls; no application cache or production mutation. One sample per version and case; excludes HTTP, authentication, browser, and cache overhead.",
+  "cases": [
+    {
+      "query": "",
+      "topic": "",
+      "before_ms": 1001.08,
+      "after_ms": 951.52,
+      "total": 28378,
+      "page_offsets": [
+        0,
+        9,
+        28369,
+        28378
+      ],
+      "same_membership": true,
+      "same_pages": true
+    },
+    {
+      "query": "",
+      "topic": "category:beauty",
+      "before_ms": 6797.25,
+      "after_ms": 1061.76,
+      "total": 1648,
+      "page_offsets": [
+        0,
+        9,
+        1639,
+        1648
+      ],
+      "same_membership": true,
+      "same_pages": true
+    },
+    {
+      "query": "선크림",
+      "topic": "",
+      "before_ms": 3001.11,
+      "after_ms": 1368.13,
+      "total": 472,
+      "page_offsets": [
+        0,
+        9,
+        463,
+        472
+      ],
+      "same_membership": true,
+      "same_pages": true
+    },
+    {
+      "query": "선크림",
+      "topic": "category:beauty",
+      "before_ms": 5836.54,
+      "after_ms": 1698.77,
+      "total": 460,
+      "page_offsets": [
+        0,
+        9,
+        451,
+        460
+      ],
+      "same_membership": true,
+      "same_pages": true
+    }
+  ],
+  "validation": {
+    "command": "just test-backend matching.tests_home matching.tests_discovery --files matching/ppl.py matching/tests_home.py",
+    "tests_passed": 68,
+    "static_checks_passed": true,
+    "metrics": "/tmp/porturun-check-_qryzmyy/timings.jsonl"
+  }
+}

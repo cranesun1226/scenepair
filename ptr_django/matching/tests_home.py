@@ -896,6 +896,61 @@ class HomeTests(TestCase):
         self.assertEqual(result["videos"][0]["video_id"], "PLANVID0001")
         self.assertEqual(len(result["videos"][0]["advertisers"]), 2)
 
+    def test_membership_filters_keep_latest_relations_and_undated_videos(self):
+        from django.db.models import Q
+
+        from .home import feed_evidence, home_entries
+        from .ppl import current_video_page_ids, video_membership_plan, video_page_plan
+
+        search, search_rows = self.company(
+            "검색 일치", [(f"WINDOW{i:05d}", "채널", self.today) for i in (1, 2)]
+        )
+        topic, topic_rows = self.company(
+            "분야 일치", [(f"WINDOW{i:05d}", "채널", self.today) for i in (1, 3)]
+        )
+        _, neutral_rows = self.company(
+            "다른 관계", [(f"WINDOW{i:05d}", "채널", self.today) for i in (1, 2, 4)]
+        )
+        CompanyAdvertisingEvidence.objects.filter(pk=search_rows[0].pk).update(
+            published_on=self.today - timedelta(days=5)
+        )
+        CompanyAdvertisingEvidence.objects.filter(
+            pk__in=[topic_rows[0].pk, search_rows[1].pk, neutral_rows[1].pk]
+        ).update(published_on=None)
+        evidence = feed_evidence(home_entries(self.user))
+        expected_relations = {
+            1: {neutral_rows[0].pk},
+            2: {search_rows[1].pk, neutral_rows[1].pk},
+            3: {topic_rows[1].pk},
+            4: {neutral_rows[2].pk},
+        }
+        search_match = Q(entry_id=search.pk)
+        topic_match = Q(entry_id=topic.pk)
+        for matches, selected in (
+            ({}, {1, 2, 3, 4}),
+            ({"search_match": search_match}, {1, 2}),
+            ({"topic_match": topic_match}, {1, 3}),
+            ({"search_match": search_match, "topic_match": topic_match}, {1}),
+            ({"search_match": Q(pk__in=[])}, set()),
+        ):
+            with self.subTest(matches=matches):
+                plan = video_membership_plan(evidence, matches=matches)
+                self.assertEqual(plan["total"], len(selected))
+                self.assertEqual(
+                    {pk for bucket in plan["buckets"] for pk in bucket["relations"]},
+                    set().union(*(expected_relations[index] for index in selected)),
+                )
+                for offset in range(len(selected) + 1):
+                    expected = video_page_plan(evidence, matches=matches, offset=offset, limit=1)
+                    self.assertEqual(
+                        current_video_page_ids(plan, offset=offset, limit=1),
+                        expected["video_ids"],
+                    )
+                if 2 in selected:
+                    self.assertEqual(plan["buckets"][-1]["size"], 1)
+                    self.assertEqual(set(plan["buckets"][-1]["relations"]), expected_relations[2])
+        self.assertEqual(video_membership_plan(evidence.none()), {"total": 0, "buckets": []})
+
     def test_search_and_topic_can_match_different_public_relations_of_one_video(self):
         entry, automatic = self.observed_company()
         automatic.product = "선크림"
