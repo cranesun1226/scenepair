@@ -84,3 +84,44 @@ def test_ready_lookup_decodes_only_selected_payloads(tmp_path, monkeypatch):
         monkeypatch.setattr(module.json, "loads", loads)
         assert len(store.ready_jobs(run["id"], "analysis")) == 64
         assert count == 64
+
+
+def test_ready_results_and_receipts_precede_new_work_after_cursor_passed(tmp_path):
+    with Store(tmp_path) as store:
+        run = queue(store, 3)
+        run.update(queue_cursor=3, queue_highwater=3, queue_visits=1)
+        page = store.job(run["id"], "analysis:0")
+        page["analysis_result_ready"] = True
+        store.save_job(run["id"], page)
+        receipt = store.job(run["id"], "analysis:1")
+        receipt["outbox"] = {"key": "existing-receipt"}
+        store.save_job(run["id"], receipt)
+        for index in range(10):
+            store.save_job(
+                run["id"], {"key": f"analysis:new{index}", "records": [{}], "done": False}
+            )
+        assert store.next_analysis(run)["key"] == "analysis:0"
+        assert store.next_analysis(run, excluded=("analysis:0",))["key"] == "analysis:1"
+        assert store.job(run["id"], "analysis:1")["outbox"] == {"key": "existing-receipt"}
+
+
+def test_restart_prioritizes_previously_staged_result_without_recreating_calls(tmp_path):
+    from automation.collector.automatic_worker import AutomaticCache
+
+    with Store(tmp_path) as store:
+        run = queue(store, 2)
+        run.update(queue_cursor=2, queue_highwater=2, queue_visits=1)
+        old = store.job(run["id"], "analysis:0")
+        old["analysis_fingerprint"] = "completed-source"
+        store.save_job(run["id"], old)
+        cache = AutomaticCache(store)
+        cache.set("llm-outcome:completed-source", {"call_id": "existing-call", "value": "result"})
+        store.save_run(run)
+    with Store(tmp_path) as store:
+        run = store.get_run(run["id"])
+        store.index_jobs(run["id"])
+        assert store.next_analysis(run)["key"] == "analysis:0"
+        assert store.connection.execute("SELECT count(*) FROM llm_calls").fetchone()[0] == 0
+        assert (
+            AutomaticCache(store).get("llm-outcome:completed-source")["call_id"] == "existing-call"
+        )

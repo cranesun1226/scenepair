@@ -135,6 +135,7 @@ def test_unknown_batch_create_is_queried_and_unordered_results_are_applied_once(
         )
         assert all(v["estimated_cost"]["multiplier"] == "0.5" for v in measurements)
         assert all(ledger.dispatches(f"fingerprint{i}") == 1 for i in range(2))
+        assert all(store.job(queue.run_id, f"page{i}")["analysis_result_ready"] for i in range(2))
 
 
 def test_partial_expired_batch_does_not_recharge_missing_response(tmp_path, monkeypatch):
