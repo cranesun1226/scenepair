@@ -48,15 +48,12 @@ export function discoveryTabPath(tab: string, search: string, channelId = "") {
   }
   if (tab !== "market") return "";
   const filters = readAdvertiserParams(params);
-  if (filters.videos)
-    return `matching/videos/?${new URLSearchParams({ q: filters.keyword, limit: "20", offset: String((filters.page - 1) * 20) })}`;
   const query = new URLSearchParams({
     keyword: filters.keyword,
     ordering: filters.sort,
     limit: "20",
     offset: String((filters.page - 1) * 20),
   });
-  if (filters.hideContacted) query.set("hide_contacted", "1");
   if (channelId) query.set("channel_id", channelId);
   return `matching/advertisers/?${query}`;
 }

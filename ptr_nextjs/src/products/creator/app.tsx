@@ -377,8 +377,6 @@ export function CreatorApp({
   const prefetchedPanel = useRef("");
   useEffect(() => {
     if (!session?.user || !session.verified || needsSignupCompletion(session) || connecting) return;
-    const videos = new URLSearchParams(window.location.search).get("show") === "videos";
-    if (tab === "market" && !videos && !channelsReady) return;
     const channelId = effectiveDiscoveryChannelId(channels, selected, window.location.search);
     const path = discoveryTabPath(tab, window.location.search, channelId);
     const key = JSON.stringify([session.csrf_token, path]);

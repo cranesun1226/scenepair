@@ -32,8 +32,12 @@ async function preparePitch(page: Page) {
   await page.goto(`${creatorUrl}/?tab=market`);
   const row = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
   await expect(row).toBeVisible();
-  await row.getByRole("button", { name: "제안하기", exact: true }).click();
-  return page.getByRole("dialog", { name: /역제안/ });
+  await row.getByRole("button", { name: "상세 보기", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "광고주 상세", exact: true })
+    .getByRole("button", { name: "이 광고주에게 제안하기", exact: true })
+    .click();
+  return page.getByRole("dialog", { name: /에 제안하기/ });
 }
 
 async function fillPitch(page: Page) {
@@ -63,16 +67,13 @@ test("advertiser discovery shows external links without company expansion", asyn
   await expect(row.getByRole("button", { name: /기업 보기|기업 접기/ })).toHaveCount(0);
   // 공식 사이트는 행이 아니라 상세 패널에서 새 탭으로 연다.
   await expect(row.getByRole("link", { name: /공식 사이트/ })).toHaveCount(0);
-  await row.getByRole("button", { name: /상세 보기/ }).click();
+  await row.locator(".advertiser-name").click();
   await expect(
     page.getByRole("dialog", { name: "광고주 상세" }).getByRole("link", { name: /공식 사이트/ }),
   ).toHaveAttribute("target", "_blank");
   if (await page.getByRole("button", { name: "광고주 상세 닫기" }).isVisible())
     await page.getByRole("button", { name: "광고주 상세 닫기" }).click();
-  const filter = page.getByRole("button", { name: "필터", exact: true });
-  if (await filter.isVisible()) await filter.click();
-  await page.getByRole("button", { name: "진행 중 제외 안내" }).click();
-  await expect(page.getByRole("tooltip")).toContainText("내 계정의 모든 채널");
+  await expect(page.getByRole("button", { name: "진행 중 제외 안내" })).toHaveCount(0);
 });
 
 test("reverse pitch receives without claiming delivery and leaves channel prices unchanged", async ({
@@ -183,11 +184,11 @@ test("advertiser rows remain readable with keyboard, reduced motion and high con
   await page.goto(`${creatorUrl}/?tab=market`);
   await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" });
   const row = page.locator(".advertiser-row").first();
-  const action = row.getByRole("button", { name: /제안하기|대화 이어가기/ });
+  const action = row.locator(".discovery-actions button");
   await expect(action).toBeEnabled();
   // 공식 사이트는 상세 패널로 옮겼다. 행은 이름(상세) → 대표 영상 → 제안 순서로 이동한다.
   await expect(row.getByRole("link", { name: "공식 사이트" })).toHaveCount(0);
-  const details = row.getByRole("button", { name: /상세 보기/ });
+  const details = row.locator(".advertiser-name");
   await details.focus();
   await expect(details).toBeFocused();
   for (let step = 0; step < 2; step += 1) {
@@ -331,7 +332,7 @@ test("역제안 폼은 실제 너비에 따라 2열·1열로 배치한다", asyn
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const form = dialog.locator(".creator-proposal");
-    const type = dialog.getByRole("combobox");
+    const type = form.getByRole("combobox");
     const fee = dialog.getByLabel("희망 보수", { exact: true });
     await expect(fee).not.toHaveValue("");
     const formBox = (await form.boundingBox())!;
@@ -452,50 +453,33 @@ test("외부 링크는 최신 영상·누락 정보·안전하지 않은 주소�
   );
   await page.goto(`${creatorUrl}/?tab=market`);
   const latest = page.locator(".advertiser-row").filter({ hasText: "QA 조사 브랜드" });
-  // 최신 YouTube PPL 하나만 썸네일 링크로 보이고, 공식 사이트는 상세 패널에서 연다.
-  const thumbnail = latest.getByRole("link", {
-    name: `PPL 영상 보기: ${longTitle}`,
-    exact: true,
-  });
-  await expect(thumbnail).toBeVisible();
-  await expect(latest.getByRole("link")).toHaveCount(1);
+  // 목록은 광고주 소개에 집중하고 영상 링크는 상세에서만 제공한다.
+  await expect(latest.getByRole("link")).toHaveCount(0);
   await expect(latest.locator(".advertiser-products")).toHaveText(description);
-  // main의 현재 목록은 기업 로고 대신 이름과 PPL 영상으로 식별한다.
-  await expect(latest.locator(".discovery-avatar")).toHaveCount(0);
-  // 공개의 의미는 목록 위에서 한 번만 안내하고 행마다 반복하지 않는다.
-  await expect(page.locator(".advertiser-notice")).toHaveCount(1);
-  await expect(latest).not.toContainText("협업 의사·모집·가입 여부 미확인");
-  const missing = page.locator(".advertiser-row").filter({ hasText: "게시일·제목 없는 기업" });
-  await expect(
-    missing.getByRole("link", { name: "PPL 영상 보기: YouTube 영상", exact: true }),
-  ).toBeVisible();
-  await expect(missing.getByRole("link")).toHaveCount(1);
+  await expect(page.locator(".advertiser-notice")).toHaveCount(0);
   const siteOnly = page.locator(".advertiser-row").filter({ hasText: "사이트만 있는 기업" });
-  await expect(siteOnly.getByRole("link")).toHaveCount(0);
   await expect(siteOnly).toContainText("PPL 이력 확인 전");
+  for (const advertiser of rows) {
+    await page.route(`**/api/matching/advertisers/${advertiser.id}/`, (route) =>
+      route.fulfill({ json: { advertiser } }),
+    );
+  }
+  await latest.getByRole("button", { name: "상세 보기", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "광고주 상세", exact: true });
   await expect(
-    page.locator(".advertiser-row").filter({ hasText: "유효한 링크 없는 기업" }).getByRole("link"),
-  ).toHaveCount(0);
+    panel.getByRole("link", { name: `PPL 영상 보기: ${longTitle}`, exact: true }),
+  ).toBeVisible();
+  await expect(panel.getByRole("link", { name: "잘못된 주소", exact: true })).toHaveCount(0);
+  await panel.getByRole("button", { name: "목록으로 돌아가기" }).click();
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
+    const avatar = latest.locator(".discovery-avatar");
+    if (await avatar.isVisible())
+      await expect(avatar).toHaveAttribute("data-image-state", "fallback");
+    await expect(latest.getByRole("button", { name: "상세 보기", exact: true })).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThanOrEqual(1);
-    const action = (await latest
-      .getByRole("button", { name: "제안하기", exact: true })
-      .boundingBox())!;
-    const row = (await latest.boundingBox())!;
-    expect(action.x).toBeGreaterThanOrEqual(row.x);
-    expect(action.x + action.width).toBeLessThanOrEqual(row.x + row.width);
-    expect(action.y).toBeGreaterThanOrEqual(row.y);
-    expect(action.y + action.height).toBeLessThanOrEqual(row.y + row.height);
-    const media = (await thumbnail.boundingBox())!;
-    expect(
-      action.x + action.width <= media.x + 1 ||
-        media.x + media.width <= action.x + 1 ||
-        action.y + action.height <= media.y + 1 ||
-        media.y + media.height <= action.y + 1,
-    ).toBe(true);
   }
 });
 
@@ -554,11 +538,8 @@ test("대화에서 돌아오면 탐색 검색·페이지·스크롤을 복원한
     "QA",
   );
   await expect.poll(async () => Math.abs((await scrollTop()) - top)).toBeLessThanOrEqual(2);
-  const filter = page.getByRole("button", { name: "필터", exact: true });
-  if (await filter.isVisible()) await filter.click();
-  await expect(page.getByRole("checkbox", { name: "진행 중 제외", exact: true })).toBeChecked();
-  if (await filter.isVisible())
-    await page.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "진행 중 제외", exact: true })).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).searchParams.has("hide")).toBe(false);
   await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("2");
   await page.goBack();
   await expect.poll(() => new URL(page.url()).searchParams.has("page")).toBe(false);
@@ -640,6 +621,8 @@ for (const role of ["creator", "business"] as const) {
   test(`${role}: 열린 콘솔의 동의 철회는 현재 문서에서 차단하고 새로고침 후에도 명시적 동의만 저장한다`, async ({
     page,
   }) => {
+    // Periodic revalidation may take 35 seconds; allow the flow and fixture cleanup too.
+    test.setTimeout(60000);
     await (role === "creator" ? creatorLogin(page) : businessLogin(page));
     // 이미 열린 콘솔의 복귀 위치를 검사하므로 초기 채널 URL 설정까지 기다린다.
     await page.waitForLoadState("networkidle");
@@ -696,6 +679,7 @@ for (const role of ["creator", "business"] as const) {
 test("creator: 동의 재확인 실패는 이전 콘솔을 숨기고 실제 문서 조회를 재시도한다", async ({
   page,
 }) => {
+  test.setTimeout(60000);
   await creatorLogin(page);
   const session = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
   const terms = session.legal_state.documents.terms;

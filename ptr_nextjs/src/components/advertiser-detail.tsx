@@ -96,11 +96,13 @@ export function AdvertiserDetail({
       {company.products && company.products !== company.description ? (
         <p className="small-muted">{company.products}</p>
       ) : null}
-      <section aria-label="전달 방식" className="advertiser-delivery">
-        <h3>전달 방식</h3>
-        <p>{deliverySentence(company)}</p>
-      </section>
+      <AdvertiserHistory key={company.id} evidence={company.evidence} />
       <div className="advertiser-detail-actions">
+        <section aria-label="전달 방식" className="advertiser-delivery">
+          <h3>전달 방식</h3>
+          <p>{deliverySentence(company)}</p>
+        </section>
+
         <button type="button" className="button primary" disabled={disabled} onClick={onAct}>
           {company.contact_thread ? "대화 이어가기" : "이 광고주에게 제안하기"}
         </button>
@@ -108,7 +110,6 @@ export function AdvertiserDetail({
           {backLabel}
         </button>
       </div>
-      <AdvertiserHistory key={company.id} evidence={company.evidence} />
     </div>
   );
 }

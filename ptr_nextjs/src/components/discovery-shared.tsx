@@ -42,20 +42,28 @@ export function saveDiscoveryPosition(expanded = "") {
   if (positions.size > 30) positions.delete(positions.keys().next().value!);
 }
 export function useDiscoveryPosition(loading: boolean, setExpanded?: (id: string) => void) {
-  const restored = useRef(false);
+  const restored = useRef("");
+  const key = typeof window === "undefined" ? "" : locationKey();
   useLayoutEffect(() => {
-    if (loading || restored.current) return;
-    restored.current = true;
-    const saved = positions.get(locationKey());
+    if (loading) {
+      // A late channel lookup can replace restored rows with placeholders at the
+      // same URL. Their shorter height clamps scrollTop, so restore again when ready.
+      restored.current = "";
+      return;
+    }
+    if (restored.current === key) return;
+    const saved = positions.get(key);
     if (!saved) return;
     setExpanded?.(saved.expanded);
     const frame = requestAnimationFrame(() => {
       const host = discoveryScrollHost();
       if (host) host.scrollTo({ top: saved.top, behavior: "instant" });
       else window.scrollTo({ top: saved.top, behavior: "instant" });
+      // 채널 조회로 요청이 바뀌어 예약이 취소되면 다음 준비 시점에 다시 복원한다.
+      restored.current = key;
     });
     return () => cancelAnimationFrame(frame);
-  }, [loading, setExpanded]);
+  }, [loading, setExpanded, key]);
 }
 export function useDiscoveryFilters(
   orderings: { value: string; label: string }[],

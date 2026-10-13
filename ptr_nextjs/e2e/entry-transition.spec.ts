@@ -35,23 +35,26 @@ for (const width of [390, 1440]) {
       await expect(
         page.locator(".console-mininav:visible, .console-nav:visible").first(),
       ).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "기업 검색" })).toBeEnabled();
+      await expect(page.locator(".advertiser-row").first()).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "제안할 채널을 확인" })).toHaveCount(
+        0,
+      );
+      await page
+        .locator(".advertiser-row")
+        .filter({ hasText: "QA 조사 브랜드" })
+        .getByRole("button", { name: "상세 보기", exact: true })
+        .click();
+      await page
+        .getByRole("dialog", { name: "광고주 상세", exact: true })
+        .getByRole("button", { name: "이 광고주에게 제안하기", exact: true })
+        .click();
       await expect(
         page.getByRole("status").filter({ hasText: "제안할 채널을 확인" }),
       ).toBeVisible();
       await expect(
-        page.locator(".console-content:visible .discovery-count:visible").first(),
-      ).not.toContainText("불러오");
-      await expect(
-        page.locator(".console-content:visible .discovery-count:visible .loading-count:visible"),
-      ).toHaveCount(0);
-      await expect(
         page.getByRole("button", { name: "YouTube 채널 연결", exact: true }),
       ).toHaveCount(0);
-      await expect(
-        page
-          .locator('.console-content:visible input[placeholder="기업명·사업·제품 검색"]:visible')
-          .first(),
-      ).toBeEnabled();
     } finally {
       release();
     }
@@ -93,16 +96,18 @@ test("채널 조회 실패는 탐색을 막지 않고 다시 조회할 수 있�
       : route.continue();
   });
   await page.goto(`${creatorUrl}/?tab=market`);
+  await expect(page.getByRole("textbox", { name: "기업 검색" })).toBeEnabled();
+  await page
+    .locator(".advertiser-row")
+    .filter({ hasText: "QA 조사 브랜드" })
+    .getByRole("button", { name: "상세 보기", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "광고주 상세", exact: true })
+    .getByRole("button", { name: "이 광고주에게 제안하기", exact: true })
+    .click();
   const retry = page.getByRole("button", { name: "채널 다시 불러오기", exact: true });
   await expect(retry).toBeVisible();
-  await expect(
-    page
-      .locator('.console-content:visible input[placeholder="기업명·사업·제품 검색"]:visible')
-      .first(),
-  ).toBeEnabled();
-  await expect(
-    page.locator(".console-content:visible .discovery-count:visible .loading-count:visible"),
-  ).toHaveCount(0);
   failing = false;
   await retry.click();
   await expect(retry).toHaveCount(0);
@@ -150,11 +155,7 @@ test("필수 동의 복구 후 같은 문서에서 서버 확인을 거쳐 콘�
   await creatorLogin(page);
   // 서버 HTML이 보이는 것만으로는 이벤트 처리기가 준비됐다고 판단하지 않는다.
   await page.getByRole("button", { name: "탐색", exact: true }).click();
-  await expect(
-    page
-      .locator('.console-content:visible input[placeholder="기업명·사업·제품 검색"]:visible')
-      .first(),
-  ).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "기업 검색", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "채팅", exact: true }).click();
   const me = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
   let reads = 0;
