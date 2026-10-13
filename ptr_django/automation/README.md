@@ -24,7 +24,7 @@ just check-automation
 | `RESEARCH_ANALYSIS_CONCURRENCY` | 실시간 판정 동시성 |
 | `RESEARCH_BATCH_ENABLED`, `RESEARCH_BATCH_SIZE` | 24시간 이전 영상의 최초·보정 판정 Batch 대기열 |
 
-기본 발굴은 최근 90일·한국어·조회수 하한 0·유료 프로모션 표시 영상이다. 알려진 채널의 uploads 확보와 검색, 원문 갱신, 판정 대기열을 분리한다. 실제 관계는 설명·작성 채널이 확인된 제작자 댓글과 제한된 명시적 유료광고 제목으로 판단하며 원문 밖의 회사·별칭·URL을 만들지 않는다. 언어 불확실·광고주 미식별 영상은 확보와 공개를 구분해 보존한다. [누락 복구 방식과 개선 전후 검증](../../docs/validation/youtube-paid-recovery/README.md)을 참고한다.
+기본 발굴은 최근 90일·한국어·조회수 하한 0·유료 프로모션 표시 영상이다. 알려진 채널의 uploads 확보와 검색, 원문 갱신, 판정 대기열을 분리한다. 실제 관계는 설명·작성 채널이 확인된 제작자 댓글과 제한된 명시적 유료광고 제목으로 판단하며 원문 밖의 회사·별칭·URL을 만들지 않는다. 언어 불확실·광고주 미식별 영상은 확보와 공개를 구분해 보존한다.
 
 채널 후보는 회원 소유 채널과 별도의 DB에 중복 없이 저장한다. 연락처 없는 JSONL(`channel_id`, `language_hint`만 허용)을 `python manage.py import_youtube_channels --input 파일.jsonl --include-known`으로 등록한다. 한국 추정·언어 미확인 후보의 최근 90일 uploads와 영상 상세를 먼저 확보한다. 확보가 진행되는 동안 댓글·신규 분석은 뒤로 두되, 이미 제출한 Batch/HTTP 결과는 회수한다. 초기 확보 후 신규 채널 검색 → 해당 채널 uploads 확보 → 기존 채널 최신 갱신을 반복한다. 영상을 분석·공개할 때 한국어 여부와 유료 프로모션 표시를 검증한다.
 
