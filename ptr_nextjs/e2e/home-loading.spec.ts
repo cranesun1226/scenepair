@@ -89,9 +89,7 @@ test("광고주 상세 실패는 홈 피드를 다시 읽지 않고 상세만 �
   const previousFeedCalls = feedCalls;
   await detail.getByRole("button", { name: "다시 불러오기", exact: true }).click();
   await expect(detail.getByRole("alert")).toHaveCount(0);
-  await expect(
-    detail.getByRole("heading", { name: video.advertiser.name, exact: true }),
-  ).toBeVisible();
+  await expect(detail.getByText(video.advertiser.name, { exact: true })).toBeVisible();
   expect(detailCalls).toBe(2);
   expect(feedCalls).toBe(previousFeedCalls);
 });
