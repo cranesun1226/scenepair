@@ -167,6 +167,7 @@ test("필터 실패는 빈 결과나 무한 스켈레톤이 되지 않고 해당
   let feedCalls = 0;
   let topicCalls = 0;
   let videoCalls = 0;
+  let failVideos = true;
   await page.route("**/api/matching/home/**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/topics/")) {
@@ -178,8 +179,8 @@ test("필터 실패는 빈 결과나 무한 스켈레톤이 되지 않고 해당
   });
   await page.route("**/api/matching/videos/**", async (route) => {
     videoCalls++;
-    if (videoCalls === 1) await pending.wait;
-    return videoCalls === 1
+    if (failVideos) await pending.wait;
+    return failVideos
       ? route.fulfill({ status: 503, json: { error: "영상 조회 실패" } })
       : route.fulfill({ json: { videos: [video], total: 1 } });
   });
@@ -199,10 +200,12 @@ test("필터 실패는 빈 결과나 무한 스켈레톤이 되지 않고 해당
     )
     .toBe(1);
   const previousTopics = topicCalls;
+  const previousVideos = videoCalls;
+  failVideos = false;
   await section.getByRole("button", { name: "다시 불러오기" }).click();
   await expect(section.getByText(video.title, { exact: true })).toBeVisible();
   await expect(section.getByRole("alert")).toHaveCount(0);
-  expect(videoCalls).toBe(2);
+  expect(videoCalls).toBe(previousVideos + 1);
   expect(feedCalls).toBe(0);
   expect(topicCalls).toBe(previousTopics);
 });

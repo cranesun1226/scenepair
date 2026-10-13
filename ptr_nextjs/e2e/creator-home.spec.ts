@@ -137,8 +137,9 @@ test("인플루언서는 홈에서 시작하고 유료광고 트렌드에서 제
   for (const width of [320, 1440]) {
     await page.goto(`${creatorUrl}/console`);
     await page.setViewportSize({ width, height: 900 });
-    await expect(home.locator(".home-card").first()).toBeVisible();
-    const thumbnail = await home.locator(".home-card-media").first().boundingBox();
+    const media = home.locator(".home-card:not(.home-card--placeholder) .home-card-media").first();
+    await expect(media).toBeVisible();
+    const thumbnail = await media.boundingBox();
     expect(thumbnail!.y + 60).toBeLessThan(900);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
