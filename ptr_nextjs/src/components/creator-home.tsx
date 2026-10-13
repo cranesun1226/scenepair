@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { HOME_CATEGORY_OPTIONS } from "@/lib/home-categories";
 import { advertiserPageSize } from "@/lib/advertiser-params";
 import { number, type Channel } from "@/lib/creator-api";
 import {
@@ -27,6 +28,8 @@ import { AdvertiserDetail } from "./advertiser-detail";
 import { ContextPanel } from "./chat-detail-panel";
 import { PplVideoDetail } from "./ppl-video-detail";
 import { PplVideoCard } from "./ppl-video-card";
+import { LoadingCount } from "./loading-state";
+import { HomeVideoPlaceholders, HomeVideoSlots, HomeTitle } from "./home-loading-parts";
 import { HomeCategoryFilters } from "./home-category-filters";
 import { HomeMarketAnalysis } from "./home-market-analysis";
 import { usePanelPerformance } from "./use-panel-performance";
@@ -340,6 +343,12 @@ export function CreatorHome({
     setVideosLoading((!!q || !!topic) && !cached);
     setAnalysisOpen(false);
   }
+  function retryFeed() {
+    if (filtered || offset) {
+      setVideosLoading(true);
+      setVideosRetry((value) => value + 1);
+    } else setRetry((value) => value + 1);
+  }
   const items = results?.videos || (!filter.q && !filter.topic ? data?.feed.items || [] : []);
   const total =
     results?.total ??
@@ -374,7 +383,9 @@ export function CreatorHome({
       activeTopic={filter.topic}
     />
   );
-  const fieldLabel = categories?.find((row) => `category:${row.id}` === filter.topic)?.label;
+  const fieldLabel = (categories ?? HOME_CATEGORY_OPTIONS).find(
+    (row) => `category:${row.id}` === filter.topic,
+  )?.label;
   const topicLabel =
     fieldLabel || (filter.topic.startsWith("category:") ? "선택한 분야" : filter.topic);
   const todo = todoItems(chats);
@@ -382,33 +393,26 @@ export function CreatorHome({
   const ready = connected.some((channel) => channel.eligible_for_pitch);
   return (
     <section className="creator-home" aria-label="홈">
-      <header className="home-header">
-        <div className="home-title-row">
-          <h2>유료광고 트렌드</h2>
-          <button type="button" className="button quiet home-market" onClick={onMarket}>
-            광고주 탐색 <span aria-hidden="true">→</span>
-          </button>
-        </div>
-        {!filtered && (!data || (stale && data.updated_at)) ? (
-          <p className="home-status" role="status">
-            {!data
-              ? error
-                ? "영상을 불러오지 못했어요"
-                : "불러오는 중…"
-              : `갱신이 늦어지고 있어요 · 마지막 ${updatedLabel(data!.updated_at!)}`}
-          </p>
-        ) : null}
-        <p className="home-intro">어떤 광고주가 어떤 채널에 등장하는지 살펴보세요.</p>
-      </header>
+      <HomeTitle onMarket={onMarket} />
+      {!filtered && (!data || (stale && data.updated_at)) ? (
+        <span className="sr-only" role="status">
+          {!data
+            ? error
+              ? "영상을 불러오지 못했어요"
+              : "불러오는 중…"
+            : `갱신이 늦어지고 있어요 · 마지막 ${updatedLabel(data.updated_at!)}`}
+        </span>
+      ) : null}
 
       <form
         className="home-search"
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
-          if (query.trim()) {
+          const submittedQuery = searchInput.current?.value.trim() ?? query.trim();
+          if (submittedQuery) {
             setQueryHint("");
-            applyFilter(query.trim(), filter.topic);
+            applyFilter(submittedQuery, filter.topic);
           } else {
             setQueryHint("검색어를 입력해 주세요");
             searchInput.current?.focus();
@@ -462,17 +466,6 @@ export function CreatorHome({
         </button>
         {analysisOpen ? <div id="home-mobile-analysis-content">{analysis("mobile")}</div> : null}
       </div>
-      {error ? (
-        <p className="notice" role="alert">
-          {error}{" "}
-          <button
-            className="button quiet home-utility-action"
-            onClick={() => setRetry((value) => value + 1)}
-          >
-            다시 불러오기
-          </button>
-        </p>
-      ) : null}
       <section className="home-section" aria-labelledby="home-feed-title" aria-busy={feedLoading}>
         <div className="home-section-head">
           <h3 ref={feedTitle} id="home-feed-title" tabIndex={-1}>
@@ -483,12 +476,27 @@ export function CreatorHome({
                 : "최근 PPL 영상"}
           </h3>
           {!feedError && (feedLoading || total !== undefined) ? (
-            <span role="status">
-              {feedLoading
-                ? slow
-                  ? "조금 더 걸리고 있어요…"
-                  : "영상을 불러오는 중…"
-                : `${number(total)}편`}
+            <span
+              role="status"
+              className="home-feed-status"
+              title={
+                stale && data?.updated_at
+                  ? `갱신이 늦어지고 있어요 · 마지막 ${updatedLabel(data.updated_at)}`
+                  : undefined
+              }
+            >
+              {feedLoading ? (
+                <>
+                  <LoadingCount />
+                  <span className="sr-only">
+                    {slow ? "조금 더 걸리고 있어요…" : "영상을 불러오는 중…"}
+                  </span>
+                </>
+              ) : stale && !filtered ? (
+                "갱신 지연"
+              ) : (
+                `${number(total)}편`
+              )}
             </span>
           ) : null}
           {filter.q || filter.topic ? (
@@ -501,35 +509,34 @@ export function CreatorHome({
             </button>
           ) : null}
         </div>
-        {videosError ? (
+        {items.length && feedError ? (
           <p className="notice" role="alert">
-            {videosError}{" "}
-            <button
-              className="button quiet home-utility-action"
-              onClick={() => {
-                setVideosLoading(true);
-                setVideosRetry((value) => value + 1);
-              }}
-            >
+            {feedError}{" "}
+            <button className="button quiet home-utility-action" onClick={retryFeed}>
               다시 불러오기
             </button>
           </p>
         ) : null}
         {!items.length && feedLoading ? (
-          <div className="home-feed" aria-hidden="true">
-            {Array.from({ length: 6 }, (_, index) => (
-              <div className="home-card home-card--compact home-card--placeholder" key={index}>
-                <span className="advertiser-thumb" />
-                <span className="advertiser-placeholder advertiser-placeholder-name" />
-              </div>
-            ))}
+          <HomeVideoPlaceholders count={batchSize} />
+        ) : !items.length ? (
+          <div className="home-feed-message-slot">
+            <HomeVideoPlaceholders count={batchSize} reserve />
+            {feedError ? (
+              <p className="notice home-feed-message" role="alert">
+                {feedError}{" "}
+                <button className="button quiet home-utility-action" onClick={retryFeed}>
+                  다시 불러오기
+                </button>
+              </p>
+            ) : (
+              <p className="home-empty home-feed-message">
+                {filter.q || filter.topic
+                  ? "일치하는 PPL 영상이 없어요. 다른 검색어를 입력하거나 전체 영상을 둘러보세요."
+                  : "공개된 PPL 영상이 아직 없어요. 확인된 영상이 준비되면 이곳에 표시돼요."}
+              </p>
+            )}
           </div>
-        ) : !items.length && !feedError ? (
-          <p className="home-empty">
-            {filter.q || filter.topic
-              ? "일치하는 PPL 영상이 없어요. 다른 검색어를 입력하거나 전체 영상을 둘러보세요."
-              : "공개된 PPL 영상이 아직 없어요. 확인된 영상이 준비되면 이곳에 표시돼요."}
-          </p>
         ) : (
           <ul className="home-feed">
             {items.slice(0, visibleCount).map((item, index) => (
@@ -543,6 +550,7 @@ export function CreatorHome({
                 priority={index < 3}
               />
             ))}
+            <HomeVideoSlots count={Math.max(0, visibleCount - items.length)} reserve />
           </ul>
         )}
         {hasMore && !videosError ? (

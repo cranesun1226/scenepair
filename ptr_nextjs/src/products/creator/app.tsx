@@ -44,7 +44,10 @@ const PublicVideos = dynamic(
 );
 import { CreatorOnboarding } from "@/components/creator-onboarding";
 import { ConsoleLoadingContext } from "@/components/console-loading-context";
-import { AdvertiserDiscoveryLoading } from "@/components/advertiser-discovery-loading";
+import {
+  AdvertiserDiscoveryLoading,
+  AdvertiserOverviewLoading,
+} from "@/components/advertiser-discovery-loading";
 import {
   ChatMainLoading,
   ChatSidebarLoading,
@@ -54,6 +57,7 @@ import {
   CollaborationSettingsLoading,
   ConsolePanelLoading,
   HomeLoading,
+  HomeAnalysisLoading,
 } from "@/components/console-loading";
 // 기본 탭이 아닌 무거운 패널은 별도 청크로 나눠 초기 JS를 줄인다.
 type CompanyListComponent = typeof import("@/components/company-list").CompanyList;
@@ -982,6 +986,18 @@ export function CreatorApp({
           tab === "workspace" && threadId && roomMenuThread === threadId ? false : undefined
         }
         mainHomeUrl={mainHomeUrl}
+        contextFallback={
+          tab === "market" || tab === "home" ? (
+            <>
+              <div className="chat-detail-heading">
+                <h2>{tab === "market" ? "광고주 둘러보기" : "광고주 분석"}</h2>
+              </div>
+              <div className="chat-tool-body">
+                {tab === "market" ? <AdvertiserOverviewLoading /> : <HomeAnalysisLoading />}
+              </div>
+            </>
+          ) : undefined
+        }
         alert={error}
         chrome={
           session.user && !gated && !showOnboarding && !connecting

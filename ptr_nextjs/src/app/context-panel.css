@@ -529,16 +529,17 @@
   }
 }
 
+/* The route owns the rail width, including the first frame before its portal mounts. */
+.console-context-fallback {
+  display: none;
+}
 @media (min-width: 921px) {
-  .console--with-context:has(.advertiser-discovery):not(
-      :has(.console-context-rail .chat-detail-panel)
-    ) {
-    grid-template-columns: 248px minmax(0, 1fr);
+  .console-context-fallback {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
   }
-  .console--with-context:has(.advertiser-discovery):not(
-      :has(.console-context-rail .chat-detail-panel)
-    )
-    .console-context-rail {
+  .console-context-rail:has(> .chat-detail-panel) > .console-context-fallback {
     display: none;
   }
 }

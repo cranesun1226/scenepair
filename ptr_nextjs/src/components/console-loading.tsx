@@ -2,6 +2,11 @@
 
 import { PPL_TYPES } from "@/lib/matching-options";
 import { PplPriceRows } from "./fee-exact";
+import { advertiserPageSize } from "@/lib/advertiser-params";
+import { HomeTitle, HomeVideoPlaceholders } from "./home-loading-parts";
+import { HomeCategoryFilters } from "./home-category-filters";
+import { HomeMarketAnalysis } from "./home-market-analysis";
+import { ContextPanel } from "./chat-detail-panel";
 import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
 import { DisclosureCaret, InfoTip, SectionHeader, Select, Segmented, Modal } from "./ui";
 import { useThreadId } from "./use-url-tab";
@@ -714,26 +719,50 @@ export function ChannelManagementLoading() {
 }
 
 export function HomeLoading() {
+  const noop = () => {};
   return (
-    <Skeleton label="홈을 불러오고 있습니다…">
-      <section className="creator-home" aria-hidden="true">
-        <header className="home-header">
-          <h2>새로 확인된 PPL</h2>
-          <p className="home-status">
+    <section className="creator-home" aria-label="홈" aria-busy="true">
+      <span className="sr-only" role="status">
+        홈을 불러오고 있습니다…
+      </span>
+      <HomeTitle onMarket={noop} disabled />
+      <form className="home-search" aria-hidden="true" inert>
+        <label className="filter-keyword">
+          <input disabled placeholder="광고주, 제품, 채널로 찾아보기" />
+        </label>
+        <button className="button quiet" type="button" disabled>
+          검색
+        </button>
+      </form>
+      <div inert>
+        <HomeCategoryFilters
+          loading
+          error=""
+          onRetry={noop}
+          topic=""
+          query=""
+          onSelect={noop}
+          onPrefetch={noop}
+        />
+      </div>
+      <div className="home-mobile-analysis">
+        <button className="button quiet" type="button" disabled>
+          광고주 분석 보기
+        </button>
+      </div>
+      <section className="home-section">
+        <div className="home-section-head">
+          <h3>최근 PPL 영상</h3>
+          <span className="home-feed-status">
             <LoadingCount />
-          </p>
-        </header>
-        <div className="home-feed">
-          {Array.from({ length: 3 }, (_, index) => (
-            <div className="home-card home-card--placeholder" key={index}>
-              <span className="advertiser-thumb" />
-              <Placeholder className="advertiser-placeholder-name" />
-              <Placeholder className="advertiser-placeholder-description" />
-            </div>
-          ))}
+          </span>
         </div>
+        <HomeVideoPlaceholders count={advertiserPageSize()} />
       </section>
-    </Skeleton>
+      <ContextPanel title="광고주 분석" open={false} onClose={noop}>
+        <HomeAnalysisLoading />
+      </ContextPanel>
+    </section>
   );
 }
 
@@ -889,5 +918,24 @@ export function ConsolePanelLoading({
         </div>
       </div>
     </Skeleton>
+  );
+}
+
+export function HomeAnalysisLoading() {
+  const noop = () => {};
+  return (
+    <HomeMarketAnalysis
+      csrf=""
+      idPrefix="shell-loading"
+      loading
+      error=""
+      onRetry={noop}
+      onSelect={noop}
+      onTopic={noop}
+      activeTopic=""
+      topicsLoading
+      topicsError=""
+      onRetryTopics={noop}
+    />
   );
 }

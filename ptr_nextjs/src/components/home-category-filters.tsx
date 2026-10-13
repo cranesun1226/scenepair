@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import { HOME_CATEGORY_OPTIONS } from "@/lib/home-categories";
 import type { HomeCategory } from "@/lib/matching-api";
 
 type Props = {
@@ -42,8 +43,13 @@ export function HomeCategoryFilters({
     }
     focusSelected.current = "";
   }, [expanded, topic, query, categories]);
-  const selected = categories?.find((row) => `category:${row.id}` === topic);
-  const visible = categories?.filter((row) => expanded || row.default || row.id === selected?.id);
+  const options: (Pick<HomeCategory, "id" | "label" | "default"> & { videos?: number })[] =
+    HOME_CATEGORY_OPTIONS.map((row) => ({
+      ...row,
+      videos: categories?.find((item) => item.id === row.id)?.videos,
+    }));
+  const selected = options.find((row) => `category:${row.id}` === topic);
+  const visible = options.filter((row) => expanded || row.default || row.id === selected?.id);
   function select(next: string) {
     focusSelected.current = next;
     setExpanded(false);
@@ -85,7 +91,9 @@ export function HomeCategoryFilters({
               type="button"
               aria-pressed={topic === value}
               disabled={row.videos === 0}
-              title={`${row.videos.toLocaleString("ko-KR")}편`}
+              title={
+                row.videos === undefined ? undefined : `${row.videos.toLocaleString("ko-KR")}편`
+              }
               onClick={() => select(value)}
               onPointerEnter={() => {
                 if (row.videos) onPrefetch(value);
@@ -100,6 +108,7 @@ export function HomeCategoryFilters({
         })}
         {/* A previous server can finish rolling out without breaking saved keyword URLs. */}
         {!categories &&
+          !loading &&
           legacyTopics?.slice(0, 8).map((row) => (
             <button
               key={row.keyword}
@@ -110,17 +119,12 @@ export function HomeCategoryFilters({
               {row.keyword}
             </button>
           ))}
-        {!categories && !legacyTopics?.length && (
-          <span className="small-muted home-category-status">
-            {loading ? "분야를 불러오는 중…" : "분야를 불러오지 못했어요"}
-          </span>
-        )}
         {error ? (
           <button className="inline-action" type="button" onClick={onRetry}>
             분야 다시 불러오기
           </button>
         ) : null}
-        {categories && (
+        {options.length > 0 && (
           <button
             type="button"
             aria-expanded={expanded}
