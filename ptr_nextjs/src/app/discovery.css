@@ -624,25 +624,6 @@
   width: auto;
   min-width: 0;
 }
-.advertiser-contact-filter {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--control-height);
-}
-.advertiser-contact-filter .consent {
-  align-items: center;
-  margin: 0;
-}
-.advertiser-notice {
-  margin: 0 0 var(--space-3);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: 1.5;
-}
 .advertiser-discovery .discovery-list {
   display: flex;
   flex-direction: column;

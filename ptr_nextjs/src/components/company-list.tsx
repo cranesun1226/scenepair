@@ -13,7 +13,7 @@ import {
   type AdvertiserFilters,
 } from "@/lib/advertiser-params";
 import { latestPplVideo } from "@/lib/external-links";
-import { EmptyState, InfoTip, Modal, Select } from "./ui";
+import { EmptyState, Modal, Select } from "./ui";
 import { IdentityAvatar } from "./identity-avatar";
 import {
   DiscoveryPagination,
@@ -142,7 +142,7 @@ export function CompanyList({
     if (legacy.startsWith("company:") && /^\d+$/.test(legacy.slice(8))) {
       void matchingApi<{ advertiser: Advertiser }>(`matching/companies/${legacy.slice(8)}/`)
         .then(({ advertiser }) => {
-          const next = { ...filters, keyword: advertiser.name, hideContacted: false, page: 1 };
+          const next = { ...filters, keyword: advertiser.name, page: 1 };
           setKeyword(advertiser.name);
           setFilters(next);
           const linked = new URL(window.location.href);
@@ -165,7 +165,6 @@ export function CompanyList({
     limit: "20",
     offset: String((filters.page - 1) * 20),
   });
-  if (filters.hideContacted) params.set("hide_contacted", "1");
   if (activeChannel) params.set("channel_id", activeChannel);
   const query = params.toString();
   const companyResult = useDiscoveryData<{ advertisers: Advertiser[]; total: number }>(
@@ -366,44 +365,23 @@ export function CompanyList({
                 onChange={(value) => update({ sort: value === "recent" ? "recent" : "ppl" })}
                 options={ADVERTISER_SORTS}
               />
-              <div className="advertiser-contact-filter">
-                <label className="consent">
-                  <input
-                    className="check"
-                    type="checkbox"
-                    checked={filters.hideContacted}
-                    onChange={(e) => update({ hideContacted: e.target.checked })}
-                  />
-                  <span>진행 중 제외</span>
-                </label>
-                <InfoTip label="진행 중 제외 안내">
-                  내 계정의 모든 채널에서 문의·제안·협업이 진행 중인 기업을 숨깁니다.
-                </InfoTip>
-              </div>
             </div>
           </form>
-          {filters.keyword || filters.hideContacted ? (
+          {filters.keyword ? (
             <div className="discovery-applied" aria-label="적용한 검색 조건">
               {filters.keyword ? <span>“{filters.keyword}”</span> : null}
-              {filters.hideContacted ? <span>진행 중 제외</span> : null}
               <button
                 type="button"
                 className="inline-action"
                 onClick={() => {
                   setKeyword("");
-                  update({ keyword: "", hideContacted: false });
+                  update({ keyword: "" });
                 }}
               >
                 초기화
               </button>
             </div>
           ) : null}
-          <div className="advertiser-notice">
-            확인된 광고 이력을 바탕으로 살펴보세요.
-            <InfoTip label="광고주 공개 기준">
-              PPL이나 공식 자료로 확인한 광고주예요. 현재 협업 모집이나 제안 수락을 뜻하지 않아요.
-            </InfoTip>
-          </div>
           {error ? (
             <p className="notice" role="alert">
               {error}{" "}
@@ -501,7 +479,7 @@ export function CompanyList({
                     className="button quiet"
                     onClick={() => {
                       setKeyword("");
-                      update({ keyword: "", hideContacted: false });
+                      update({ keyword: "" });
                     }}
                   >
                     검색 조건 초기화

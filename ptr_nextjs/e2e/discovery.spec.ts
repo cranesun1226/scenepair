@@ -88,11 +88,6 @@ for (const role of ["business", "creator"] as const) {
         const count = (await market.locator(".discovery-count").boundingBox())!;
         expect(count.x).toBeGreaterThan(heading.x + heading.width);
         expect(count.y).toBeLessThan(heading.y + heading.height);
-        const search = (await market.locator(".market-keyword-search").boundingBox())!;
-        const filter = (await market
-          .getByRole("checkbox", { name: "진행 중 제외", exact: true })
-          .boundingBox())!;
-        expect(filter.y).toBeGreaterThanOrEqual(search.y);
         await expect(market.getByRole("button", { name: "필터", exact: true })).toHaveCount(0);
         await expect(market.locator(".chat-detail-panel")).toHaveCount(0);
       }
@@ -136,9 +131,9 @@ test("creator cold discovery keeps controls and the responsive frame while data 
       before.set(width, await measure());
       await expect(market.getByRole("textbox", { name: "기업 검색", exact: true })).toBeEditable();
       await expect(market.getByRole("combobox", { name: /^정렬/ })).toBeEnabled();
-      await expect(
-        market.getByRole("checkbox", { name: "진행 중 제외", exact: true }),
-      ).toBeEnabled();
+      await expect(market.getByRole("checkbox", { name: "진행 중 제외", exact: true })).toHaveCount(
+        0,
+      );
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
       ).toBeLessThanOrEqual(1);
@@ -216,11 +211,8 @@ test("creator loading preserves the responsive frame and hides stale rows when f
   pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  if ((page.viewportSize()?.width || 0) <= 920)
-    await market.getByRole("button", { name: "필터", exact: true }).click();
-  await page.getByRole("checkbox", { name: "진행 중 제외" }).check();
-  if ((page.viewportSize()?.width || 0) <= 920)
-    await page.getByRole("button", { name: "탐색 조건 닫기", exact: true }).click();
+  await market.getByRole("textbox", { name: "기업 검색", exact: true }).fill("QA");
+  await market.getByRole("button", { name: "검색", exact: true }).click();
   await expect(list).toHaveAttribute("aria-busy", "true");
   await expect(list.locator(".advertiser-skeleton")).toHaveCount(4);
   await expect(list.locator("article")).toHaveCount(0);
@@ -257,13 +249,9 @@ test("advertiser search details and proposal preserve the result context without
   await search.fill("QA 승인");
   await market.getByRole("button", { name: "검색", exact: true }).click();
   await expect(page).toHaveURL(/q=QA/);
-  await market.getByRole("checkbox", { name: "진행 중 제외", exact: true }).check();
-  await expect(page).toHaveURL(/hide=1/);
   await market.getByRole("button", { name: "초기화", exact: true }).click();
   await expect(search).toHaveValue("");
-  await expect(
-    market.getByRole("checkbox", { name: "진행 중 제외", exact: true }),
-  ).not.toBeChecked();
+  await expect(market.getByRole("checkbox", { name: "진행 중 제외", exact: true })).toHaveCount(0);
   const row = market
     .locator(".advertiser-row")
     .filter({ has: page.getByRole("button", { name: "상세 보기", exact: true }) })

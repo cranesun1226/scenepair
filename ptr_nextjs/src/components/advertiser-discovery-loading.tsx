@@ -56,12 +56,6 @@ export function AdvertiserDiscoveryLoading() {
                 onChange={() => {}}
                 disabled
               />
-              <div className="advertiser-contact-filter">
-                <label className="consent">
-                  <input className="check" type="checkbox" disabled />
-                  <span>진행 중 제외</span>
-                </label>
-              </div>
             </div>
           </div>
           <div className="discovery-list advertiser-list-loading">

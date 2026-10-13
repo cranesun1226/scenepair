@@ -50,7 +50,6 @@ export function discoveryTabPath(tab: string, search: string, channelId = "") {
     limit: "20",
     offset: String((filters.page - 1) * 20),
   });
-  if (filters.hideContacted) query.set("hide_contacted", "1");
   if (channelId) query.set("channel_id", channelId);
   return `matching/advertisers/?${query}`;
 }

@@ -108,10 +108,10 @@ test("광고주 탐색 정렬은 최근 PPL 확인순이 기본이고 다른 정
   assert.equal(readAdvertiserParams(new URLSearchParams("")).sort, "ppl");
   assert.equal(readAdvertiserParams(new URLSearchParams("sort=recent")).sort, "recent");
   assert.equal(readAdvertiserParams(new URLSearchParams("sort=budget")).sort, "ppl");
-  const url = new URL("https://porturun.test/console/discover?sort=recent&page=3");
-  writeAdvertiserParams(url, { keyword: "", hideContacted: false, page: 1, sort: "ppl" });
+  const url = new URL("https://porturun.test/console/discover?sort=recent&page=3&hide=1");
+  writeAdvertiserParams(url, { keyword: "", page: 1, sort: "ppl" });
   assert.equal(url.search, "");
-  writeAdvertiserParams(url, { keyword: "선크림", hideContacted: true, page: 2, sort: "recent" });
+  writeAdvertiserParams(url, { keyword: "선크림", page: 2, sort: "recent" });
   assert.equal(url.searchParams.get("sort"), "recent");
   assert.equal(url.searchParams.get("q"), "선크림");
 });

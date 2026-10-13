@@ -1,8 +1,7 @@
-import { parseFlagParam, parseKeywordParam, parsePageParam } from "./market-params.ts";
+import { parseKeywordParam, parsePageParam } from "./market-params.ts";
 export type AdvertiserSort = "ppl" | "recent";
 export type AdvertiserFilters = {
   keyword: string;
-  hideContacted: boolean;
   page: number;
   sort: AdvertiserSort;
 };
@@ -13,7 +12,6 @@ export const ADVERTISER_SORTS: { value: AdvertiserSort; label: string }[] = [
 export function readAdvertiserParams(params: URLSearchParams): AdvertiserFilters {
   return {
     keyword: parseKeywordParam(params.get("q")),
-    hideContacted: parseFlagParam(params.get("hide")),
     page: parsePageParam(params.get("page")),
     sort: params.get("sort") === "recent" ? "recent" : "ppl",
   };
@@ -39,7 +37,6 @@ export function writeAdvertiserParams(url: URL, filters: AdvertiserFilters) {
   ])
     url.searchParams.delete(key);
   if (filters.keyword) url.searchParams.set("q", filters.keyword);
-  if (filters.hideContacted) url.searchParams.set("hide", "1");
   if (filters.page > 1) url.searchParams.set("page", String(filters.page));
   if (filters.sort === "recent") url.searchParams.set("sort", "recent");
 }
