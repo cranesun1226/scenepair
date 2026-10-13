@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatHomeTabs } from "./chat-home-tabs";
 import { ConsolePageHeader } from "./console-page-header";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -30,7 +31,12 @@ import { guardChatNavigation as guardNavigation } from "./use-unsaved-changes";
 import { submissionAction, threadIdentity } from "@/lib/chat-presentation";
 import { OfferFeeSummary } from "./offer-fee-summary";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
-import { ChatRoomLoading, ChatSidebarRowsLoading, OfferContextLoading } from "./console-loading";
+import {
+  ChatRoomLoading,
+  ChatSidebarRowsLoading,
+  ChatTaskRowsLoading,
+  OfferContextLoading,
+} from "./console-loading";
 import { ContextPanel } from "./chat-detail-panel";
 import { ChatIcon } from "./chat-icon";
 import { ChatMenu } from "./chat-menu";
@@ -688,7 +694,6 @@ function ChatOverview({
   const queue = attention === "all" && section !== "all" ? view.groups[section] : view.groups.queue;
   const rows = queue?.items || BOARD_SECTIONS.flatMap((key) => view.groups[key]?.items || []);
   const total = queue?.count ?? Object.values(view.counts).reduce((sum, n) => sum + n, 0);
-  const labels = { mine: "내 할 일", unread: "새 소식", waiting: "응답 대기" };
   const discover = side === "business" ? onDiscover : onMarket;
   const searching = Boolean(query.trim());
   const filteredStage = attention === "all" && !archived && section !== "all";
@@ -726,39 +731,15 @@ function ChatOverview({
       {legacy ? (
         <p className="small-muted">업무별 분류를 아직 사용할 수 없어 전체 협업을 표시합니다.</p>
       ) : (
-        <div className="chat-home-tabs" role="tablist" aria-label="협업 업무">
-          {(["mine", "unread", "waiting"] as const).map((key, index, keys) => (
-            <button
-              type="button"
-              role="tab"
-              key={key}
-              id={`chat-home-${key}`}
-              aria-controls="chat-home-results"
-              aria-selected={attention === key}
-              tabIndex={attention === key || (attention === "all" && index === 0) ? 0 : -1}
-              onClick={() => {
-                setArchived(false);
-                setAttention(key);
-              }}
-              onKeyDown={(event) => {
-                if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                event.preventDefault();
-                const next =
-                  event.key === "Home"
-                    ? 0
-                    : event.key === "End"
-                      ? 2
-                      : (index + (event.key === "ArrowRight" ? 1 : 2)) % 3;
-                setArchived(false);
-                setAttention(keys[next]);
-                document.getElementById(`chat-home-${keys[next]}`)?.focus();
-              }}
-            >
-              {labels[key]}{" "}
-              {view.attentionCounts[key] != null ? <span>{view.attentionCounts[key]}</span> : null}
-            </button>
-          ))}
-        </div>
+        <ChatHomeTabs
+          value={attention}
+          counts={view.attentionCounts}
+          pending={!view.ready && !view.error}
+          onSelect={(key) => {
+            setArchived(false);
+            setAttention(key);
+          }}
+        />
       )}
       <div className="chat-home-all-actions">
         <button
@@ -769,11 +750,12 @@ function ChatOverview({
         >
           전체 협업 보기
         </button>
-        {view.archiveSupported ? (
+        {!view.ready || view.archiveSupported ? (
           <button
             type="button"
             className="button quiet"
             aria-pressed={archived}
+            disabled={!view.ready}
             onClick={() => {
               setArchived(true);
               setAttention("all");
@@ -820,7 +802,11 @@ function ChatOverview({
         </p>
       ) : null}
       {workspace.pinError ? <p role="alert">{workspace.pinError}</p> : null}
-      {!view.ready && !view.error ? <p role="status">협업 업무를 불러오고 있습니다…</p> : null}
+      {!view.ready && !view.error ? (
+        <p className="sr-only" role="status">
+          협업 업무를 불러오고 있습니다…
+        </p>
+      ) : null}
       <div
         id="chat-home-results"
         role={attention === "all" ? "region" : "tabpanel"}
@@ -877,6 +863,7 @@ function ChatOverview({
             ) : null}
           </div>
         ) : null}
+        {!view.ready && !view.error && !rows.length ? <ChatTaskRowsLoading /> : null}
         {rows.map((item) => (
           <OverviewCard
             key={item.id}

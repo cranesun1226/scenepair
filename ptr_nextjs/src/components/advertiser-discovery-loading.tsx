@@ -88,14 +88,6 @@ export function AdvertiserDiscoveryLoading() {
       <ConsolePageHeader
         title="광고주 탐색"
         description="내 콘텐츠와 어울리는 광고주를 찾아보세요."
-        meta={
-          <p className="discovery-count">
-            <span role="status" className="sr-only">
-              탐색을 불러오고 있습니다…
-            </span>
-            <span>광고주</span> <LoadingCount />
-          </p>
-        }
       />
       <div className="discovery-panel-layout">
         <div className="discovery-panel-results">

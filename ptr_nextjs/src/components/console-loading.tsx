@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatHomeTabs } from "./chat-home-tabs";
 import { ConsolePageHeader } from "@/components/console-page-header";
 
 import { PPL_TYPES } from "@/lib/matching-options";
@@ -191,6 +192,35 @@ export function ChatBoardLoading({ selected = 0 }: { selected?: number }) {
   );
 }
 
+/** Same card structure as the task queue; only unknown data is masked. */
+export function ChatTaskRowsLoading() {
+  return [0, 1, 2].map((key) => (
+    <div className="chat-overview-card chat-task-placeholder" key={key} aria-hidden="true" inert>
+      <div className="chat-overview-card-main">
+        <span className="chat-overview-card-top">
+          <Placeholder className="skeleton-title" />
+        </span>
+        <span className="chat-overview-card-partner">
+          <span>
+            <Placeholder />
+          </span>
+        </span>
+        <span className="chat-overview-card-meta">
+          <span className="chat-overview-stage">
+            <Placeholder className="skeleton-short" />
+          </span>
+        </span>
+        <span className="chat-overview-action">
+          <Placeholder />
+        </span>
+      </div>
+      <span className="chat-overview-task-open chat-task-placeholder-action">
+        <Placeholder className="skeleton-button" />
+      </span>
+    </div>
+  ));
+}
+
 export function ChatMainLoading() {
   const thread = useThreadId();
   return thread ? <ChatRoomLoading /> : <ChatOverviewLoading />;
@@ -218,13 +248,7 @@ export function ChatOverviewLoading({ creator = false }: { creator?: boolean } =
             <ChatIcon name="search" />
             <input type="search" disabled placeholder="상대·협업 찾기" />
           </label>
-          <div className="chat-home-tabs">
-            {["내 할 일", "읽지 않음", "응답 대기"].map((label) => (
-              <button type="button" disabled key={label}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <ChatHomeTabs pending disabled />
           <div className="chat-home-all-actions">
             <button type="button" className="button quiet" disabled>
               전체 협업 보기
@@ -250,7 +274,22 @@ export function ChatOverviewLoading({ creator = false }: { creator?: boolean } =
           </div>
         </div>
       )}
-      <ChatBoardLoading />
+      {creator ? (
+        <div
+          className="chat-overview-board"
+          id="chat-home-results"
+          role="tabpanel"
+          aria-labelledby="chat-home-mine"
+          aria-busy="true"
+        >
+          <span className="sr-only" role="status">
+            협업 업무를 불러오고 있습니다…
+          </span>
+          <ChatTaskRowsLoading />
+        </div>
+      ) : (
+        <ChatBoardLoading />
+      )}
     </section>
   );
 }

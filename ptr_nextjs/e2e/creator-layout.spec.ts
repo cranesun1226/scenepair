@@ -52,6 +52,16 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
     await page.goto(`${creatorUrl}/console`);
     await expect(content.locator(".creator-home > .console-page-header")).toBeVisible();
     const home = await geometry(page, ".creator-home > .console-page-header");
+    const homeTitle = await geometry(page, ".creator-home > .console-page-header h2");
+    const homeIntro = await geometry(
+      page,
+      ".creator-home > .console-page-header .console-page-intro",
+    );
+    const homeSearch = await geometry(page, ".creator-home > .home-search");
+    const homeIntroHeight = await content
+      .locator(".creator-home > .console-page-header .console-page-intro")
+      .evaluate((el) => el.getBoundingClientRect().height);
+    const homeSearchGap = homeSearch.top - homeIntro.top - homeIntroHeight;
     const homeStyle = await content
       .locator(".creator-home > .console-page-header h2")
       .evaluate((el) => {
@@ -71,6 +81,30 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
       expect(Math.abs(actual.left - home.left)).toBeLessThanOrEqual(1);
       expect(Math.abs(actual.top - home.top)).toBeLessThanOrEqual(1);
       expect(actual.overflow).toBeLessThanOrEqual(1);
+      const title = await geometry(page, `${selector} h2`);
+      const intro = await geometry(page, `${selector} .console-page-intro`);
+      expect(Math.abs(title.left - homeTitle.left), `${url} title left`).toBeLessThanOrEqual(1);
+      expect(Math.abs(title.top - homeTitle.top), `${url} title top`).toBeLessThanOrEqual(1);
+      expect(Math.abs(intro.top - homeIntro.top), `${url} description top`).toBeLessThanOrEqual(1);
+      const controlSelector =
+        url === "/console/discover"
+          ? ".discovery-toolbar"
+          : url === "/console/chat"
+            ? ".chat-home-search"
+            : ".channel-summary";
+      const controls = await geometry(page, controlSelector);
+      // Wrapped mobile descriptions keep their natural height; the gap below them remains shared.
+      const introHeight = await header
+        .locator(".console-page-intro")
+        .evaluate((el) => el.getBoundingClientRect().height);
+      expect(
+        Math.abs(controls.top - intro.top - introHeight - homeSearchGap),
+        `${url} content gap`,
+      ).toBeLessThanOrEqual(1);
+      if (width >= 921)
+        expect(Math.abs(controls.top - homeSearch.top), `${url} content top`).toBeLessThanOrEqual(
+          1,
+        );
       expect(
         await header.locator("h2").evaluate((el) => {
           const style = getComputedStyle(el);
@@ -78,6 +112,10 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
         }),
       ).toEqual(homeStyle);
       await expect(header.locator(".console-page-intro")).toBeVisible();
+      if (url === "/console/discover") {
+        await expect(header.locator(".discovery-count")).toHaveCount(0);
+        await expect(content.locator(".discovery-count")).toHaveCount(0);
+      }
       if (url === "/console/chat") {
         await expect(content.getByRole("searchbox", { name: "상대·협업 찾기" })).toBeVisible();
       }

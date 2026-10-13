@@ -1485,9 +1485,25 @@
   color: var(--ink);
   font-weight: 600;
 }
-.chat-home-tabs span {
+.chat-home-tabs .chat-home-count {
+  display: inline-flex;
+  width: 4ch;
+  height: 1.6em;
+  line-height: 1.6;
+  justify-content: center;
+  align-items: center;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
   margin-left: 4px;
   font-size: 12px;
+}
+.chat-home-count .loading-count {
+  width: 100%;
+  margin: 0;
+}
+.chat-home-tabs button:disabled {
+  opacity: 1;
+  cursor: default;
 }
 .chat-home-all-actions,
 .chat-home-stages {
@@ -1648,4 +1664,35 @@
 .chat-entry:focus {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
+}
+
+.chat-task-placeholder .chat-overview-card-top {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+}
+.chat-task-placeholder .chat-overview-card-partner {
+  min-height: 1.6em;
+}
+.chat-task-placeholder .chat-overview-card-meta {
+  min-height: 21.6px;
+}
+.chat-task-placeholder .chat-overview-action {
+  min-height: 1.5em;
+}
+.chat-task-placeholder-action {
+  display: block;
+  padding: 0;
+}
+@container (max-width: 460px) {
+  .chat-home-tabs button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+  }
+  .chat-home-tabs .chat-home-count {
+    margin-left: 0;
+  }
 }

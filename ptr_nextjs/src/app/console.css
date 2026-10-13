@@ -1466,6 +1466,7 @@
   min-width: 0;
 }
 .console-page-title-row {
+  min-height: var(--control-height);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1490,11 +1491,7 @@
 .creator-home > .console-page-header {
   margin-bottom: 0;
 }
-.console-page-title-row .discovery-count {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
+
 .console[data-console-role="creator"] .chat-task-home > .chat-overview-search {
   display: flex;
   width: 100%;
