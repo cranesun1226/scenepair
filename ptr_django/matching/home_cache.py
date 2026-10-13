@@ -102,7 +102,7 @@ def catalog_revision(kind="", parameters=None):
 
 
 def catalog_deadline():
-    """Check clock-only transitions once per miss, before caching a fresh result."""
+    """Scan the next clock-only transition; callers may reuse its absolute time."""
     now = timezone.now()
     queries = []
     for table, boundaries, where in SOURCES:
@@ -119,6 +119,25 @@ def catalog_deadline():
         cursor.execute(DEPENDENCIES + " UNION ALL ".join(queries), {"now": now})
         deadlines = [row[0].timestamp() for row in cursor.fetchall() if row[0]]
     return min([now.timestamp() + CACHE_SECONDS, *deadlines])
+
+
+def cached_catalog_deadline(revision, deadline):
+    """Share only a timestamp across viewers/filters, never extend its lifetime.
+
+    Meaningful expiry changes update the revision. Harmless renewals excluded
+    by the DB triggers cannot introduce a boundary within the 30-second window.
+    An elapsed boundary or a clock rewind must be scanned again.
+    """
+    key = "matching:discovery-deadline:v1:" + hashlib.sha256(revision.encode()).hexdigest()
+
+    def compute():
+        return min(deadline, catalog_deadline())
+
+    def fill():
+        until = compute()
+        return until, until
+
+    return min(deadline, _cached_value(key, compute, fill))
 
 
 def shared_discovery(user, kind, parameters, compute):
@@ -138,6 +157,16 @@ def shared_discovery(user, kind, parameters, compute):
         [revision, CLASSIFICATION_VERSION, excluded, kind, parameters], default=str
     )
     key = "matching:discovery:v3:" + hashlib.sha256(identity.encode()).hexdigest()
+
+    def fill():
+        until = min(deadline, cached_catalog_deadline(revision, deadline))
+        return compute(), until
+
+    return _cached_value(key, compute, fill)
+
+
+def _cached_value(key, compute, fill):
+    """Coalesce fills returning (value, absolute expiry); bypass cache on failure."""
     lease = None
 
     def read():
@@ -176,8 +205,7 @@ def shared_discovery(user, kind, parameters, compute):
             hit = None
         if hit is not None:
             return hit
-        deadline = min(deadline, catalog_deadline())
-        data = compute()
+        data, deadline = fill()
         remaining = deadline - timezone.now().timestamp()
         if remaining > 0:
             try:

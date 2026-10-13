@@ -1,6 +1,7 @@
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Event, Lock, get_ident
 from unittest.mock import Mock, patch
 
@@ -10,7 +11,7 @@ from django.test import SimpleTestCase
 from django.utils import timezone
 
 from .discovery_lease import DiscoveryLease
-from .home_cache import shared_discovery
+from .home_cache import cached_catalog_deadline, shared_discovery
 
 
 class DiscoveryCacheTests(SimpleTestCase):
@@ -21,7 +22,9 @@ class DiscoveryCacheTests(SimpleTestCase):
                 "matching.home_cache.catalog_revision", return_value=(str(uuid.uuid4()), deadline)
             )
         )
-        self.enterContext(patch("matching.home_cache.catalog_deadline", return_value=deadline))
+        self.enterContext(
+            patch("matching.home_cache.cached_catalog_deadline", return_value=deadline)
+        )
         entries = self.enterContext(patch("matching.home_cache.CompanyDirectoryEntry"))
         entries.objects.filter.return_value.order_by.return_value.values_list.return_value = []
 
@@ -187,3 +190,135 @@ class DiscoveryCacheTests(SimpleTestCase):
         compute.assert_not_called()
         lease.publish.assert_not_called()
         lease.release.assert_called_once()
+
+
+class CatalogDeadlineCacheTests(SimpleTestCase):
+    def setUp(self):
+        self.revision = str(uuid.uuid4())
+        self.now = timezone.now()
+        self.deadline = self.now.timestamp() + 30
+
+    def test_reuse_does_not_extend_deadline_and_new_revision_rescans(self):
+        with (
+            patch("matching.home_cache.catalog_deadline", return_value=self.deadline) as scan,
+            patch("django.utils.timezone.now", return_value=self.now) as clock,
+        ):
+            self.assertEqual(cached_catalog_deadline(self.revision, self.deadline), self.deadline)
+            clock.return_value = self.now + timedelta(seconds=5)
+            self.assertEqual(
+                cached_catalog_deadline(self.revision, self.deadline + 5), self.deadline
+            )
+            self.assertEqual(
+                cached_catalog_deadline(self.revision, self.deadline - 1), self.deadline - 1
+            )
+            scan.assert_called_once()
+            cached_catalog_deadline(self.revision + ":changed", self.deadline)
+            self.assertEqual(scan.call_count, 2)
+
+    def test_elapsed_boundary_and_clock_rewind_rescan(self):
+        boundary = self.now.timestamp() + 2
+        with (
+            patch("matching.home_cache.catalog_deadline", return_value=boundary) as scan,
+            patch("django.utils.timezone.now", return_value=self.now) as clock,
+        ):
+            self.assertEqual(cached_catalog_deadline(self.revision, self.deadline), boundary)
+            clock.return_value = self.now + timedelta(seconds=2)
+            scan.return_value = self.deadline
+            self.assertEqual(cached_catalog_deadline(self.revision, self.deadline), self.deadline)
+            self.assertEqual(scan.call_count, 2)
+            clock.return_value = self.now
+            cached_catalog_deadline(self.revision, self.deadline)
+            self.assertEqual(scan.call_count, 3)
+
+    def test_midnight_caps_reuse_even_without_source_expiry(self):
+        with timezone.override("Asia/Seoul"):
+            before = timezone.make_aware(timezone.datetime(2026, 10, 13, 23, 59, 59))
+            midnight = before + timedelta(seconds=1)
+            with (
+                patch(
+                    "matching.home_cache.catalog_deadline", return_value=before.timestamp() + 30
+                ) as scan,
+                patch("django.utils.timezone.now", return_value=before) as clock,
+            ):
+                self.assertEqual(
+                    cached_catalog_deadline(self.revision, midnight.timestamp()),
+                    midnight.timestamp(),
+                )
+                clock.return_value = midnight
+                scan.return_value = midnight.timestamp() + 30
+                self.assertEqual(
+                    cached_catalog_deadline(self.revision, midnight.timestamp() + 30),
+                    midnight.timestamp() + 30,
+                )
+                self.assertEqual(scan.call_count, 2)
+
+    def test_boundary_passed_during_scan_is_not_published(self):
+        with patch("django.utils.timezone.now", return_value=self.now) as clock:
+
+            def slow_scan():
+                clock.return_value = self.now + timedelta(seconds=5)
+                return self.now.timestamp() + 2
+
+            with patch("matching.home_cache.catalog_deadline", side_effect=slow_scan) as scan:
+                self.assertLess(
+                    cached_catalog_deadline(self.revision, self.deadline),
+                    clock.return_value.timestamp(),
+                )
+                cached_catalog_deadline(self.revision, self.deadline)
+                self.assertEqual(scan.call_count, 2)
+
+    def test_scan_failure_is_not_retried_and_next_request_can_recover(self):
+        with patch(
+            "matching.home_cache.catalog_deadline",
+            side_effect=[ValueError("scan failed"), self.deadline],
+        ) as scan:
+            with self.assertRaisesMessage(ValueError, "scan failed"):
+                cached_catalog_deadline(self.revision, self.deadline)
+            scan.assert_called_once()
+            self.assertEqual(cached_catalog_deadline(self.revision, self.deadline), self.deadline)
+            self.assertEqual(scan.call_count, 2)
+
+    def test_cache_outage_still_scans_current_boundary(self):
+        with (
+            patch("matching.home_cache.cache") as backend,
+            patch("matching.home_cache.catalog_deadline", return_value=self.deadline) as scan,
+        ):
+            backend.get.side_effect = OSError("offline")
+            self.assertEqual(cached_catalog_deadline(self.revision, self.deadline), self.deadline)
+            scan.assert_called_once()
+            backend.set.assert_not_called()
+
+    def test_simultaneous_boundary_requests_share_one_scan(self):
+        entered, waiting, release = Event(), Event(), Event()
+        acquire = DiscoveryLease.acquire
+
+        def observed_acquire(lease, timeout):
+            result = acquire(lease, timeout)
+            if result is False:
+                waiting.set()
+            return result
+
+        def scan():
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("test scan was not released")
+            return self.deadline
+
+        with (
+            patch("matching.home_cache.catalog_deadline", side_effect=scan) as scanned,
+            patch.object(DiscoveryLease, "acquire", observed_acquire),
+            ThreadPoolExecutor(4) as workers,
+        ):
+            first = workers.submit(cached_catalog_deadline, self.revision, self.deadline)
+            try:
+                self.assertTrue(entered.wait(2))
+                others = [
+                    workers.submit(cached_catalog_deadline, self.revision, self.deadline)
+                    for _ in range(3)
+                ]
+                self.assertTrue(waiting.wait(2))
+            finally:
+                release.set()
+            for future in [first, *others]:
+                self.assertEqual(future.result(timeout=2), self.deadline)
+            scanned.assert_called_once()

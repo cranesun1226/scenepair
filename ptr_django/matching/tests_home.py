@@ -560,6 +560,24 @@ class HomeTests(TestCase):
                 finally:
                     query.update(**original)
 
+    def test_discovery_views_reuse_one_time_boundary_scan(self):
+        from .home_cache import catalog_deadline
+
+        _, automatic = self.observed_company()
+        automatic.product = "선크림"
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.save()
+        with patch("matching.home_cache.catalog_deadline", wraps=catalog_deadline) as scan:
+            for url in (
+                "/api/matching/home/topics/",
+                "/api/matching/home/?section=analysis",
+                "/api/matching/videos/?topic=category:beauty",
+                "/api/matching/home/rankings/?sort=videos",
+            ):
+                with self.subTest(url=url):
+                    self.assertEqual(self.client.get(url).status_code, 200)
+            scan.assert_called_once()
+
     def test_shared_cache_expires_at_policy_boundary_without_a_db_write(self):
         _, automatic = self.observed_company()
         now = timezone.now()
