@@ -16,6 +16,8 @@ INTAKE_REASONS = {
     "below_views",
 }
 LOCAL_SUPPLY_COUNTERS = {
+    "youtube_comment_calls",
+    "youtube_acquisition_calls",
     "supply_funnel",
     "recovery_scheduled",
     "analysis_processed",
