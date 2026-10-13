@@ -41,7 +41,11 @@ export function homeVideosPath(q = "", topic = "", offset = 0) {
 
 export function discoveryTabPath(tab: string, search: string, channelId = "") {
   const params = new URLSearchParams(search);
-  if (tab === "home") return HOME_FEED_PATH;
+  if (tab === "home") {
+    const q = params.get("home_q") || "";
+    const topic = params.get("home_topic") || "";
+    return q || topic ? homeVideosPath(q, topic) : HOME_FEED_PATH;
+  }
   if (tab !== "market") return "";
   const filters = readAdvertiserParams(params);
   if (filters.videos)

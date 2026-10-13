@@ -103,3 +103,7 @@ feed 뒤 analysis가 시작되므로 위 직렬 경로만 단순 합산해도 �
 ## 5단계 구현
 
 [첫 피드 후보 조회와 검증 결과](step5.md), [측정 기록](step5-results.json).
+
+## 6단계 구현
+
+[선택 영상 우선 로딩·체감 계측과 검증](step6.md), [측정 기록](step6-results.json).

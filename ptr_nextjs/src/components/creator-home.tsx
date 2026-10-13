@@ -27,6 +27,7 @@ import { PplVideoCard } from "./ppl-video-card";
 import { HomeCategoryFilters } from "./home-category-filters";
 import { HomeMarketAnalysis } from "./home-market-analysis";
 import { usePanelPerformance } from "./use-panel-performance";
+import { useHomeLoadPerformance } from "./use-home-load-performance";
 
 type Props = {
   csrf: string;
@@ -82,23 +83,34 @@ export function CreatorHome({
   onConnectChannel,
 }: Props) {
   const [retry, setRetry] = useState(0);
+  const [videosRetry, setVideosRetry] = useState(0);
+  const videosAttempt = useRef(videosRetry);
+  const [analysisRetry, setAnalysisRetry] = useState(0);
+  const [detailRetry, setDetailRetry] = useState(0);
+  const [filter, setFilter] = useState(() => readFilters());
+  const filtered = !!filter.q || !!filter.topic;
+  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 921px)");
+    const sync = () => setWide(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
   const [topicsRetry, setTopicsRetry] = useState(0);
-  const { data, error } = useDiscoveryData<CreatorHomeFeed>(HOME_FEED_PATH, csrf, retry);
+  const { data, error } = useDiscoveryData<CreatorHomeFeed>(
+    filtered ? null : HOME_FEED_PATH,
+    csrf,
+    retry,
+  );
   const { data: topics, error: topicsError } = useDiscoveryData<CreatorHomeTopics>(
     HOME_TOPICS_PATH,
     csrf,
     topicsRetry,
     INSIGHTS_CACHE_AGE,
   );
-  // Aggregate analysis starts after the first useful video response, outside its critical path.
-  const { data: insights, error: insightsError } = useDiscoveryData<CreatorHomeInsights>(
-    data ? HOME_INSIGHTS_PATH : null,
-    csrf,
-    retry,
-    INSIGHTS_CACHE_AGE,
-  );
   const [selected, setSelected] = useState(readSelected);
-  const [filter, setFilter] = useState(() => readFilters());
   const [query, setQuery] = useState(filter.q);
   const [offset, setOffset] = useState(0);
   const [results, setResults] = useState<{ videos: PplVideo[]; total?: number } | null>(() =>
@@ -108,7 +120,14 @@ export function CreatorHome({
   );
   const [videosLoading, setVideosLoading] = useState((!!filter.q || !!filter.topic) && !results);
   const [videosError, setVideosError] = useState("");
-  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const primaryReady = filtered || offset ? !!results : !!data;
+  // Hidden mobile analysis waits; failed topics may need the older combined response.
+  const { data: insights, error: insightsError } = useDiscoveryData<CreatorHomeInsights>(
+    primaryReady && (wide || analysisOpen || !!topicsError) ? HOME_INSIGHTS_PATH : null,
+    csrf,
+    analysisRetry,
+    INSIGHTS_CACHE_AGE,
+  );
   const [queryHint, setQueryHint] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const feedTitle = useRef<HTMLHeadingElement>(null);
@@ -122,7 +141,7 @@ export function CreatorHome({
   const { data: detailData, error: detailError } = useDiscoveryData<{ advertiser: Advertiser }>(
     selected ? `matching/advertisers/${selected}/` : null,
     csrf,
-    retry,
+    detailRetry,
   );
   const detail = detailData?.advertiser;
   const [openedFrom, setOpenedFrom] = useState<HTMLElement | null>(null);
@@ -162,11 +181,15 @@ export function CreatorHome({
   }, [filter, selected, csrf]);
   useEffect(() => {
     if (!filter.q && !filter.topic && !offset) return;
+    const force = videosAttempt.current !== videosRetry;
+    videosAttempt.current = videosRetry;
     const controller = new AbortController();
     void readDiscovery<{ videos: PplVideo[]; total: number }>(
       homeVideosPath(filter.q, filter.topic, offset),
       csrf,
       controller.signal,
+      undefined,
+      force,
     )
       .then((next) => {
         if (controller.signal.aborted) return;
@@ -201,8 +224,30 @@ export function CreatorHome({
       controller.abort();
       window.removeEventListener("porturun:access-reset", clear);
     };
-  }, [filter, offset, csrf, retry]);
-  usePanelPerformance("influencer", "home", !!data || !!error);
+  }, [filter, offset, csrf, videosRetry]);
+  const feedError = filtered || offset ? videosError : error;
+  const feedLoading = filtered || offset ? videosLoading : !data && !error;
+  usePanelPerformance("influencer", "home", primaryReady && !feedLoading && !feedError);
+  useHomeLoadPerformance(filter, offset, feedLoading, primaryReady, feedError);
+  const [slowRequest, setSlowRequest] = useState<{
+    filter: typeof filter;
+    offset: number;
+    videosRetry: number;
+    retry: number;
+  } | null>(null);
+  const slow =
+    slowRequest?.filter === filter &&
+    slowRequest.offset === offset &&
+    slowRequest.videosRetry === videosRetry &&
+    slowRequest.retry === retry;
+  useEffect(() => {
+    if (!feedLoading) return;
+    const timer = window.setTimeout(
+      () => setSlowRequest({ filter, offset, videosRetry, retry }),
+      5000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [feedLoading, filter, offset, videosRetry, retry]);
 
   function select(id: string, origin: HTMLElement) {
     if (id === selected) return;
@@ -275,7 +320,7 @@ export function CreatorHome({
       onRetryTopics={retryTopics}
       loading={!insights && !insightsError}
       error={insightsError}
-      onRetry={() => setRetry((value) => value + 1)}
+      onRetry={() => setAnalysisRetry((value) => value + 1)}
       onSelect={select}
       onTopic={(topic) => applyFilter("", topic)}
       activeTopic={filter.topic}
@@ -296,11 +341,11 @@ export function CreatorHome({
             광고주 탐색 <span aria-hidden="true">→</span>
           </button>
         </div>
-        {!data || (stale && data.updated_at) ? (
+        {!filtered && (!data || (stale && data.updated_at)) ? (
           <p className="home-status" role="status">
             {!data
               ? error
-                ? "집계를 불러오지 못했어요"
+                ? "영상을 불러오지 못했어요"
                 : "불러오는 중…"
               : `갱신이 늦어지고 있어요 · 마지막 ${updatedLabel(data!.updated_at!)}`}
           </p>
@@ -377,7 +422,7 @@ export function CreatorHome({
           </button>
         </p>
       ) : null}
-      <section className="home-section" aria-labelledby="home-feed-title" aria-busy={videosLoading}>
+      <section className="home-section" aria-labelledby="home-feed-title" aria-busy={feedLoading}>
         <div className="home-section-head">
           <h3 ref={feedTitle} id="home-feed-title" tabIndex={-1}>
             {filter.q
@@ -386,8 +431,14 @@ export function CreatorHome({
                 ? `${topicLabel} PPL 영상`
                 : "최근 PPL 영상"}
           </h3>
-          {!videosError && (videosLoading || total !== undefined) ? (
-            <span role="status">{videosLoading ? "불러오는 중…" : `${number(total)}편`}</span>
+          {!feedError && (feedLoading || total !== undefined) ? (
+            <span role="status">
+              {feedLoading
+                ? slow
+                  ? "조금 더 걸리고 있어요…"
+                  : "영상을 불러오는 중…"
+                : `${number(total)}편`}
+            </span>
           ) : null}
           {filter.q || filter.topic ? (
             <button className="inline-action" type="button" onClick={() => applyFilter("", "")}>
@@ -402,14 +453,14 @@ export function CreatorHome({
               className="inline-action"
               onClick={() => {
                 setVideosLoading(true);
-                setRetry((value) => value + 1);
+                setVideosRetry((value) => value + 1);
               }}
             >
               다시 불러오기
             </button>
           </p>
         ) : null}
-        {!items.length && ((!data && !error) || videosLoading) ? (
+        {!items.length && feedLoading ? (
           <div className="home-feed" aria-hidden="true">
             {Array.from({ length: 6 }, (_, index) => (
               <div className="home-card home-card--compact home-card--placeholder" key={index}>
@@ -418,7 +469,7 @@ export function CreatorHome({
               </div>
             ))}
           </div>
-        ) : !items.length && !error && !videosError ? (
+        ) : !items.length && !feedError ? (
           <p className="home-empty">
             {filter.q || filter.topic
               ? "일치하는 PPL 영상이 없어요. 다른 검색어를 입력하거나 전체 영상을 둘러보세요."
@@ -518,7 +569,7 @@ export function CreatorHome({
         {!selected ? null : detailError ? (
           <p role="alert">
             {detailError}{" "}
-            <button className="inline-action" onClick={() => setRetry((value) => value + 1)}>
+            <button className="inline-action" onClick={() => setDetailRetry((value) => value + 1)}>
               다시 불러오기
             </button>
           </p>
