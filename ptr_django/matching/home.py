@@ -30,7 +30,7 @@ from .ppl import canonical_evidence, current_video_page_ids, video_membership_pl
 from .search import evidence_match_q, search_terms, title_visible_q
 from .video_identity import canonical_video_id
 
-FEED_LIMIT = 9
+FEED_LIMIT = 12
 WINDOW_DAYS = 7
 FEED_CANDIDATE_LIMIT = 128
 

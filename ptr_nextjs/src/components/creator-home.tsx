@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { advertiserPageSize } from "@/lib/advertiser-params";
 import { number, type Channel } from "@/lib/creator-api";
 import {
   type Advertiser,
@@ -8,6 +9,7 @@ import {
   type CreatorHomeInsights,
   type CreatorHomeTopics,
   type PplVideo,
+  type VideoAdvertiser,
 } from "@/lib/matching-api";
 import {
   HOME_FEED_PATH,
@@ -23,6 +25,7 @@ import { useDiscoveryData } from "./use-discovery-data";
 import type { RoomItem } from "@/lib/chat-summary";
 import { AdvertiserDetail } from "./advertiser-detail";
 import { ContextPanel } from "./chat-detail-panel";
+import { PplVideoDetail } from "./ppl-video-detail";
 import { PplVideoCard } from "./ppl-video-card";
 import { HomeCategoryFilters } from "./home-category-filters";
 import { HomeMarketAnalysis } from "./home-market-analysis";
@@ -82,6 +85,19 @@ export function CreatorHome({
   onConfigureChannel,
   onConnectChannel,
 }: Props) {
+  const [batchSize, setBatchSize] = useState(advertiserPageSize);
+  const [visibleCount, setVisibleCount] = useState(advertiserPageSize);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 600px)");
+    const sync = () => {
+      const next = advertiserPageSize();
+      setBatchSize(next);
+      setVisibleCount((current) => Math.ceil(current / next) * next);
+    };
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
   const [retry, setRetry] = useState(0);
   const [videosRetry, setVideosRetry] = useState(0);
   const videosAttempt = useRef(videosRetry);
@@ -111,6 +127,11 @@ export function CreatorHome({
     INSIGHTS_CACHE_AGE,
   );
   const [selected, setSelected] = useState(readSelected);
+  const [video, setVideo] = useState<{
+    item: PplVideo;
+    advertisers: VideoAdvertiser[];
+    origin: HTMLElement;
+  } | null>(null);
   const [query, setQuery] = useState(filter.q);
   const [offset, setOffset] = useState(0);
   const [results, setResults] = useState<{ videos: PplVideo[]; total?: number } | null>(() =>
@@ -152,12 +173,13 @@ export function CreatorHome({
     viewedAt - new Date(data.updated_at).getTime() > STALE_HOURS * 60 * 60 * 1000;
   useLayoutEffect(() => {
     // PC 레일은 닫혀도 유지된다. 뒤로 가기가 선택을 지운 뒤 원래 카드로 초점을 돌린다.
-    if (previousSelection.current && !selected && openedFrom?.isConnected)
+    if (previousSelection.current && !selected && !video && openedFrom?.isConnected)
       openedFrom.focus({ preventScroll: true });
     previousSelection.current = selected;
-  }, [selected, openedFrom]);
+  }, [selected, openedFrom, video]);
   useEffect(() => {
     const sync = () => {
+      setVideo(null);
       const nextSelected = readSelected();
       if (nextSelected !== selected) {
         setSelected(nextSelected);
@@ -167,6 +189,7 @@ export function CreatorHome({
         setFilter(next);
         setQuery(next.q);
         setOffset(0);
+        setVisibleCount(advertiserPageSize());
         const cached = peekDiscovery<{ videos: PplVideo[]; total: number }>(
           homeVideosPath(next.q, next.topic),
           csrf,
@@ -249,7 +272,16 @@ export function CreatorHome({
     return () => window.clearTimeout(timer);
   }, [feedLoading, filter, offset, videosRetry, retry]);
 
+  function openVideo(item: PplVideo, advertisers: VideoAdvertiser[], origin: HTMLElement) {
+    setOpenedFrom(origin);
+    setVideo({ item, advertisers, origin });
+    setSelected("");
+    const url = new URL(window.location.href);
+    url.searchParams.delete("advertiser");
+    window.history.replaceState({ ...window.history.state, homeDetails: false }, "", url);
+  }
   function select(id: string, origin: HTMLElement) {
+    setVideo(null);
     if (id === selected) return;
     setOpenedFrom(origin);
     const url = new URL(window.location.href);
@@ -260,6 +292,11 @@ export function CreatorHome({
     setSelected(id);
   }
   function close() {
+    if (video) {
+      setVideo(null);
+      if (video.origin.isConnected) video.origin.focus({ preventScroll: true });
+      return;
+    }
     if (window.history.state?.homeDetails) {
       window.history.back();
       return;
@@ -284,6 +321,7 @@ export function CreatorHome({
     setFilter({ q, topic });
     setQuery(q);
     setOffset(0);
+    setVisibleCount(batchSize);
     const cached = peekDiscovery<{ videos: PplVideo[]; total: number }>(
       homeVideosPath(q, topic),
       csrf,
@@ -300,7 +338,8 @@ export function CreatorHome({
       ? (data?.total ?? insights?.market?.videos ?? data?.market?.videos)
       : undefined);
   const hasMore =
-    total !== undefined ? items.length < total : !filter.q && !filter.topic && !!data?.has_more;
+    items.length > visibleCount ||
+    (total !== undefined ? items.length < total : !filter.q && !filter.topic && !!data?.has_more);
   // A previous server may return the combined home response for analysis and
   // lack the new topics route. Current slots use only the independent response.
   const categories = topics?.categories ?? insights?.market?.categories;
@@ -484,12 +523,13 @@ export function CreatorHome({
           </p>
         ) : (
           <ul className="home-feed">
-            {items.map((item, index) => (
+            {items.slice(0, visibleCount).map((item, index) => (
               <PplVideoCard
                 key={item.video_id || item.url}
                 item={item}
                 selectedAdvertiserId={selected}
                 onSelect={select}
+                onOpenVideo={openVideo}
                 compact
                 priority={index < 3}
               />
@@ -502,12 +542,20 @@ export function CreatorHome({
             type="button"
             disabled={videosLoading}
             onPointerEnter={() =>
+              visibleCount >= items.length &&
               prefetchDiscovery(homeVideosPath(filter.q, filter.topic, items.length), csrf)
             }
             onFocus={() =>
+              visibleCount >= items.length &&
               prefetchDiscovery(homeVideosPath(filter.q, filter.topic, items.length), csrf)
             }
             onClick={() => {
+              setVisibleCount((current) => current + batchSize);
+              if (
+                visibleCount + batchSize <= items.length ||
+                (total !== undefined && items.length >= total)
+              )
+                return;
               setVideosLoading(true);
               setResults({ videos: items, total });
               setOffset(items.length);
@@ -539,13 +587,13 @@ export function CreatorHome({
       ) : null}
 
       <ContextPanel
-        title={selected ? "광고주 상세" : "광고주 분석"}
+        title={video ? "영상 속 광고" : selected ? "광고주 상세" : "광고주 분석"}
         formKey="home-detail"
-        open={!!selected}
+        open={!!selected || !!video}
         onClose={close}
         returnFocus={openedFrom}
       >
-        <div hidden={!!selected}>
+        <div hidden={!!selected || !!video}>
           {analysis("rail")}
           {!ready ? (
             <div className="home-readiness">
@@ -573,7 +621,21 @@ export function CreatorHome({
             </div>
           ) : null}
         </div>
-        {!selected ? null : detailError ? (
+        {video ? (
+          <>
+            <PplVideoDetail
+              key={video.item.video_id || video.item.url}
+              item={video.item}
+              advertisers={video.advertisers}
+              onSelect={(id) => select(id, video.origin)}
+            />
+            <div className="advertiser-detail-actions home-video-actions">
+              <button type="button" className="button quiet" onClick={close}>
+                영상 목록으로 돌아가기
+              </button>
+            </div>
+          </>
+        ) : !selected ? null : detailError ? (
           <p role="alert">
             {detailError}{" "}
             <button

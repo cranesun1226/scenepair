@@ -16,7 +16,7 @@ CANDIDATE_TTL = 15
 
 
 def candidate_key(user):
-    return f"matching:home-feed-candidates:v1:{user.pk}"
+    return f"matching:home-feed-candidates:v2:{user.pk}"
 
 
 def remember_candidates(user, groups, metadata):

@@ -36,7 +36,7 @@ export function prefetchDiscovery(path: string, scope: string, maxAge = DISCOVER
 }
 
 export function homeVideosPath(q = "", topic = "", offset = 0) {
-  return `matching/videos/?${new URLSearchParams({ q, topic, limit: "9", offset: String(offset) })}`;
+  return `matching/videos/?${new URLSearchParams({ q, topic, limit: "12", offset: String(offset) })}`;
 }
 
 export function discoveryTabPath(tab: string, search: string, channelId = "") {
@@ -51,8 +51,8 @@ export function discoveryTabPath(tab: string, search: string, channelId = "") {
   const query = new URLSearchParams({
     keyword: filters.keyword,
     ordering: filters.sort,
-    limit: "20",
-    offset: String((filters.page - 1) * 20),
+    limit: String(filters.pageSize || 12),
+    offset: String((filters.page - 1) * (filters.pageSize || 12)),
   });
   if (channelId) query.set("channel_id", channelId);
   return `matching/advertisers/?${query}`;

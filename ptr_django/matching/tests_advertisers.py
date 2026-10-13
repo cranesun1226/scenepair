@@ -244,11 +244,24 @@ class AdvertiserTests(TestCase):
         self.assertEqual(first["advertisers"][0]["ppl_videos"], 2)
         self.assertEqual(second["advertisers"][0]["id"], str(self.entry.pk))
         self.assertEqual(second["advertisers"][0]["ppl_videos"], 1)
+        videos = self.creator.get(
+            "/api/matching/advertisers/", {"ordering": "videos", "limit": 1}
+        ).json()
+        self.assertEqual(videos["advertisers"][0]["id"], str(other.pk))
+        self.assertEqual(videos["advertisers"][0]["ppl_videos"], 2)
         ranked = self.creator.get("/api/matching/advertisers/", {"ordering": "ppl"}).json()
         self.assertEqual(
             [(row["id"], row["ppl_videos"]) for row in ranked["advertisers"]],
             [(str(other.pk), 2), (str(self.entry.pk), 1)],
         )
+
+    def test_video_count_ordering_returns_visible_advertiser(self):
+        response = self.creator.get(
+            "/api/matching/advertisers/", {"ordering": "videos", "limit": 1}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["advertisers"][0]["id"], str(self.entry.pk))
+        self.assertEqual(response.json()["advertisers"][0]["ppl_videos"], 1)
 
     def test_reviewed_summary_and_detail_serialize_without_extra_database_reads(self):
         from automation.models import EvidenceContext

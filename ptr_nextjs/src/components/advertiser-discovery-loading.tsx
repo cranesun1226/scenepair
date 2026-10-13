@@ -1,11 +1,10 @@
 "use client";
-import { Select } from "./ui";
+import { ADVERTISER_SORTS } from "@/lib/advertiser-params";
 import { LoadingCount } from "./loading-state";
 
 export function AdvertiserPlaceholderRows() {
   return Array.from({ length: 4 }, (_, index) => (
     <div className="discovery-row company-row advertiser-skeleton" aria-hidden="true" key={index}>
-      <span className="discovery-avatar advertiser-placeholder" />
       <div className="advertiser-info">
         <span className="advertiser-placeholder advertiser-placeholder-name" />
         <span className="advertiser-placeholder advertiser-placeholder-description" />
@@ -46,16 +45,17 @@ export function AdvertiserDiscoveryLoading() {
                 검색
               </button>
             </div>
-            <div className="advertiser-filters">
-              <Select
-                label="정렬"
-                hideLabel
-                inlineLabel="정렬"
-                value="ppl"
-                options={[{ value: "ppl", label: "최근 PPL 확인순" }]}
-                onChange={() => {}}
-                disabled
-              />
+            <div className="advertiser-sort-options">
+              {ADVERTISER_SORTS.map((option) => (
+                <button
+                  type="button"
+                  key={option.value}
+                  disabled
+                  aria-pressed={option.value === "ppl"}
+                >
+                  {option.label}
+                </button>
+              ))}
             </div>
           </div>
           <div className="discovery-list advertiser-list-loading">

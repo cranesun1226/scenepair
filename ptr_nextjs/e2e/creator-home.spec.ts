@@ -362,13 +362,24 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
     information.getByRole("button", { name: "QA 세 번째 홍보명 상세 보기" }),
   ).toBeVisible();
   expect(new URL(page.url()).searchParams.has("advertiser")).toBe(false);
+  if ((page.viewportSize()?.width || 0) >= 921) {
+    await expect(information).toHaveAttribute("aria-modal", "false");
+    expect(await information.evaluate((node) => node.matches(":modal"))).toBe(false);
+    const search = home.getByRole("textbox", { name: "광고주, 제품, 채널로 찾아보기" });
+    await search.click();
+    await expect(search).toBeFocused();
+    await card.locator(".home-card-open").click();
+    await expect(information).toBeVisible();
+  }
   await expect(
-    information.getByRole("link", { name: /영상 설명 · advertiser.example/ }),
+    information.locator('a[href="https://advertiser.example/internet"]'),
   ).toHaveAttribute("href", "https://advertiser.example/internet");
-  await expect(
-    information.getByRole("link", { name: /제작자 댓글 · advertiser.example/ }),
-  ).toHaveAttribute("rel", "noopener noreferrer");
-  await information.getByRole("button", { name: "닫기", exact: true }).click();
+  await expect(information.locator('a[href="https://advertiser.example/mobile"]')).toHaveAttribute(
+    "rel",
+    "noopener noreferrer",
+  );
+  await expect(information.getByRole("button", { name: "닫기", exact: true })).toHaveCount(0);
+  await information.getByRole("button", { name: "영상 목록으로 돌아가기", exact: true }).click();
   const origin = card.locator(".home-card-open");
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -376,7 +387,7 @@ test("한 영상의 여러 광고주는 썸네일을 공유하고 각각 상세�
     await information.getByRole("button", { name: `${other.name} 상세 보기` }).click();
     await expect(page).toHaveURL(new RegExp(`advertiser=${other.id}`));
     const panel = page.getByRole("dialog", { name: "광고주 상세" });
-    await expect(panel).toContainText("법인이나 가입 기업의 인증을 뜻하지 않아요");
+    await expect(panel).toContainText(other.name);
     await expect(panel.getByRole("link", { name: /공식 사이트/ })).toHaveCount(0);
     await panel.getByRole("button", { name: "홈으로 돌아가기" }).click();
     await expect(origin).toBeFocused();
@@ -404,7 +415,9 @@ test("더 보기 뒤 상세를 닫아도 추가 영상과 원래 버튼 초점�
   });
   await page.goto(`${creatorUrl}/console`);
   const home = page.getByRole("region", { name: "홈" });
-  await expect(home.locator(".home-card")).toHaveCount(9);
+  await expect(home.locator(".home-card")).toHaveCount(
+    (page.viewportSize()?.width || 0) <= 600 ? 6 : 9,
+  );
   await home.getByRole("button", { name: "PPL 영상 더 보기", exact: true }).click();
   await expect(home.locator(".home-card")).toHaveCount(12);
   const origin = home.locator(".home-card").last().locator(".home-card-open");
@@ -984,4 +997,53 @@ test("광고주 순위를 반복해서 접고 펼쳐도 받은 페이지를 재�
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
   ).toBeLessThanOrEqual(1);
+});
+
+test("홈은 모바일에서 여섯 편씩 펼치고 다음 요청은 받은 영상 이후부터 시작한다", async ({
+  page,
+}) => {
+  await creatorLogin(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { data } = await homeFixture(page);
+  const videos = Array.from({ length: 24 }, (_, index) => ({
+    ...data.feed.items[0],
+    video_id: `QA${String(index).padStart(9, "0")}`,
+    url: `https://www.youtube.com/watch?v=QA${String(index).padStart(9, "0")}`,
+    title: `합성 반응형 영상 ${index}`,
+  }));
+  await page.route("**/api/matching/home/**", (route) =>
+    route.fulfill({
+      json: {
+        ...data,
+        feed: { ...data.feed, items: videos.slice(0, 12) },
+        total: 24,
+        has_more: true,
+      },
+    }),
+  );
+  const offsets: number[] = [];
+  await page.route("**/api/matching/videos/**", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const offset = Number(query.get("offset"));
+    offsets.push(offset);
+    return route.fulfill({
+      json: { videos: videos.slice(offset, offset + Number(query.get("limit"))), total: 24 },
+    });
+  });
+  await page.goto(`${creatorUrl}/console`);
+  const cards = page.locator(".home-card");
+  const more = page.getByRole("button", { name: "PPL 영상 더 보기", exact: true });
+  await expect(cards).toHaveCount(6);
+  await more.click();
+  await expect(cards).toHaveCount(12);
+  expect(offsets).toEqual([]);
+  await more.click();
+  await expect(cards).toHaveCount(18);
+  expect(offsets).toContain(12);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(cards).toHaveCount(24);
+  const ids = await cards.evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute("data-video-id")),
+  );
+  expect(new Set(ids).size).toBe(24);
 });

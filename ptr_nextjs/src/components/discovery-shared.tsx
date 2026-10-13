@@ -276,12 +276,14 @@ export function openDiscoveryChat(
 }
 export function DiscoveryPagination({
   page,
+  pageSize = 20,
   total,
   loading,
   ready = true,
   onPage,
 }: {
   page: number;
+  pageSize?: number;
   total: number;
   loading: boolean;
   ready?: boolean;
@@ -298,7 +300,7 @@ export function DiscoveryPagination({
       </button>
       <span>
         {ready ? (
-          `${page} / ${Math.max(1, Math.ceil(total / 20))}`
+          `${page} / ${Math.max(1, Math.ceil(total / pageSize))}`
         ) : loading ? (
           <LoadingCount />
         ) : (
@@ -307,7 +309,7 @@ export function DiscoveryPagination({
       </span>
       <button
         className="button quiet"
-        disabled={loading || !ready || page * 20 >= total}
+        disabled={loading || !ready || page * pageSize >= total}
         onClick={() => onPage(page + 1)}
       >
         다음

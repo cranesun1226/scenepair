@@ -132,9 +132,7 @@
   margin: calc(var(--space-2) * -1);
   border-radius: var(--radius-lg);
 }
-.home-card[data-selected] {
-  background: var(--focus-surface);
-}
+
 .home-card .advertiser-thumb {
   width: 100%;
   margin-bottom: var(--space-1);
@@ -278,9 +276,8 @@
   text-align: left;
   cursor: pointer;
 }
-.home-rank button:hover,
-.home-rank button[data-selected] {
-  background: var(--focus-surface);
+.home-rank button:hover {
+  background: var(--neutral-soft);
 }
 .home-rank button > span {
   display: flex;
@@ -461,9 +458,7 @@
   border-top: 1px solid var(--line);
   min-width: 0;
 }
-.home-card-advertisers > li[data-selected] {
-  background: var(--focus-surface);
-}
+
 .advertiser-source-links {
   font-size: var(--text-xs);
   color: var(--muted);
@@ -665,6 +660,10 @@
   padding: 0;
   list-style: none;
 }
+.advertiser-detail-actions.home-video-actions {
+  border-top: 0;
+  margin-top: var(--space-3);
+}
 .home-video-advertisers > li {
   min-width: 0;
   border: 1px solid var(--line);
@@ -736,7 +735,6 @@
   max-width: 100%;
 }
 .home-video-sources {
-  border-top: 1px solid var(--line);
   padding: var(--space-3) var(--space-4);
 }
 .home-video-sources > p {
@@ -1152,4 +1150,17 @@
 .home-ranking-actions > button:disabled {
   opacity: 0.65;
   cursor: wait;
+}
+.creator-home .home-feed {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 520px) {
+  .creator-home .home-feed {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (min-width: 760px) {
+  .creator-home .home-feed {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

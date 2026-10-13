@@ -25,7 +25,6 @@ export function AdvertiserSourceLinks({ links }: { links: AdvertiserSourceLink[]
             rel="noopener noreferrer"
             onClick={() => directoryExternalOpened("business")}
           >
-            {link.source === "CREATOR_COMMENT" ? "제작자 댓글" : "영상 설명"} ·{" "}
             {new URL(link.href).hostname}
             <span aria-hidden="true"> ↗</span>
           </a>

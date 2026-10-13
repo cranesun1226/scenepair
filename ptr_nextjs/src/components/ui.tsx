@@ -163,6 +163,7 @@ export function Modal({
   returnFocus,
   standalone = false,
   dismissOnBackdrop = false,
+  hideCloseButton = false,
 }: {
   title: string;
   onClose: () => void;
@@ -170,6 +171,7 @@ export function Modal({
   variant?: "center" | "sheet" | "task";
   standalone?: boolean;
   dismissOnBackdrop?: boolean;
+  hideCloseButton?: boolean;
   busy?: boolean;
   dirty?: boolean;
   allowNavigation?: boolean;
@@ -289,15 +291,17 @@ export function Modal({
         <div className="dialog-card" tabIndex={-1}>
           <div className="dialog-head">
             <h2>{title}</h2>
-            <button
-              type="button"
-              className="button quiet dialog-close"
-              disabled={busy}
-              onClick={close}
-              aria-label="닫기"
-            >
-              ×
-            </button>
+            {!hideCloseButton ? (
+              <button
+                type="button"
+                className="button quiet dialog-close"
+                disabled={busy}
+                onClick={close}
+                aria-label="닫기"
+              >
+                ×
+              </button>
+            ) : null}
           </div>
           <div ref={protection.root} className="dialog-body ph-no-capture">
             {children}
