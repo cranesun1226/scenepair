@@ -350,7 +350,7 @@ def test_initial_channel_uploads_allow_analysis_before_search(tmp_path, monkeypa
             automatic_worker.run_automatic(
                 remote, job, store, Mock(), AutomaticBudget(pulse), pulse
             )
-        assert events == ["uploads"]
+        assert events == []  # Prepared candidates run before the next intake opportunity.
         assert "search" not in events and "refresh_step" not in events
         assert len(calls) == 1
         assert store.job(job["checkpoint"]["run_id"], "analysis:ABCDEFGHIJK")["done"]

@@ -37,6 +37,7 @@ from automation.collector.config import analysis_concurrency
 from automation.collector.relationship_sources import creator_comments
 from automation.collector.research import APIError
 from automation.collector.research_store import stamp, utcnow
+from automation.collector.source_scheduler import SourceScheduler
 from automation.collector.supply_funnel import observe as observe_supply
 from automation.collector.supply_funnel import totals as funnel_totals
 from automation.youtube_advertiser_contract import VERSION
@@ -685,6 +686,15 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         budget.bind_cache(cache)
     ledger.recover_started()
     budget.stats["analysis_concurrency"] = concurrency
+    source_scheduler = SourceScheduler(budget.stats)
+    source_api_baseline = dict(run.get("source_api_usage", {}))
+
+    def save_source_usage():
+        run["source_api_usage"] = {
+            key: source_api_baseline.get(key, 0) + budget.stats.get(key, 0)
+            for key in ("youtube_comment_calls", "youtube_acquisition_calls")
+        }
+        store.save_run(run)
 
     def resume(page_key, steps, value=None, error=None):
         result = advance(steps, value, error)
@@ -782,9 +792,32 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             if utcnow() >= next_progress:
                 _, analysis_pending, retrying = store.queue_totals(run["id"])
                 budget.stats.update(analysis_pending=analysis_pending, analysis_retrying=retrying)
+                save_source_usage()
                 next_progress = utcnow() + timedelta(seconds=30)
             acquisition_progress = False
-            if options.get("channel_discovery_version") == 1 and utcnow() >= next_candidates:
+            youtube_pause = cache.get("youtube-pause:other")
+            if youtube_pause:
+                discovery_reason = youtube_pause["reason"]
+            active_analysis = (
+                options.get("source_collection_version") == 1
+                and not getattr(budget, "analysis_paused", False)
+                and not youtube_pause
+            )
+            excluded = tuple([item[0] for item in pending.values()] + list(deferred | bulk_waiting))
+            acquisition_due = source_scheduler.acquisition_due(
+                budget.stats,
+                sources_waiting=active_analysis
+                and store.sources_waiting(run["id"], excluded=excluded),
+                analysis_ready=active_analysis
+                and len(pending) < concurrency
+                and store.sources_waiting(run["id"], prepared=True, excluded=excluded),
+                blocked=bool(youtube_pause),
+            )
+            if (
+                acquisition_due
+                and options.get("channel_discovery_version") == 1
+                and utcnow() >= next_candidates
+            ):
                 before_intake = budget.stats.get("discovery_steps", 0)
                 before_completed = budget.stats.get("channel_seed_completed", 0)
                 candidate_reason = collect_candidates(
@@ -797,7 +830,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 )
                 next_candidates = utcnow()
             # 확보는 한 단계씩 교대한다. 진행 중인 LLM HTTP는 수집 완료를 기다리지 않는다.
-            if options.get("channel_discovery_version") != 1 and utcnow() >= next_intake:
+            if (
+                acquisition_due
+                and options.get("channel_discovery_version") != 1
+                and utcnow() >= next_intake
+            ):
                 intake_reason = collect_known_uploads(
                     store, run, client, budget, cache, options["days"], uploads_step, 1
                 )
@@ -811,6 +848,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             initial_backfill = cache.get("channel-backfill-pending") is True
             if (
                 not initial_backfill
+                and acquisition_due
                 and not acquisition_progress
                 and (concurrency == 1 or utcnow() >= next_discovery)
             ):
@@ -862,6 +900,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     excluded=tuple(
                         [item[0] for item in pending.values()] + list(deferred | bulk_waiting)
                     ),
+                    sources_blocked=bool(cache.get("youtube-pause:other"))
+                    and options.get("source_collection_version") == 1,
                 )
             )
             if page is None:
@@ -983,6 +1023,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         cache.set("watermark", {"covered_until": run["until"]}, days=3650)
         return "COMPLETE", ""
     finally:
+        save_source_usage()
         for _, steps, _ in continuations:
             steps.close()
         if waiting is not None:

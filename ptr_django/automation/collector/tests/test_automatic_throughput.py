@@ -299,7 +299,12 @@ def test_no_internal_api_video_or_elapsed_limit():
     for i in range(1200):
         budget.before("search", {})
         budget.before("videos", {"part": "snippet", "id": str(i)})
-    assert budget.stats == {"api_calls": 2400, "search_calls": 1200, "videos": 1200}
+    assert budget.stats == {
+        "api_calls": 2400,
+        "search_calls": 1200,
+        "videos": 1200,
+        "youtube_acquisition_calls": 1200,
+    }
 
 
 def test_resuming_old_run_prioritizes_new_window_and_skips_expired_search(tmp_path):

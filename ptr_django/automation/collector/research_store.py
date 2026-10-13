@@ -59,6 +59,17 @@ class Store:
                 ON job_queue(run_id,kind,done,ready_at,sequence);
             CREATE INDEX IF NOT EXISTS job_queue_sequence ON job_queue(run_id,done,sequence);
             CREATE INDEX IF NOT EXISTS job_queue_urgent ON job_queue(run_id,done,urgent,sequence);
+            CREATE TABLE IF NOT EXISTS analysis_priority (
+                run_id TEXT NOT NULL, key TEXT NOT NULL, priority INTEGER NOT NULL,
+                published_at TEXT NOT NULL, sequence INTEGER NOT NULL, needs_source INTEGER NOT NULL,
+                PRIMARY KEY(run_id,key),
+                FOREIGN KEY(run_id,key) REFERENCES jobs(run_id,key) ON DELETE CASCADE);
+            CREATE INDEX IF NOT EXISTS analysis_priority_ready
+                ON analysis_priority(run_id,priority DESC,published_at DESC,sequence);
+            CREATE INDEX IF NOT EXISTS analysis_priority_latest
+                ON analysis_priority(run_id,priority DESC,published_at DESC,sequence DESC);
+            CREATE INDEX IF NOT EXISTS analysis_priority_source
+                ON analysis_priority(run_id,needs_source,priority DESC,published_at DESC,sequence);
         """)
         os.chmod(self.directory / "jobs.sqlite3", 0o600)
 
@@ -178,6 +189,56 @@ class Store:
                 bool(job.get("retry_at")),
             ),
         )
+        self._index_analysis_priority(run_id, job, kind, sequence)
+
+    def _index_analysis_priority(self, run_id, job, kind, sequence):
+        if kind != "analysis" or job.get("done"):
+            self.connection.execute(
+                "DELETE FROM analysis_priority WHERE run_id=? AND key=?", (run_id, job["key"])
+            )
+            return
+        from automation.automatic_contract import korean_video
+        from automation.collector.automatic_analysis import TRANSIENT_SOURCES
+
+        records = job.get("records", [])
+        index = job.get("index", 0)
+        record = records[index] if index < len(records) else {}
+        priority, needs_source = 0, job.get("retry_reason") == "source_retry_pending"
+        if (
+            record.get("available")
+            and record.get("paid_promotion") is True
+            and korean_video(record)
+        ):
+            priority, needs_source = 1, True
+            if self.connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='automatic_cache'"
+            ).fetchone():
+
+                def cached(key):
+                    row = self.connection.execute(
+                        "SELECT payload FROM automatic_cache WHERE key=? AND expires>?",
+                        (key, stamp()),
+                    ).fetchone()
+                    return json.loads(row[0]) if row else {}
+
+                comments = cached("comments:" + record.get("video_id", ""))
+                if (
+                    comments.get("expanded")
+                    and comments.get("source_version") == 2
+                    and comments.get("next_at", "") > stamp()
+                    and not set(comments.get("errors", [])) & TRANSIENT_SOURCES
+                ):
+                    priority, needs_source = 3, False
+                elif cached("creator-comment-scan:v1:" + record.get("video_id", "")):
+                    priority = 2
+        if job.get("outbox") or job.get("analysis_result_ready"):
+            needs_source = False
+        self.connection.execute(
+            "INSERT INTO analysis_priority VALUES (?,?,?,?,?,?) ON CONFLICT(run_id,key) "
+            "DO UPDATE SET priority=excluded.priority,published_at=excluded.published_at,"
+            "needs_source=excluded.needs_source",
+            (run_id, job["key"], priority, record.get("published_at", ""), sequence, needs_source),
+        )
 
     def index_jobs(self, run_id):
         """이전 worker의 기록도 시작 시 작은 페이지로 재색인한다."""
@@ -211,31 +272,96 @@ class Store:
         ).fetchall()
         return [self.job(run_id, key) for (key,) in rows]
 
-    def next_analysis(self, run, excluded=()):
+    def sources_waiting(self, run_id, *, prepared=False, excluded=()):
+        exclusion = (
+            " AND q.key NOT IN (" + ",".join("?" for _ in excluded) + ")" if excluded else ""
+        )
+        params = (run_id, stamp(), *excluded)
+        if (
+            prepared
+            and self.connection.execute(
+            "SELECT 1 FROM job_queue q INDEXED BY job_queue_urgent "
+            "WHERE q.run_id=? AND q.done=0 AND q.urgent=1 "
+                "AND q.ready_at<=?" + exclusion + " LIMIT 1",
+                params,
+            ).fetchone()
+        ):
+            return True
+        priority = "p.priority=3" if prepared else "p.priority IN (1,2)"
+        return (
+            self.connection.execute(
+                "SELECT 1 FROM analysis_priority p CROSS JOIN job_queue q USING(run_id,key) "
+                "WHERE p.run_id=? AND "
+                + priority
+                + " AND q.done=0 AND q.ready_at<=?"
+                + exclusion
+                + " LIMIT 1",
+                params,
+            ).fetchone()
+            is not None
+        )
+
+    def next_analysis(self, run, excluded=(), *, sources_blocked=False):
         """긴 JSON 키 목록 대신 고정 순환 상한과 cursor로 최신/기존을 교대한다."""
         params = [run["id"], stamp(), *excluded]
-        exclusion = " AND key NOT IN (" + ",".join("?" for _ in excluded) + ")" if excluded else ""
-        where = "run_id=? AND kind='analysis' AND done=0 AND ready_at<=?" + exclusion
+        exclusion = (
+            " AND q.key NOT IN (" + ",".join("?" for _ in excluded) + ")" if excluded else ""
+        )
+        where = "q.run_id=? AND q.kind='analysis' AND q.done=0 AND q.ready_at<=?" + exclusion
+        if sources_blocked:
+            where += (
+                " AND (q.urgent=1 OR EXISTS (SELECT 1 FROM analysis_priority p "
+                "WHERE p.run_id=q.run_id AND p.key=q.key AND p.needs_source=0))"
+            )
         row = self.connection.execute(
-            "SELECT key,sequence FROM job_queue WHERE "
+            "SELECT q.key,q.sequence FROM job_queue q INDEXED BY job_queue_urgent WHERE "
             + where
-            + " AND urgent=1 ORDER BY sequence LIMIT 1",
+            + " AND q.urgent=1 ORDER BY q.sequence LIMIT 1",
             params,
         ).fetchone()
-        visits = run.get("queue_visits", 0)
-        if row is None and visits % 2:
-            row = self.connection.execute(
-                "SELECT key,sequence FROM job_queue WHERE "
+        if (
+            row is None
+            and sources_blocked
+            and not self.connection.execute(
+                "SELECT 1 FROM analysis_priority p CROSS JOIN job_queue q "
+                "ON q.run_id=p.run_id AND q.key=p.key WHERE "
                 + where
-                + " ORDER BY sequence DESC LIMIT 1",
+                + " AND p.needs_source=0 LIMIT 1",
+                params,
+            ).fetchone()
+        ):
+            return None
+        visits = run.get("queue_visits", 0)
+        if row is None and visits % 4 != 3:
+            # 준비된 입력을 먼저 처리한다. 긴 댓글 순회가 새 후보의 첫 페이지를
+            # 독점하지 않도록 네 번 중 한 번은 아직 시작하지 않은 후보를 선택한다.
+            for priority in (3, 1, 2) if visits % 4 == 2 else (3, 2, 1):
+                sequence_order = "DESC" if visits % 2 else "ASC"
+                row = self.connection.execute(
+                    "SELECT p.key,p.sequence FROM analysis_priority p "
+                    "CROSS JOIN job_queue q ON q.run_id=p.run_id AND q.key=p.key WHERE "
+                    + where
+                    + (" AND p.needs_source=0" if sources_blocked else "")
+                    + " AND p.priority=? ORDER BY p.published_at DESC,p.sequence "
+                    + sequence_order
+                    + " LIMIT 1",
+                    [*params, priority],
+                ).fetchone()
+                if row:
+                    break
+        if row is None and visits % 2 and visits % 4 != 3:
+            row = self.connection.execute(
+                "SELECT q.key,q.sequence FROM job_queue q WHERE "
+                + where
+                + " ORDER BY q.sequence DESC LIMIT 1",
                 params,
             ).fetchone()
         if row is None:
             for _ in range(2):
                 row = self.connection.execute(
-                    "SELECT key,sequence FROM job_queue WHERE "
+                    "SELECT q.key,q.sequence FROM job_queue q WHERE "
                     + where
-                    + " AND sequence>? AND sequence<=? ORDER BY sequence LIMIT 1",
+                    + " AND q.sequence>? AND q.sequence<=? ORDER BY q.sequence LIMIT 1",
                     [*params, run.get("queue_cursor", 0), run.get("queue_highwater", 0)],
                 ).fetchone()
                 if row:

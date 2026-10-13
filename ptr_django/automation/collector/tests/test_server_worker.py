@@ -320,6 +320,8 @@ def test_new_supply_diagnostics_keep_existing_server_heartbeat_and_finish_contra
             search_eligible=3,
             detail_cache_hits=2,
             recovery_scheduled=1,
+            youtube_comment_calls=6,
+            youtube_acquisition_calls=2,
         )
         pulse(budget.stats, {"run_id": "existing-checkpoint"})
         return "PARTIAL", "analysis_pending"
@@ -340,3 +342,5 @@ def test_new_supply_diagnostics_keep_existing_server_heartbeat_and_finish_contra
             assert body["stats"]["llm_calls"] == 7
             assert all(type(v) is int for v in body["stats"].values())
             assert "supply_funnel" not in body["stats"] and "search_eligible" not in body["stats"]
+            assert "youtube_comment_calls" not in body["stats"]
+            assert "youtube_acquisition_calls" not in body["stats"]
