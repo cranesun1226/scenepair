@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import sqlite3
 import threading
 import time
 from pathlib import Path
@@ -32,6 +33,21 @@ class Stopped(Exception):
 
 class Interrupted(Exception):
     """프로세스 교체 시 남은 작업을 다음 worker에 인계한다."""
+
+
+def sqlite_diagnostics(exc):
+    if not isinstance(exc, sqlite3.Error):
+        return {}
+    value = {
+        "sqlite_errorcode": getattr(exc, "sqlite_errorcode", None),
+        "sqlite_errorname": getattr(exc, "sqlite_errorname", None),
+    }
+    trace = exc.__traceback__
+    if trace:
+        while trace.tb_next:
+            trace = trace.tb_next
+        value["location"] = f"{Path(trace.tb_frame.f_code.co_filename).name}:{trace.tb_lineno}"
+    return value
 
 
 SHUTDOWN = threading.Event()
@@ -261,6 +277,13 @@ def process(
                     # 이전 서버도 이해하는 종료 상태를 사용한다. 새 서버는 같은
                     # 작업을 즉시 인계하고, 이전 서버는 기존 부분 작업 예약을 따른다.
                     status, reason, interrupted = "PARTIAL", "network_error", True
+                except sqlite3.OperationalError as exc:
+                    code = getattr(exc, "sqlite_errorcode", 0) & 255
+                    if code not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+                        raise
+                    # 읽기 점검/백업과의 일시 경합은 같은 체크포인트를 인계한다.
+                    status, reason, interrupted = "PARTIAL", "network_error", True
+                    print(json.dumps({"stage": "sqlite", **sqlite_diagnostics(exc)}), flush=True)
                 except APIError as exc:
                     status, reason = _api_failure_outcome(exc)
                     # APIError는 허용된 오류 코드만 보관한다. URL/키/원문은 출력하지 않는다.
@@ -343,7 +366,12 @@ def main():
             # API 오류 객체·URL·인증값·영상 제목을 출력하지 않는다. 점유 만료 후 재개한다.
             print(
                 json.dumps(
-                    {"stage": "collector", "reason": "worker_error", "type": type(exc).__name__}
+                    {
+                        "stage": "collector",
+                        "reason": "worker_error",
+                        "type": type(exc).__name__,
+                        **sqlite_diagnostics(exc),
+                    }
                 )
             )
             SHUTDOWN.wait(30)

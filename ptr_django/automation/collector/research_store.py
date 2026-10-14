@@ -24,7 +24,7 @@ class Store:
     def __init__(self, directory):
         self.directory = Path(directory).resolve()
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.connection = sqlite3.connect(self.directory / "jobs.sqlite3")
+        self.connection = sqlite3.connect(self.directory / "jobs.sqlite3", timeout=30)
         self.connection.execute("PRAGMA foreign_keys=ON")
         self.connection.execute("PRAGMA secure_delete=ON")
         self.connection.executescript("""

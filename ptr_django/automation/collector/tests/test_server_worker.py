@@ -344,3 +344,61 @@ def test_new_supply_diagnostics_keep_existing_server_heartbeat_and_finish_contra
             assert "supply_funnel" not in body["stats"] and "search_eligible" not in body["stats"]
             assert "youtube_comment_calls" not in body["stats"]
             assert "youtube_acquisition_calls" not in body["stats"]
+
+
+@pytest.mark.parametrize("code", [5, 6, 517])
+def test_sqlite_lock_contention_hands_off_same_checkpoint(tmp_path, monkeypatch, capsys, code):
+    import sqlite3
+
+    from automation.collector import automatic_worker
+
+    error = sqlite3.OperationalError("synthetic-secret must never be logged")
+    error.sqlite_errorcode, error.sqlite_errorname = code, "SQLITE_BUSY"
+    monkeypatch.setattr(automatic_worker, "run_automatic", Mock(side_effect=error))
+    remote = Mock()
+    remote.post.return_value = {"stop": False}
+    job = {
+        "kind": "automatic",
+        "id": "auto-job",
+        "lease_token": "synthetic-lease",
+        "checkpoint": {"run_id": "retained-run"},
+    }
+    before = copy.deepcopy(job)
+    process(
+        remote, job, tmp_path, SimpleNamespace(youtube_api_key="synthetic-key"), lambda _: Mock()
+    )
+    finish = remote.post.call_args.args[1]
+    assert (finish["status"], finish["reason"], finish["interrupted"]) == (
+        "PARTIAL",
+        "network_error",
+        True,
+    )
+    assert job == before
+    output = capsys.readouterr().out
+    assert "synthetic-secret" not in output and "synthetic-key" not in output
+    assert "synthetic-lease" not in output
+    assert __import__("json").loads(output)["sqlite_errorcode"] == code
+
+
+@pytest.mark.parametrize("code", [8, 11])
+def test_permanent_sqlite_failure_is_not_reclassified_as_lock_contention(
+    tmp_path, monkeypatch, code
+):
+    import sqlite3
+
+    from automation.collector import automatic_worker
+
+    error = sqlite3.OperationalError("synthetic-error")
+    error.sqlite_errorcode = code
+    monkeypatch.setattr(automatic_worker, "run_automatic", Mock(side_effect=error))
+    remote = Mock()
+    remote.post.return_value = {"stop": False}
+    with pytest.raises(sqlite3.OperationalError):
+        process(
+            remote,
+            {"kind": "automatic", "id": "auto-job", "lease_token": "lease"},
+            tmp_path,
+            SimpleNamespace(youtube_api_key="synthetic-key"),
+            lambda _: Mock(),
+        )
+    assert not any(c.args[0] == "finish" for c in remote.post.call_args_list)
