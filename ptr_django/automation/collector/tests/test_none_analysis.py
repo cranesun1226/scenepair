@@ -202,7 +202,7 @@ def test_source_first_waits_for_missing_comments_without_paying_for_partial_inpu
     monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)
     monkeypatch.setattr(automatic_worker, "creator_comments", lambda *args: ([], ["quotaExceeded"]))
     with Store(tmp_path) as store:
-        run, job = queue(store, [record()])
+        run, job = queue(store, [{**record(), "description": "자세한 광고 안내는 댓글에 있어요."}])
         job["options"]["source_collection_version"] = 1
         status, _ = automatic_worker.run_automatic(
             Mock(), job, store, Mock(), AutomaticBudget(lambda *args: None), lambda *args: None

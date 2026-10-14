@@ -198,7 +198,11 @@ class Store:
             )
             return
         from automation.automatic_contract import korean_video
-        from automation.collector.automatic_analysis import TRANSIENT_SOURCES
+        from automation.collector.automatic_analysis import (
+            TRANSIENT_SOURCES,
+            description_basis,
+            description_evidence,
+        )
 
         records = job.get("records", [])
         index = job.get("index", 0)
@@ -231,6 +235,14 @@ class Store:
                     priority, needs_source = 3, False
                 elif cached("creator-comment-scan:v1:" + record.get("video_id", "")):
                     priority = 2
+                # 새 댓글이 필요한 상태와 이미 검증할 수 있는 판정은 별개다.
+                # 실제 재검증은 worker에서 하고, 이 인덱스는 실행 후보만 선택한다.
+                if job.get("source_deferred_basis") != description_basis(record):
+                    saved = cached("advertisers:" + job.get("analysis_fingerprint", ""))
+                    if saved.get("advertisers"):
+                        priority, needs_source = 4, False
+                    elif description_evidence(record):
+                        priority, needs_source = 2, False
         if job.get("outbox") or job.get("analysis_result_ready"):
             needs_source = False
         self.connection.execute(
@@ -239,6 +251,12 @@ class Store:
             "needs_source=excluded.needs_source",
             (run_id, job["key"], priority, record.get("published_at", ""), sequence, needs_source),
         )
+        if not needs_source and job.get("retry_reason") == "source_retry_pending":
+            # 원문 재시도 시각은 payload에 유지하고 독립적인 결과 회수만 즉시 허용한다.
+            self.connection.execute(
+                "UPDATE job_queue SET ready_at='' WHERE run_id=? AND key=?",
+                (run_id, job["key"]),
+            )
 
     def index_jobs(self, run_id):
         """이전 worker의 기록도 시작 시 작은 페이지로 재색인한다."""
@@ -280,14 +298,14 @@ class Store:
         if (
             prepared
             and self.connection.execute(
-            "SELECT 1 FROM job_queue q INDEXED BY job_queue_urgent "
-            "WHERE q.run_id=? AND q.done=0 AND q.urgent=1 "
+                "SELECT 1 FROM job_queue q INDEXED BY job_queue_urgent "
+                "WHERE q.run_id=? AND q.done=0 AND q.urgent=1 "
                 "AND q.ready_at<=?" + exclusion + " LIMIT 1",
                 params,
             ).fetchone()
         ):
             return True
-        priority = "p.priority=3" if prepared else "p.priority IN (1,2)"
+        priority = "p.priority>=3" if prepared else "p.priority IN (1,2)"
         return (
             self.connection.execute(
                 "SELECT 1 FROM analysis_priority p CROSS JOIN job_queue q USING(run_id,key) "
@@ -301,7 +319,7 @@ class Store:
             is not None
         )
 
-    def next_analysis(self, run, excluded=(), *, sources_blocked=False):
+    def next_analysis(self, run, excluded=(), *, sources_blocked=False, llm_blocked=False):
         """긴 JSON 키 목록 대신 고정 순환 상한과 cursor로 최신/기존을 교대한다."""
         params = [run["id"], stamp(), *excluded]
         exclusion = (
@@ -312,6 +330,11 @@ class Store:
             where += (
                 " AND (q.urgent=1 OR EXISTS (SELECT 1 FROM analysis_priority p "
                 "WHERE p.run_id=q.run_id AND p.key=q.key AND p.needs_source=0))"
+            )
+        if llm_blocked:
+            where += (
+                " AND (q.urgent=1 OR EXISTS (SELECT 1 FROM analysis_priority p "
+                "WHERE p.run_id=q.run_id AND p.key=q.key AND p.priority=4))"
             )
         row = self.connection.execute(
             "SELECT q.key,q.sequence FROM job_queue q INDEXED BY job_queue_urgent WHERE "
@@ -335,7 +358,7 @@ class Store:
         if row is None and visits % 4 != 3:
             # 준비된 입력을 먼저 처리한다. 긴 댓글 순회가 새 후보의 첫 페이지를
             # 독점하지 않도록 네 번 중 한 번은 아직 시작하지 않은 후보를 선택한다.
-            for priority in (3, 1, 2) if visits % 4 == 2 else (3, 2, 1):
+            for priority in (4, 3, 1, 2) if visits % 4 == 2 else (4, 3, 2, 1):
                 sequence_order = "DESC" if visits % 2 else "ASC"
                 row = self.connection.execute(
                     "SELECT p.key,p.sequence FROM analysis_priority p "
@@ -383,6 +406,18 @@ class Store:
             "coalesce(sum(retrying),0) FROM job_queue WHERE run_id=? AND done=0",
             (run_id,),
         ).fetchone()
+
+    def pipeline_totals(self, run_id):
+        row = self.connection.execute(
+            "SELECT coalesce(sum(CASE WHEN q.kind='analysis' THEN q.remaining ELSE 0 END),0),"
+            "coalesce(sum(CASE WHEN q.kind='refresh' THEN q.remaining ELSE 0 END),0),"
+            "coalesce(sum(CASE WHEN q.kind='analysis' AND p.needs_source=1 THEN 1 ELSE 0 END),0),"
+            "coalesce(sum(CASE WHEN q.kind='analysis' AND p.needs_source=0 THEN 1 ELSE 0 END),0) "
+            "FROM job_queue q LEFT JOIN analysis_priority p USING(run_id,key) "
+            "WHERE q.run_id=? AND q.done=0",
+            (run_id,),
+        ).fetchone()
+        return dict(zip(("analysis_items", "refresh_items", "source_jobs", "prepared_jobs"), row))
 
     def save_video(self, record):
         self.connection.execute(

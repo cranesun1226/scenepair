@@ -19,6 +19,50 @@ VIDEO = "ABCDEFGHIJK"
 JOB = {"id": "job", "lease_token": "lease"}
 
 
+@pytest.mark.parametrize("limited", [False, True])
+def test_acquisition_turn_collects_multiple_channels_and_stops_on_provider_limit(
+    tmp_path, monkeypatch, limited
+):
+    # 실제 페이지·채널 완료 계약으로 묶음 처리와 중간 실패의 복구성을 확인한다.
+    monkeypatch.setattr("automation.collector.channel_intake.time.monotonic", lambda: 0)
+    channels = ["UC" + str(i) * 22 for i in range(1, 9)]
+    with Store(tmp_path) as store:
+        run, budget, cache = setup(store)
+        budget.bind_cache(cache)
+        api, remote = Mock(), Mock()
+        remote.post.side_effect = lambda op, body: (
+            {"channels": [{"channel_id": c, "token": c} for c in channels]}
+            if op == "channel-candidates"
+            else {"updated": 1}
+        )
+        api.channels.return_value.list.return_value.execute.return_value = {
+            "items": [
+                {"id": c, "contentDetails": {"relatedPlaylists": {"uploads": "pl-" + c}}}
+                for c in channels
+            ]
+        }
+        pages = api.playlistItems.return_value.list.return_value.execute
+        if limited:
+            pages.side_effect = [
+                {"items": []},
+                {"items": []},
+                HttpError(
+                    httplib2.Response({"status": "403"}),
+                    b'{"error":{"errors":[{"reason":"quotaExceeded"}]}}',
+                ),
+            ]
+        else:
+            pages.return_value = {"items": []}
+        collect_candidates(store, run, remote, JOB, LimitedClient(api, budget), budget, cache, 8)
+        assert api.channels.return_value.list.call_count == 1
+        assert pages.call_count == (3 if limited else 8)
+        assert budget.stats["channel_seed_completed"] == (2 if limited else 8)
+        assert len(cache.get("channel-intake:v1")) == (6 if limited else 0)
+        if limited:
+            assert cache.get("youtube-pause:other")["reason"] == "quotaExceeded"
+        api.videos.assert_not_called()
+
+
 def setup(store):
     run = store.new_run(utcnow() - timedelta(days=90), utcnow(), store.directory / "exports")
     run["collection_options"] = {"days": 90, "target_language": "ko", "min_views": 0}
