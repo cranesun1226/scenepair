@@ -462,6 +462,8 @@ def list_view(request):
         )
     # 공개·검색·연락 조건은 요청당 한 번 평가한다. 소량의 ID만 보관하며 기업 본문은
     # 선택한 페이지에서만 읽는다. 정렬이 같은 경우 DB의 공개일/UUID 순서를 유지한다.
+    if request.GET.get("counts_only") == "1":
+        return JsonResponse({"total": query.count()})
     ids = list(query.order_by("-published_at", "pk").values_list("pk", flat=True))
     total = len(ids)
     statistics = {}

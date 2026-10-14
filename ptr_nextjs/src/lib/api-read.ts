@@ -1,5 +1,10 @@
 /** 응답 캐시는 브라우저에서 명시한 세션 범위에만 적용한다. 서버 GET은 공유하지 않는다. */
-export type ApiReadCache = { scope: string; maxAge: number; force?: boolean };
+export type ApiReadCache = {
+  scope: string;
+  maxAge: number;
+  force?: boolean;
+  priority?: RequestPriority;
+};
 type ApiRead = { response: Response; payload: unknown };
 export function createApiReader(fetcher: typeof fetch) {
   const cached = new Map<string, { value: ApiRead; at: number }>();
@@ -49,6 +54,7 @@ export function createApiReader(fetcher: typeof fetch) {
         const promise = fetcher(url, {
           credentials: "same-origin",
           cache: "no-store",
+          priority: options?.priority,
           signal: controller.signal,
         }).then(async (response) => {
           const value = { response, payload: await response.json().catch(() => null) };

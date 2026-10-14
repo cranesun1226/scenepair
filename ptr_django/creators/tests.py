@@ -972,6 +972,9 @@ class CreatorTests(TestCase):
         audience = self.client.get(f"/api/channels/{channel.pk}/dashboard/?section=audience").json()
         self.assertNotIn("top_videos", audience["reports"])
         self.assertNotIn("top_videos", audience)
+        summary = self.client.get(f"/api/channels/{channel.pk}/dashboard/?section=summary").json()
+        self.assertEqual(set(summary["reports"]), {"summary"})
+        self.assertNotIn("top_videos", summary)
         self.assertEqual(
             self.client.get(f"/api/channels/{channel.pk}/dashboard/?section=invalid").status_code,
             400,

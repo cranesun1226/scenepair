@@ -226,6 +226,8 @@ test("채널 분석 읽기 실패는 분석 기간을 유지하고 재시도할 
   await creatorLogin(page);
   let failed = false;
   await page.route("**/api/channels/*/dashboard/**", async (route) => {
+    if (new URL(route.request().url()).searchParams.get("section") === "summary")
+      return route.continue();
     if (!failed) {
       failed = true;
       return route.fulfill({ status: 503, json: { error: "TEMPORARILY_UNAVAILABLE" } });

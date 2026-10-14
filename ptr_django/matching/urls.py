@@ -3,9 +3,11 @@ from django.urls import path
 from . import advertisers, home, inquiries, logos, views
 from .chat_archive import archive_view
 from .chat_records import records_view
+from .discovery_summary import summary_view
 from .workspace_api import offer_detail_view, workspace_view
 
 urlpatterns = [
+    path("summary/", summary_view),
     path("chat-archive/", archive_view("creator")),
     path("chat-records/", records_view("creator")),
     path("workspace/", workspace_view("creator")),

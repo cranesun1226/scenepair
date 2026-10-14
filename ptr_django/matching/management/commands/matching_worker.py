@@ -1,5 +1,6 @@
 """매칭 알림과 인증자료 보관 기간을 관리한다."""
 
+import logging
 import time
 
 from django.core.cache import cache
@@ -9,6 +10,7 @@ from django.core.management.base import BaseCommand
 from accounts.admin_alerts import dispatch_security_alerts
 from billing.services import reconcile
 from config.worker_progress import completed_cycle
+from matching.discovery_summary import refresh_summaries
 from matching.services import (
     dispatch_notifications,
     housekeeping,
@@ -34,6 +36,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         while True:
+            try:
+                refresh_summaries()
+            except Exception:
+                logging.getLogger(__name__).exception("Discovery summary refresh failed")
             housekeeping()
             expire_research_records()
             dispatch_notifications()

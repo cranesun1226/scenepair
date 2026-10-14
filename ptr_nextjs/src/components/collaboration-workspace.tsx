@@ -668,7 +668,10 @@ function ChatOverview({
   );
   const queue = attention === "all" && section !== "all" ? view.groups[section] : view.groups.queue;
   const rows = queue?.items || BOARD_SECTIONS.flatMap((key) => view.groups[key]?.items || []);
-  const total = queue?.count ?? Object.values(view.counts).reduce((sum, n) => sum + n, 0);
+  const total =
+    queue?.count ??
+    view.counts[attention === "all" && section !== "all" ? section : "queue"] ??
+    Object.values(view.counts).reduce((sum, n) => sum + n, 0);
   const discover = side === "business" ? onDiscover : onMarket;
   const searching = Boolean(query.trim());
   const filteredStage = attention === "all" && !archived && section !== "all";
@@ -709,7 +712,7 @@ function ChatOverview({
         <ChatHomeTabs
           value={attention}
           counts={view.attentionCounts}
-          pending={!view.ready && !view.error}
+          pending={!view.ready && !view.countsReady && !view.error}
           onSelect={(key) => {
             setArchived(false);
             setAttention(key);
@@ -792,7 +795,8 @@ function ChatOverview({
       >
         {attention === "all" ? (
           <h2>
-            {archived ? "보관함" : "전체 협업"} {view.ready ? <span>{total}</span> : null}
+            {archived ? "보관함" : "전체 협업"}{" "}
+            {view.ready || view.countsReady ? <span>{total}</span> : null}
           </h2>
         ) : null}
         {view.ready && !view.error && rows.length === 0 ? (

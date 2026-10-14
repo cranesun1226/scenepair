@@ -399,6 +399,8 @@ def video_search_view(request):
         {"q": term, "topic": topic},
         compute,
     )
+    if request.GET.get("counts_only") == "1":
+        return JsonResponse({"total": plan["total"]})
     video_ids = current_video_page_ids(plan, offset=offset, limit=limit)
     category = topic[len(PREFIX) :] if topic.startswith(PREFIX) else ""
     groups = current_video_groups(request.user, video_ids, category=category)

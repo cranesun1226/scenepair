@@ -647,6 +647,7 @@ deploy() {
     scripts/time-step production.legacy-check "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --check-legacy-empty
     scripts/time-step production.migrate "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage "$stage" --check-legacy-empty
     scripts/time-step production.post-migration "${release[@]}" run --rm --no-deps django python manage.py release_check migrated
+    scripts/time-step production.summary-warmup "${release[@]}" run --rm --no-deps django python manage.py refresh_discovery_summary
     scripts/time-step production.start "${release[@]}" up -d --wait --wait-timeout 180 django next gateway
     require_auth_compatible_slot "$new_slot" "$new_slot" || return 1
     # 기존 보호 슬롯은 전환 직전까지 가입을 받을 수 있으므로 그 활성 상태도 유지한다.

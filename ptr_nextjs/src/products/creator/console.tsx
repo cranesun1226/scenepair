@@ -35,6 +35,7 @@ export async function CreatorWorkspace({
       initialTab={resolved}
       initialChannelTab={params.channelTab}
       initialPeriod={params.period}
+      initialSearch={productQuery(params)}
       mainHomeUrl={SURFACE_URLS.influencer}
       connecting={connecting}
       notice={params.notice}

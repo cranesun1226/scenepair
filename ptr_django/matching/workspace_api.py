@@ -630,7 +630,13 @@ def workspace_view(side):
         if mode == "overview" and params.get("queue") == "1":
             counts["queue"] = sum(counts.values())
         if params.get("counts_only") == "1":
-            return JsonResponse({"counts": counts, "unread": unread})
+            return JsonResponse(
+                {
+                    "counts": counts,
+                    "unread": unread,
+                    "attention_counts": attention_counts,
+                }
+            )
         group = params.get("group")
         if group and group not in counts:
             raise ValidationError("목록 구분을 확인해 주세요.")

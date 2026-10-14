@@ -26,6 +26,7 @@ import { AdvertiserDetail } from "./advertiser-detail";
 import { ProposalForm } from "./proposal-form";
 import { guardNavigation } from "./use-unsaved-changes";
 import { LoadingCount } from "./loading-state";
+import { useDiscoverySummary } from "./discovery-summary-provider";
 import {
   AdvertiserPlaceholderRows,
   AdvertiserOverviewPlaceholders,
@@ -176,6 +177,12 @@ export function CompanyList({
   });
   if (activeChannel) params.set("channel_id", activeChannel);
   const query = params.toString();
+  const summary = useDiscoverySummary();
+  const countResult = useDiscoveryData<{ total: number }>(
+    filters.keyword ? `matching/advertisers/?${query}&counts_only=1` : null,
+    csrf,
+    retry,
+  );
   const companyResult = useDiscoveryData<{ advertisers: Advertiser[]; total: number }>(
     `matching/advertisers/?${query}`,
     csrf,
@@ -183,6 +190,9 @@ export function CompanyList({
   );
   const companies = companyResult.data?.advertisers || [];
   const total = companyResult.data?.total || 0;
+  const visibleTotal =
+    companyResult.data?.total ??
+    (filters.keyword ? countResult.data?.total : summary?.directory_advertisers);
   const currentResults = !!companyResult.data;
   const loading = companyResult.loading;
   const error = companyResult.error;
@@ -520,8 +530,8 @@ export function CompanyList({
                 관심 있는 광고주를 선택해 홍보 제품과 영상 이력을 살펴보세요.
               </p>
               <strong>
-                {currentResults ? (
-                  `${number(total)}곳의 광고주`
+                {visibleTotal !== undefined ? (
+                  `${number(visibleTotal)}곳의 광고주`
                 ) : error ? (
                   "집계 불가"
                 ) : (

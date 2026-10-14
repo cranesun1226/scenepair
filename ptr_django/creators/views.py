@@ -159,6 +159,9 @@ def me(request):
         if authenticated
         else False
     )
+    from matching.discovery_summary import read_summary
+
+    discovery_summary = read_summary(user) if authenticated and verified_count else None
     return JsonResponse(
         {
             "user": {"name": user.first_name or "인플루언서"} if authenticated else None,
@@ -166,6 +169,7 @@ def me(request):
             "legal_state": legal_state(user) if authenticated else None,
             "verified": verified_count > 0,
             "verified_channel_count": verified_count,
+            "discovery_summary": discovery_summary,
             "matching_onboarded": matching_onboarded,
             "matching_setup": matching_setup,
             "contact": contact,
@@ -452,6 +456,7 @@ def dashboard(request, channel_id):
     period = period_from(request)
     section = request.GET.get("section", "")
     sections = {
+        "summary": ["summary", "previous_summary"],
         "overview": ["summary", "previous_summary", "daily", "top_videos", "content", "traffic"],
         "audience": ["summary", "demographics", "countries", "devices"],
     }

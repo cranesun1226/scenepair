@@ -39,6 +39,7 @@ export type WorkspaceView = {
   archiveSupported: boolean;
   loading: boolean;
   ready: boolean;
+  countsReady?: boolean;
   error: string;
 };
 const empty = (): WorkspaceView => ({
@@ -172,8 +173,36 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
       outerSignal?.addEventListener("abort", abort, { once: true });
       setViews((current) => ({
         ...current,
-        [mode]: { ...current[mode], loading: true, error: "" },
+        [mode]: { ...current[mode], loading: true, error: "", countsReady: false },
       }));
+      // Private counters have their own short path; rows and room context can follow.
+      const countParams = new URLSearchParams(params);
+      countParams.set("counts_only", "1");
+      if (!more && !group)
+        void matchingApi<Pick<WireView, "counts" | "unread" | "attention_counts">>(
+          `${prefix}/workspace/?${countParams}`,
+          undefined,
+          undefined,
+          controller.signal,
+          { scope: csrf, maxAge: 5_000, priority: "high" },
+        )
+          .then((data) => {
+            if (controller.signal.aborted || generation !== lifetime.current) return;
+            setViews((current) => ({
+              ...current,
+              [mode]: current[mode].loading
+                ? {
+                    ...current[mode],
+                    counts: data.counts,
+                    unread: data.unread,
+                    attentionCounts: data.attention_counts || {},
+                    attentionSupported: data.attention_counts != null,
+                    countsReady: true,
+                  }
+                : current[mode],
+            }));
+          })
+          .catch(() => {});
       const promise = matchingApi<WireView>(
         `${prefix}/workspace/?${identity}`,
         undefined,
@@ -212,6 +241,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
                 archiveSupported: data.archive_supported === true,
                 loading: false,
                 ready: true,
+                countsReady: true,
                 error: "",
               },
             };
@@ -228,7 +258,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
               ...(error.code === "VERIFICATION_REQUIRED" ||
               error.code === "NOT_FOUND" ||
               error.code === "LOGIN_REQUIRED"
-                ? { groups: {}, counts: {}, ready: false }
+                ? { groups: {}, counts: {}, ready: false, countsReady: false }
                 : {}),
             },
           }));
