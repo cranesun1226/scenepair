@@ -237,7 +237,10 @@ class Store:
                     priority = 2
                 # 새 댓글이 필요한 상태와 이미 검증할 수 있는 판정은 별개다.
                 # 실제 재검증은 worker에서 하고, 이 인덱스는 실행 후보만 선택한다.
-                if job.get("source_deferred_basis") != description_basis(record):
+                public = cached("public-video:" + record.get("video_id", ""))
+                if not public.get("public") and job.get(
+                    "source_deferred_basis"
+                ) != description_basis(record):
                     saved = cached("advertisers:" + job.get("analysis_fingerprint", ""))
                     if saved.get("advertisers"):
                         priority, needs_source = 4, False
@@ -262,7 +265,9 @@ class Store:
         """이전 worker의 기록도 시작 시 작은 페이지로 재색인한다."""
         cursor = 0
         while rows := self.connection.execute(
-            "SELECT rowid,payload FROM jobs WHERE run_id=? AND rowid>? ORDER BY rowid LIMIT 500",
+            "SELECT j.rowid,j.payload FROM jobs j LEFT JOIN job_queue q USING(run_id,key) "
+            "WHERE j.run_id=? AND j.rowid>? AND (q.key IS NULL OR q.done=0 "
+            "OR coalesce(json_extract(j.payload,'$.done'),0)=0) ORDER BY j.rowid LIMIT 500",
             (run_id, cursor),
         ).fetchall():
             with self.connection:
@@ -575,8 +580,8 @@ class Store:
                     target.unlink(missing_ok=True)
                 self.connection.execute("DELETE FROM exports WHERE path=?", (path,))
         self.connection.commit()
-        # 삭제한 API 원문이 SQLite의 빈 페이지에도 남지 않게 한다.
-        self.connection.execute("VACUUM")
+        # secure_delete=ON이 삭제 원문을 빈 페이지에서도 지운다. 매 시작 때 전체
+        # DB를 재작성하는 VACUUM은 공개 작업을 긴 배타 잠금으로 막으므로 생략한다.
 
     def rows(self, table, columns):
         """원문 정리는 조회 페이지 밖으로 SQLite 읽기 잠금을 유지하지 않는다."""

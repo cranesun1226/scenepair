@@ -58,6 +58,39 @@ class AutomaticCycleTests(TestCase):
         result = response.json()
         return {"job_id": result["id"], "lease_token": result["lease_token"]}, result
 
+    @override_settings(ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=True)
+    def test_publication_status_uses_public_visibility_and_preserves_receipts(self):
+        lease, job = self.leased()
+        self.assertEqual(job["options"]["publication_status_version"], 1)
+        payload = self.promotion_payload()
+        video_id = payload["result"]["record"]["video_id"]
+        self.assertEqual(self.post("automatic-results", {**lease, **payload}).status_code, 200)
+        response = self.post(
+            "publication-status", {**lease, "video_ids": [video_id, "NOTKNOWN123"]}
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json(), {"public_video_ids": [video_id]})
+        self.assertEqual(CollectionBatch.objects.count(), 1)
+        AutomaticEvidence.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(
+            self.post("publication-status", {**lease, "video_ids": [video_id]}).json(),
+            {"public_video_ids": []},
+        )
+
+    def test_publication_status_rejects_bad_lease_and_invalid_identifier_batches(self):
+        lease, _ = self.leased()
+        for ids in ([], ["invalid"], ["ABCDEFGHIJK"] * 501):
+            self.assertEqual(
+                self.post("publication-status", {**lease, "video_ids": ids}).status_code, 409
+            )
+        self.assertEqual(
+            self.post(
+                "publication-status", {**lease, "lease_token": "bad", "video_ids": ["ABCDEFGHIJK"]}
+            ).status_code,
+            409,
+        )
+        self.assertFalse(CollectionBatch.objects.exists())
+
     def test_old_worker_cannot_claim_or_schedule_new_contract(self):
         response = self.post("claim", {"policy_version": 2, "automatic_ready": True})
         self.assertEqual(response.status_code, 204)
