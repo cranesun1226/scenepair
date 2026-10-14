@@ -60,6 +60,8 @@ test("인플루언서 전체 협업은 단계별 기록과 직접 링크를 유�
 
 test("광고주 채팅은 협업 단계와 서버 고정을 함께 보여준다", async ({ page }) => {
   await businessLogin(page);
+  const mobile = (page.viewportSize()?.width || 1440) <= 920;
+  if (mobile) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
   const panel = page.getByRole("region", { name: "채팅 목록" });
   await expect(panel).toContainText("진행 중");
   await expect(panel).toContainText("진행 전");
@@ -85,6 +87,7 @@ test("광고주 채팅은 협업 단계와 서버 고정을 함께 보여준다"
   await expect(page.locator(".chat-main")).toContainText("QA 협업을 시작합니다.");
 
   await page.goto(`${businessUrl}/?tab=workspace`);
+  if (mobile) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
   await expect(panel.locator(".workspace-section").first()).toContainText(
     "QA 조건 협의 · 양측 승인",
   );
@@ -148,6 +151,8 @@ test("기존 브라우저 고정은 접근 가능한 제안만 서버로 이전�
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem("porturun:pinned-threads")))
     .toBeNull();
+  if ((page.viewportSize()?.width || 1440) <= 920)
+    await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
   await expect(
     page.getByRole("region", { name: "채팅 목록" }).locator(".workspace-section").first(),
   ).toContainText("고정됨");
