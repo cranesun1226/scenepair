@@ -151,7 +151,9 @@ def public_job(job):
     return {
         "id": str(job.pk),
         "kind": job.kind,
-        "options": job.options,
+        "options": {**job.options, "publication_status_version": 1}
+        if job.kind == "automatic"
+        else job.options,
         "lease_token": str(job.lease_token),
         "checkpoint": job.checkpoint,
         "stats": job.stats,
@@ -301,6 +303,7 @@ def internal_view(request, operation):
         "batches",
         "automatic-results",
         "refresh-videos",
+        "publication-status",
         "channel-candidates",
         "discovered-channels",
         "channel-progress",
@@ -341,6 +344,31 @@ def internal_view(request, operation):
             return JsonResponse(value or {}, status=200 if value else 204)
         with advertiser_write():
             job = owned_job(body)
+            if operation == "publication-status":
+                ids = body.get("video_ids")
+                if (
+                    job.kind != "automatic"
+                    or not isinstance(ids, list)
+                    or not 1 <= len(ids) <= 500
+                    or any(
+                        not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", v)
+                        for v in ids
+                    )
+                ):
+                    raise ValidationError("공개 확인 영상 식별자를 확인해 주세요.")
+                from matching.advertisers import visible_advertisers, visible_ppl_q
+                from matching.models import CompanyAdvertisingEvidence
+
+                public_ids = list(
+                    CompanyAdvertisingEvidence.objects.filter(
+                        visible_ppl_q(prefix=""),
+                        candidate__video_id__in=ids,
+                        entry_id__in=visible_advertisers().values("pk"),
+                    )
+                    .values_list("candidate__video_id", flat=True)
+                    .distinct()
+                )
+                return JsonResponse({"public_video_ids": public_ids})
             if operation in {"channel-candidates", "discovered-channels", "channel-progress"}:
                 if job.kind != "automatic":
                     raise ValidationError("자동 채널 수집 작업을 확인해 주세요.")

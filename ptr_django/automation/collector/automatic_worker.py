@@ -36,6 +36,7 @@ from automation.collector.candidate_recovery import schedule_recovery
 from automation.collector.channel_discovery import search_channels
 from automation.collector.channel_intake import collect_candidates
 from automation.collector.config import analysis_concurrency, uploads_steps
+from automation.collector.publication_priority import PublicationPriority
 from automation.collector.relationship_sources import creator_comments
 from automation.collector.research import APIError
 from automation.collector.research_store import stamp, utcnow
@@ -335,6 +336,17 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             store.save_job(run["id"], page)
             return
         counts = remote.post("automatic-results", {**credentials, **outbox})
+        video_id = outbox["result"].get("record", {}).get("video_id")
+        if video_id:
+            cache.set(
+                "public-video:" + video_id,
+                {
+                    "public": bool(
+                        counts.get("newly_public_videos") or counts.get("updated_public_videos")
+                    )
+                },
+                days=20 / 1440,
+            )
         for key in ("newly_public_videos", "updated_public_videos", "new_relations"):
             budget.stats[key] = budget.stats.get(key, 0) + counts.get(key, 0)
         for key in ("completed", "held"):
@@ -471,6 +483,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 )
                 previous_completed = completed_result(record, cache, store, CACHE_VERSION)
                 reused = previous_completed is not None
+                already_public = (cache.get("public-video:" + record["video_id"]) or {}).get(
+                    "public", False
+                )
                 source_pending = page.get("retry_reason") == "source_retry_pending" or bool(
                     set(prior_comments.get("errors", [])) & TRANSIENT_SOURCES
                 )
@@ -489,7 +504,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     source_retry_at = page["source_retry_after_receipt"]
                     source_errors = prior_comments.get("errors") or ["source_scan_pending"]
                 if source_first and not existing_dispatch and (not reused or source_pending):
-                    if reused and page.get("source_deferred_basis") != description_basis(record):
+                    if (
+                        reused
+                        and not already_public
+                        and page.get("source_deferred_basis") != description_basis(record)
+                    ):
                         # 유효한 완료 결과를 댓글 재시도로 막거나 재과금하지 않는다.
                         sources = record["supplemental_sources"]
                         source_errors = prior_comments.get("errors") or ["source_scan_pending"]
@@ -509,9 +528,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     if set(source_errors) & TRANSIENT_SOURCES:
                         pause = cache.get("youtube-pause:other") or {}
                         source_retry_at = pause.get("retry_at") or source_retry_at
-                        source_deferred = (reused or description_evidence(record)) and page.get(
-                            "source_deferred_basis"
-                        ) != description_basis(record)
+                        source_deferred = (
+                            not already_public
+                            and (reused or description_evidence(record))
+                            and page.get("source_deferred_basis") != description_basis(record)
+                        )
                         if not source_deferred:
                             page.update(
                                 done=False,
@@ -736,6 +757,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     control_id = options.get("analysis_control_id", "")
     budget.analysis_paused = bool(options.get("analysis_paused", False))
     store.index_jobs(run["id"])
+    publication_priority = PublicationPriority(
+        store, cache, remote, credentials, run["id"], options.get("publication_status_version") == 1
+    )
     if hasattr(budget, "bind_cache"):
         budget.bind_cache(cache)
     ledger.recover_started()
@@ -760,6 +784,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             "youtube_wait": cache.get("youtube-pause:other") or {},
             "llm_wait": cache.get("llm-pause") or {},
             "publication": run["publication_usage"],
+            "priority": publication_priority.counts,
         }
         store.save_run(run)
 
@@ -833,6 +858,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         while True:
             budget.check()
             batches.tick(allow_submit=not getattr(budget, "analysis_paused", False))
+            publication_priority.tick()
             if bulk_waiting and batches.can_enqueue():
                 bulk_waiting.clear()
             for future in list(pending):

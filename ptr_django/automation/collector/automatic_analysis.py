@@ -1,6 +1,7 @@
 """원문 지문별 판정·부분 결과·보정 기회. 수집 시각 갱신은 새 추론 기회가 아니다."""
 
 import copy
+import re
 from datetime import datetime, timedelta
 
 from automation.automatic_contract import MODEL, fingerprint
@@ -32,7 +33,12 @@ TRANSIENT_SOURCES = {
 
 def description_evidence(record):
     """명시적 고지가 있는 보존 원문은 댓글 보강과 독립적으로 검증할 수 있다."""
-    return bool(PAID_DISCLOSURE.search(record.get("description", "")) or title_evidence(record))
+    text = record.get("description", "")
+    return bool(
+        PAID_DISCLOSURE.search(text)
+        or re.search(r"추천|구매|구입|가입|할인|혜택|쿠폰|프로모션|https?://", text, re.I)
+        or title_evidence(record)
+    )
 
 
 def description_basis(record):
