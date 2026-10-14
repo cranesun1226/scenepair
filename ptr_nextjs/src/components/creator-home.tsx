@@ -23,6 +23,7 @@ import {
   readDiscovery,
 } from "@/lib/discovery-data";
 import { useDiscoveryData } from "./use-discovery-data";
+import { useDiscoverySummary } from "./discovery-summary-provider";
 import type { RoomItem } from "@/lib/chat-summary";
 import { AdvertiserDetail } from "./advertiser-detail";
 import { ContextPanel } from "./chat-detail-panel";
@@ -118,6 +119,12 @@ export function CreatorHome({
     return () => media.removeEventListener("change", sync);
   }, []);
   const [topicsRetry, setTopicsRetry] = useState(0);
+  const summary = useDiscoverySummary();
+  const filterCount = useDiscoveryData<{ total: number }>(
+    filtered ? `${homeVideosPath(filter.q, filter.topic)}&counts_only=1` : null,
+    csrf,
+    videosRetry,
+  );
   const { data, error } = useDiscoveryData<CreatorHomeFeed>(
     filtered ? null : HOME_FEED_PATH,
     csrf,
@@ -352,15 +359,18 @@ export function CreatorHome({
   const items = results?.videos || (!filter.q && !filter.topic ? data?.feed.items || [] : []);
   const total =
     results?.total ??
+    filterCount.data?.total ??
     (!filter.q && !filter.topic
-      ? (data?.total ?? insights?.market?.videos ?? data?.market?.videos)
-      : undefined);
+      ? (summary?.market.videos ?? data?.total ?? insights?.market?.videos ?? data?.market?.videos)
+      : !filter.q && filter.topic.startsWith("category:")
+        ? summary?.categories.find((row) => `category:${row.id}` === filter.topic)?.videos
+        : undefined);
   const hasMore =
     items.length > visibleCount ||
     (total !== undefined ? items.length < total : !filter.q && !filter.topic && !!data?.has_more);
   // A previous server may return the combined home response for analysis and
   // lack the new topics route. Current slots use only the independent response.
-  const categories = topics?.categories ?? insights?.market?.categories;
+  const categories = summary?.categories ?? topics?.categories ?? insights?.market?.categories;
   const legacyTopics = topics?.topics ?? insights?.market?.topics;
   const topicsLoading = !categories && !legacyTopics && !topicsError;
   const topicsFailure = categories || legacyTopics ? "" : topicsError;
@@ -475,7 +485,7 @@ export function CreatorHome({
                 ? `${topicLabel} PPL 영상`
                 : "최근 PPL 영상"}
           </h3>
-          {!feedError && (feedLoading || total !== undefined) ? (
+          {total !== undefined || (!feedError && feedLoading) ? (
             <span
               role="status"
               className="home-feed-status"
@@ -485,7 +495,9 @@ export function CreatorHome({
                   : undefined
               }
             >
-              {feedLoading ? (
+              {total !== undefined ? (
+                `${number(total)}편`
+              ) : feedLoading ? (
                 <>
                   <LoadingCount />
                   <span className="sr-only">

@@ -11,11 +11,15 @@ import { ChatHomeTabs } from "./chat-home-tabs";
 import { ConsolePageHeader } from "@/components/console-page-header";
 
 import { PPL_TYPES } from "@/lib/matching-options";
+import { number } from "@/lib/creator-api";
+import type { Report } from "@/lib/creator-api";
+import { ChannelMetrics } from "./channel-summary-metrics";
 import { PplPriceRows } from "./fee-exact";
 import { advertiserPageSize } from "@/lib/advertiser-params";
 import { HomeTitle, HomeVideoPlaceholders } from "./home-loading-parts";
 import { HomeCategoryFilters } from "./home-category-filters";
 import { HomeMarketAnalysis } from "./home-market-analysis";
+import { useDiscoverySummary, useDiscoverySummaryParams } from "./discovery-summary-provider";
 import { ContextPanel } from "./chat-detail-panel";
 import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
 import { DisclosureCaret, InfoTip, SectionHeader, Select, Segmented, Tabs, Modal } from "./ui";
@@ -385,7 +389,13 @@ export function CollaborationSettingsLoading({ embedded = false }: { embedded?: 
   );
 }
 
-export function ChannelReportsLoading({ audience = false }: { audience?: boolean }) {
+export function ChannelReportsLoading({
+  audience = false,
+  summary,
+}: {
+  audience?: boolean;
+  summary?: Report;
+}) {
   return (
     <Skeleton label="분석 데이터를 불러오고 있습니다…">
       {audience ? (
@@ -433,20 +443,24 @@ export function ChannelReportsLoading({ audience = false }: { audience?: boolean
         </>
       ) : (
         <>
-          <ChannelPeriodSummary loading />
-          <div className="metric-grid">
-            {["조회수", "총 시청시간", "평균 시청시간", "순증 구독자"].map((label) => (
-              <div className="metric" key={label}>
-                <span>{label}</span>
-                <strong>
-                  <Placeholder className="skeleton-number" />
-                </strong>
-                <span className="metric-comparison">
-                  <Placeholder />
-                </span>
-              </div>
-            ))}
-          </div>
+          <ChannelPeriodSummary report={summary} loading={!summary} />
+          {summary ? (
+            <ChannelMetrics report={summary} />
+          ) : (
+            <div className="metric-grid">
+              {["조회수", "총 시청시간", "평균 시청시간", "순증 구독자"].map((label) => (
+                <div className="metric" key={label}>
+                  <span>{label}</span>
+                  <strong>
+                    <Placeholder className="skeleton-number" />
+                  </strong>
+                  <span className="metric-comparison">
+                    <Placeholder />
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="performance-main-grid">
             <section className="report-section daily-chart-section">
               <SectionHeader title="일별 추이" description="차트에서 날짜별 수치를 확인하세요." />
@@ -830,6 +844,14 @@ export function ChannelManagementLoading() {
 }
 
 export function HomeLoading() {
+  const summary = useDiscoverySummary();
+  const params = useDiscoverySummaryParams();
+  const topic = params.get("home_topic");
+  const count = params.get("home_q")
+    ? undefined
+    : topic
+      ? summary?.categories.find((row) => `category:${row.id}` === topic)?.videos
+      : summary?.market.videos;
   const noop = () => {};
   return (
     <section className="creator-home" aria-label="홈" aria-busy="true">
@@ -865,7 +887,7 @@ export function HomeLoading() {
         <div className="home-section-head">
           <h3>최근 PPL 영상</h3>
           <span className="home-feed-status">
-            <LoadingCount />
+            {count !== undefined ? `${number(count)}편` : <LoadingCount />}
           </span>
         </div>
         <HomeVideoPlaceholders count={advertiserPageSize()} />
@@ -1035,6 +1057,7 @@ export function ConsolePanelLoading({
 }
 
 export function HomeAnalysisLoading() {
+  const summary = useDiscoverySummary();
   const noop = () => {};
   return (
     <HomeMarketAnalysis
@@ -1046,7 +1069,8 @@ export function HomeAnalysisLoading() {
       onSelect={noop}
       onTopic={noop}
       activeTopic=""
-      topicsLoading
+      categories={summary?.categories}
+      topicsLoading={!summary}
       topicsError=""
       onRetryTopics={noop}
     />

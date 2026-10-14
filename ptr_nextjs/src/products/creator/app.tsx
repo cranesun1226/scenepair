@@ -2,6 +2,8 @@
 
 import { ChannelSyncStatus, CHANNEL_PERIODS } from "@/components/channel-report-ui";
 import { ConsolePageHeader } from "@/components/console-page-header";
+import { DiscoverySummaryProvider } from "@/components/discovery-summary-provider";
+import { useDiscoveryData } from "@/components/use-discovery-data";
 
 import {
   useCallback,
@@ -46,7 +48,6 @@ const PublicVideos = dynamic(
   },
 );
 import { CreatorOnboarding } from "@/components/creator-onboarding";
-import { ConsoleLoadingContext } from "@/components/console-loading-context";
 import {
   AdvertiserDiscoveryLoading,
   AdvertiserOverviewLoading,
@@ -186,6 +187,7 @@ export function CreatorApp({
   initialTab,
   initialChannelTab,
   initialPeriod,
+  initialSearch,
   mainHomeUrl,
 }: {
   notice?: string;
@@ -194,6 +196,7 @@ export function CreatorApp({
   initialTab?: string;
   initialChannelTab?: string;
   initialPeriod?: string;
+  initialSearch?: string;
   mainHomeUrl: string;
 }) {
   const [session, setSession] = useState<Session | undefined>(initialSession);
@@ -235,6 +238,14 @@ export function CreatorApp({
   );
   const detailReturn = useRef("overview");
   const [dashboard, setDashboard] = useState<Dashboard>();
+  const { data: summaryDashboard } = useDiscoveryData<Dashboard>(
+    selected && !connecting && tab === "channel" && ["overview", "audience"].includes(sub)
+      ? `channels/${selected}/dashboard/?period=${period}&section=summary`
+      : null,
+    session?.csrf_token || "",
+    dataRetry,
+    30_000,
+  );
   const dashboards = useRef(new Map<string, { data: Dashboard; at: number }>());
   const videoCache = useRef(new Map<string, { videos: Video[]; hasMore: boolean; at: number }>());
   const activeDashboard =
@@ -905,7 +916,7 @@ export function CreatorApp({
   const otherChannels = channels.filter((c) => c.id !== selected);
   const identity = identityChannel(channels);
   const reports = activeDashboard?.reports || {};
-  const summary = reports.summary;
+  const summary = reports.summary ?? summaryDashboard?.reports.summary;
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map((c) => ({
     value: c.id,
@@ -984,7 +995,13 @@ export function CreatorApp({
     pitchChannels.length > 1 ||
     (pitchChannels.length > 0 && !pitchChannels.some((c) => c.id === selected));
   return (
-    <ConsoleLoadingContext value={{ proposalChannelPicker }}>
+    <DiscoverySummaryProvider
+      key={session.csrf_token}
+      scope={session.csrf_token}
+      initial={session.discovery_summary}
+      initialSearch={initialSearch}
+      proposalChannelPicker={proposalChannelPicker}
+    >
       <AppShell
         mobileHeader={
           tab === "workspace" && threadId && roomMenuThread === threadId ? false : undefined
@@ -1511,7 +1528,7 @@ export function CreatorApp({
                                   </div>
                                   <ChannelSyncStatus
                                     report={summary}
-                                    pending={!activeDashboard && !dataError}
+                                    pending={!summary && !activeDashboard && !dataError}
                                     syncing={syncing}
                                   />
                                 </div>
@@ -1530,7 +1547,10 @@ export function CreatorApp({
                                   </div>
                                 ) : null}
                                 {!activeDashboard && !dataError ? (
-                                  <ChannelReportsLoading audience={sub === "audience"} />
+                                  <ChannelReportsLoading
+                                    audience={sub === "audience"}
+                                    summary={summary}
+                                  />
                                 ) : !activeDashboard ? null : (
                                   <div aria-busy={loading || undefined}>
                                     {sub === "overview" ? (
@@ -1576,6 +1596,6 @@ export function CreatorApp({
           </>
         )}
       </AppShell>
-    </ConsoleLoadingContext>
+    </DiscoverySummaryProvider>
   );
 }

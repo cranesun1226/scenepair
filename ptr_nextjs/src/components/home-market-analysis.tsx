@@ -7,6 +7,7 @@ import type { HomeCategory, HomeMarket, HomeRankingPage } from "@/lib/matching-a
 
 import { LoadingCount } from "./loading-state";
 import { FieldPlaceholders, RankingPlaceholders } from "./home-loading-parts";
+import { useDiscoverySummary } from "./discovery-summary-provider";
 
 type Sort = "channels" | "videos";
 type RankingState = {
@@ -156,6 +157,8 @@ export function HomeMarketAnalysis({
   topicsError,
   onRetryTopics,
 }: Props) {
+  const summary = useDiscoverySummary();
+  const totals = summary?.market ?? market;
   const [sort, setSort] = useState<Sort>("channels");
   const [ranking, setRanking] = useState<RankingState>({ market, csrf, pages: {}, expanded: {} });
   const [pending, setPending] = useState<Sort | null>(null);
@@ -234,7 +237,15 @@ export function HomeMarketAnalysis({
   const rankingMax = Math.max(1, ...advertisers.map((row) => row[sort]));
   return (
     <div className="home-analysis" aria-busy={loading}>
-      <section className="home-data-overview" aria-labelledby={`${idPrefix}-data-title`}>
+      <section
+        className="home-data-overview"
+        aria-labelledby={`${idPrefix}-data-title`}
+        title={
+          summary
+            ? `집계 시각: ${new Date(summary.computed_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}`
+            : undefined
+        }
+      >
         <h3 id={`${idPrefix}-data-title`}>
           <span className="home-data-symbol" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
@@ -249,18 +260,18 @@ export function HomeMarketAnalysis({
           <div className="home-data-total">
             <dt>영상</dt>
             <dd>
-              {market ? number(market.videos) : loading ? <LoadingCount /> : "—"}
+              {totals ? number(totals.videos) : loading ? <LoadingCount /> : "—"}
               <small>편</small>
             </dd>
           </div>
           <div>
             <dt>광고주</dt>
             <dd>
-              {market ? (
-                market.advertisers === undefined ? (
+              {totals ? (
+                totals.advertisers === undefined ? (
                   "—"
                 ) : (
-                  number(market.advertisers)
+                  number(totals.advertisers)
                 )
               ) : loading ? (
                 <LoadingCount />
@@ -272,11 +283,11 @@ export function HomeMarketAnalysis({
           <div>
             <dt>채널</dt>
             <dd>
-              {market ? (
-                market.channels === undefined ? (
+              {totals ? (
+                totals.channels === undefined ? (
                   "—"
                 ) : (
-                  number(market.channels)
+                  number(totals.channels)
                 )
               ) : loading ? (
                 <LoadingCount />

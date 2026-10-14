@@ -2,6 +2,7 @@ import { peekApi } from "./api-read";
 import { matchingApi } from "./matching-api";
 import { readAdvertiserParams } from "./advertiser-params";
 import { createDiscoveryPrefetcher } from "./discovery-prefetch";
+import { SUMMARY_PATH } from "./discovery-summary";
 
 const speculative = createDiscoveryPrefetcher();
 
@@ -25,7 +26,12 @@ export function readDiscovery<T>(
   // A selected video page takes priority. Background summaries must not cancel
   // speculation and reopen its slot while the user moves across topic buttons.
   if (path.startsWith("matching/videos/")) speculative.cancelExcept(JSON.stringify([scope, path]));
-  return matchingApi<T>(path, undefined, undefined, signal, { scope, maxAge, force });
+  return matchingApi<T>(path, undefined, undefined, signal, {
+    scope,
+    maxAge,
+    force,
+    priority: path === SUMMARY_PATH || path.includes("counts_only=1") ? "high" : "auto",
+  });
 }
 
 export function prefetchDiscovery(path: string, scope: string, maxAge = DISCOVERY_CACHE_AGE) {

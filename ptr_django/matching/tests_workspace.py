@@ -362,6 +362,10 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         counts = self.page(suffix="?counts_only=1")
         self.assertNotIn("groups", counts)
         self.assertEqual(counts["unread"], 1)
+        full = self.page(suffix="?attention_counts=1&queue=1")
+        early = self.page(suffix="?counts_only=1&attention_counts=1&queue=1")
+        self.assertEqual(early["attention_counts"], full["attention_counts"])
+        self.assertEqual(early["counts"], full["counts"])
         self.assertEqual(self.business_client.get("/api/matching/workspace/").status_code, 404)
         self.assertIn(
             "db;dur=", self.business_client.get("/api/business/workspace/")["Server-Timing"]

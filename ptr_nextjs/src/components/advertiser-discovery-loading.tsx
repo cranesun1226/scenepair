@@ -1,4 +1,6 @@
 "use client";
+import { useDiscoverySummary, useDiscoverySummaryParams } from "./discovery-summary-provider";
+import { number } from "@/lib/creator-api";
 
 import { ConsolePageHeader } from "./console-page-header";
 import { ContextPanel } from "./chat-detail-panel";
@@ -134,12 +136,18 @@ export function AdvertiserDiscoveryLoading() {
 }
 
 export function AdvertiserOverviewLoading() {
+  const summary = useDiscoverySummary();
+  const filtered = !!useDiscoverySummaryParams().get("q");
   return (
     <div className="advertiser-overview">
       <h3>내 콘텐츠와 맞는 광고주</h3>
       <p className="small-muted">관심 있는 광고주를 선택해 홍보 제품과 영상 이력을 살펴보세요.</p>
       <strong>
-        <LoadingCount />
+        {summary && !filtered ? (
+          `${number(summary.directory_advertisers)}곳의 광고주`
+        ) : (
+          <LoadingCount />
+        )}
       </strong>
       <h3>현재 목록의 광고주</h3>
       <AdvertiserOverviewPlaceholders />

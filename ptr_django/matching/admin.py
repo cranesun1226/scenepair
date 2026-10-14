@@ -38,6 +38,7 @@ from .models import (
     CompanyDirectoryEntry,
     ContactPreference,
     DiscoveryRevision,
+    DiscoverySummary,
     InquiryThread,
     MatchOffer,
     Message,
@@ -62,6 +63,11 @@ from .services import (
     publish_offer,
 )
 from .slack import queue_business_alert
+
+
+@admin.register(DiscoverySummary)
+class DiscoverySummaryAdmin(ReadOnlyAdmin):
+    list_display = ("key", "computed_at")
 
 
 class BusinessReviewForm(forms.ModelForm):

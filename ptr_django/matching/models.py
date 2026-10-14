@@ -14,6 +14,14 @@ from .constants import PPL_TYPES
 from .video_identity import canonical_identity_expression
 
 
+class DiscoverySummary(models.Model):
+    """숫자 전용 읽기 모델. 원문·회원 데이터는 저장하지 않는다."""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    payload = models.JSONField(default=dict)
+    computed_at = models.DateTimeField()
+
+
 class BusinessAccount(models.Model):
     class Status(models.TextChoices):
         UNVERIFIED = "UNVERIFIED", "인증 전"

@@ -178,6 +178,8 @@ test("필터 실패는 빈 결과나 무한 스켈레톤이 되지 않고 해당
     return route.fulfill({ json: analysis });
   });
   await page.route("**/api/matching/videos/**", async (route) => {
+    if (new URL(route.request().url()).searchParams.get("counts_only") === "1")
+      return route.fulfill({ json: { total: 1 } });
     videoCalls++;
     if (failVideos) await pending.wait;
     return failVideos
