@@ -1,10 +1,39 @@
 from unittest.mock import Mock
 
+import pytest
+
 from automation.collector.automatic_analysis import description_evidence
 from automation.collector.automatic_worker import AutomaticCache
 from automation.collector.publication_priority import PublicationPriority
 from automation.collector.research_store import Store
 from automation.collector.tests.test_automatic import queue, record
+
+
+@pytest.mark.parametrize(
+    ("source_wait", "llm_wait", "expected"),
+    [(False, False, "ABCDEFGHIJK"), (True, False, "SECONDVID12"), (True, True, "ABCDEFGHIJK")],
+)
+def test_new_llm_inputs_progress_alongside_cached_replays(
+    tmp_path, source_wait, llm_wait, expected
+):
+    with Store(tmp_path) as store:
+        run, _ = queue(store, [record(), {**record(), "video_id": "SECONDVID12"}])
+        cache = AutomaticCache(store)
+        cache.set("advertisers:legacy-result", {"advertisers": [{"name": "브랜드A"}]})
+        page = store.job(run["id"], "analysis:ABCDEFGHIJK")
+        page["analysis_fingerprint"] = "legacy-result"
+        store.save_job(run["id"], page)
+        store.index_jobs(run["id"])
+        before = list(store.connection.execute("SELECT * FROM jobs"))
+        selected = store.next_analysis(run, sources_blocked=source_wait, llm_blocked=llm_wait)
+        assert selected["records"][0]["video_id"] == expected
+        assert list(store.connection.execute("SELECT * FROM jobs")) == before
+        # 진행 중인 LLM과 무관하게 확정 영수증은 항상 먼저 접수한다.
+        page["outbox"] = {"key": "confirmed-receipt"}
+        store.save_job(run["id"], page)
+        assert store.next_analysis(run, sources_blocked=source_wait, llm_blocked=llm_wait)[
+            "outbox"
+        ] == {"key": "confirmed-receipt"}
 
 
 def test_public_videos_yield_to_unpublished_descriptions_without_changing_jobs(tmp_path):
