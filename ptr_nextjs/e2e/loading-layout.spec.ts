@@ -127,7 +127,7 @@ for (const sample of ["full", "sparse", "empty"] as const) {
       if (info.project.name === "mobile-390")
         await page.getByRole("button", { name: "광고주 분석 보기" }).click();
       const selectors = [
-        ".home-header",
+        ".creator-home > .console-page-header",
         ".home-search",
         ".home-category-controls",
         ".home-section-head",
@@ -212,7 +212,7 @@ for (const sample of ["full", "sparse", "empty", "failure"] as const) {
       const count = info.project.name === "mobile-390" ? 6 : 12;
       await expect(page.locator(".advertiser-skeleton")).toHaveCount(count);
       const selectors = [
-        ".advertiser-heading",
+        ".advertiser-discovery > .console-page-header",
         ".discovery-toolbar",
         ".discovery-list",
         ".discovery-list > .discovery-row",

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { guardNavigation, useGuardedHistory } from "./use-unsaved-changes";
+import { Placeholder } from "./loading-state";
 import { IdentityAvatar } from "./identity-avatar";
 import { Brand } from "@/components/brand";
 import {
@@ -110,6 +111,7 @@ type AppChrome = {
   role: ConsoleRole;
   userName: string;
   identityName?: string;
+  identityLoading?: boolean;
   avatarUrl?: string;
   busy: boolean;
   ready?: boolean;
@@ -138,6 +140,7 @@ function AccountMenu({
   accountButtonRef: RefObject<HTMLButtonElement | null>;
   onSelect: (key: string, detail: number) => void;
 }) {
+  const identityLoading = chrome.identityLoading || chrome.ready === false;
   const identity = chrome.identityName?.trim() || chrome.userName;
   const detail = identity === chrome.userName ? ROLE_LABEL[chrome.role] : chrome.userName;
   const menuId = useId();
@@ -187,6 +190,7 @@ function AccountMenu({
         className="console-account-trigger"
         disabled={chrome.ready === false}
         aria-haspopup="menu"
+        aria-label={identityLoading ? "계정 정보를 불러오는 중" : undefined}
         aria-expanded={menuOpen}
         aria-controls={menuOpen ? menuId : undefined}
         onKeyDown={(event) => {
@@ -200,16 +204,25 @@ function AccountMenu({
           onMenuOpenChange(!menuOpen);
         }}
       >
-        <IdentityAvatar
-          variant="compact"
-          className="console-identity-avatar"
-          src={chrome.avatarUrl}
-          name={identity}
-          company={chrome.role === "business"}
-        />
+        {identityLoading ? (
+          <span
+            className="identity-avatar identity-avatar--compact console-identity-avatar account-identity-placeholder skeleton-block"
+            aria-hidden="true"
+          />
+        ) : (
+          <IdentityAvatar
+            variant="compact"
+            className="console-identity-avatar"
+            src={chrome.avatarUrl}
+            name={identity}
+            company={chrome.role === "business"}
+          />
+        )}
         <span className="console-user-name">
-          {identity}
-          <small>{detail}</small>
+          <span className="console-account-name">
+            {identityLoading ? <Placeholder /> : identity}
+          </span>
+          <small>{identityLoading ? ROLE_LABEL[chrome.role] : detail}</small>
         </span>
         <svg
           className="console-account-chevron"

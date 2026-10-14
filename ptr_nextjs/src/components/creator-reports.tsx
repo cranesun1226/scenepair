@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createResizeObserver } from "./resize-observer";
 import { dateLabel, message, number, type Report, type Row } from "@/lib/creator-api";
 import { ageGroupLabel, countryLabel, deviceLabel, genderLabel } from "@/lib/creator-labels";
+import { ChannelPeriodSummary, CHART_METRICS } from "./channel-report-ui";
 import { ReportDisclosure } from "./report-disclosure";
 import { SectionHeader, Segmented } from "./ui";
 
@@ -82,12 +83,7 @@ export function ReportTable({
   );
 }
 
-const chartMetrics = [
-  { value: "views", label: "조회수", unit: "회" },
-  { value: "estimatedMinutesWatched", label: "시청시간", unit: "분" },
-  { value: "engagedViews", label: "유효 조회수", unit: "회" },
-  { value: "subscribersNet", label: "순증 구독자", unit: "명" },
-];
+const chartMetrics = CHART_METRICS;
 
 function dailyValue(row: Row, key: string): number | null {
   if (key === "subscribersNet")
@@ -104,7 +100,15 @@ export function DailyChart({ report }: { report?: Report }) {
   useEffect(() => {
     const node = chart.current;
     if (!node) return;
-    const measure = () => setWidth(Math.max(240, node.clientWidth));
+    const measure = () => {
+      const style = getComputedStyle(node);
+      setWidth(
+        Math.max(
+          240,
+          node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        ),
+      );
+    };
     const observer = createResizeObserver(measure);
     observer.observe(node);
     measure();
@@ -301,7 +305,9 @@ export function DailyChart({ report }: { report?: Report }) {
           </svg>
         </>
       ) : report?.status === "EMPTY_OR_LIMITED" || report?.status === "AVAILABLE" ? (
-        <p className="report-note">선택 기간에 제공된 일별 {selected.label} 데이터가 없습니다.</p>
+        <p className="report-note chart-empty-state">
+          선택 기간에 제공된 일별 {selected.label} 데이터가 없습니다.
+        </p>
       ) : null}
     </section>
   );
@@ -325,7 +331,6 @@ export function AudienceReports({ reports }: { reports: Record<string, Report> }
   const devices = reports.devices;
   const hasDemographics = !!demographics?.rows.length;
   const hasCountries = !!countries?.rows.length;
-  const hasDevices = !!devices?.rows.length;
   const missing = [
     !hasDemographics && ["AVAILABLE", "EMPTY_OR_LIMITED"].includes(demographics?.status || "")
       ? "연령·성별"
@@ -353,26 +358,19 @@ export function AudienceReports({ reports }: { reports: Record<string, Report> }
     .sort((a, b) => Number(b.views) - Number(a.views))[0];
   return (
     <>
-      {age || gender || country ? (
-        <dl className="audience-summary">
-          {[
-            ["주요 연령", age ? `${ageGroupLabel(age[0])} · ${number(age[1], 1)}%` : "—"],
-            ["주요 성별", gender ? `${genderLabel(gender[0])} · ${number(gender[1], 1)}%` : "—"],
-            ["주요 국가", country ? countryLabel(String(country.country)) : "—"],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {demographics ? (
-        <p className="small-muted">
-          집계 기간 {demographics.requested_start} ~ {demographics.requested_end} · 제공된 집계
-          비율이며 일부 항목은 제한될 수 있습니다.
-        </p>
-      ) : null}
+      <dl className="audience-summary">
+        {[
+          ["주요 연령", age ? `${ageGroupLabel(age[0])} · ${number(age[1], 1)}%` : "—"],
+          ["주요 성별", gender ? `${genderLabel(gender[0])} · ${number(gender[1], 1)}%` : "—"],
+          ["주요 국가", country ? countryLabel(String(country.country)) : "—"],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <ChannelPeriodSummary report={demographics} audience />
       {missing.length ? (
         <div className="audience-unavailable" role="status">
           <strong>
@@ -391,49 +389,46 @@ export function AudienceReports({ reports }: { reports: Record<string, Report> }
       !["AVAILABLE", "EMPTY_OR_LIMITED"].includes(countries.status) ? (
         <ReportNote report={countries} />
       ) : null}
-      {!hasDemographics && !hasCountries && hasDevices ? deviceTable : null}
-      {hasDemographics || hasCountries ? (
-        <div className="audience-report-grid">
-          {hasDemographics ? (
-            <section className="report-section">
-              <SectionHeader title="시청자 연령·성별" description="YouTube 로그인 시청자 기준" />
-              <div className="audience-composition">
-                {(
-                  [
-                    ["연령", demographicTotals(demographics.rows, "ageGroup"), ageGroupLabel],
-                    ["성별", demographicTotals(demographics.rows, "gender"), genderLabel],
-                  ] as const
-                ).map(([heading, totals, label]) => (
-                  <div key={heading}>
-                    <h3>{heading}</h3>
-                    {totals.map(([key, value]) => (
-                      <div className="audience-composition-row" key={key}>
-                        <span>{label(key)}</span>
-                        <div className="audience-composition-track">
-                          <span style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
-                        </div>
-                        <strong>{number(value, 1)}%</strong>
-                      </div>
-                    ))}
+
+      <div className="audience-report-grid">
+        <section className="report-section">
+          <SectionHeader title="시청자 연령·성별" description="YouTube 로그인 시청자 기준" />
+          {!hasDemographics ? (
+            <p className="report-note">선택 기간에 제공된 연령·성별 데이터가 없습니다.</p>
+          ) : null}
+          <div className="audience-composition">
+            {(
+              [
+                ["연령", demographicTotals(demographics?.rows || [], "ageGroup"), ageGroupLabel],
+                ["성별", demographicTotals(demographics?.rows || [], "gender"), genderLabel],
+              ] as const
+            ).map(([heading, totals, label]) => (
+              <div key={heading}>
+                <h3>{heading}</h3>
+                {totals.map(([key, value]) => (
+                  <div className="audience-composition-row" key={key}>
+                    <span>{label(key)}</span>
+                    <div className="audience-composition-track">
+                      <span style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+                    </div>
+                    <strong>{number(value, 1)}%</strong>
                   </div>
                 ))}
               </div>
-            </section>
-          ) : null}
-          {hasCountries ? (
-            <ReportTable
-              title="국가별 조회수"
-              note="조회 발생 국가 기준"
-              report={countries}
-              columns={[
-                { key: "country", title: "국가", format: countryLabel },
-                { key: "views", title: "조회수", format: count },
-              ]}
-            />
-          ) : null}
-        </div>
-      ) : null}
-      {hasDemographics || hasCountries || !hasDevices ? deviceTable : null}
+            ))}
+          </div>
+        </section>
+        <ReportTable
+          title="국가별 조회수"
+          note="조회 발생 국가 기준"
+          report={countries}
+          columns={[
+            { key: "country", title: "국가", format: countryLabel },
+            { key: "views", title: "조회수", format: count },
+          ]}
+        />
+      </div>
+      {deviceTable}
     </>
   );
 }

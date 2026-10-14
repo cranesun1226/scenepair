@@ -1,5 +1,5 @@
-import { timestamp } from "@/lib/creator-api";
-import { Placeholder } from "./loading-state";
+import { timestamp, number } from "@/lib/creator-api";
+import { Placeholder, LoadingCount } from "./loading-state";
 
 export function VideoListScope({
   collectedAt,
@@ -20,6 +20,23 @@ export function VideoListScope({
           "아직 수집되지 않음"
         )}
       </span>
+    </p>
+  );
+}
+
+export function VideoResultCount({
+  loading = false,
+  visible = 0,
+  total = 0,
+}: {
+  loading?: boolean;
+  visible?: number;
+  total?: number;
+}) {
+  return (
+    <p className="small-muted video-result-count" role="status">
+      <span>{loading ? <LoadingCount /> : number(visible)}</span>개 표시 · 수집{" "}
+      <span>{loading ? <LoadingCount /> : number(total)}</span>개
     </p>
   );
 }

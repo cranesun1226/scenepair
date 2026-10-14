@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { businessLogin, creatorLogin, creatorUrl } from "./qa";
+import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
 
 type PageGeometry = {
   frameWidth: number;
@@ -49,60 +49,94 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
 
   for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 844 });
-    const expectedInset = width >= 921 ? 40 : width >= 640 ? 24 : 16;
-    const expectedTop = width >= 921 ? 40 : width >= 768 ? 24 : 16;
+    await page.goto(`${creatorUrl}/console`);
+    await expect(content.locator(".creator-home > .console-page-header")).toBeVisible();
+    const home = await geometry(page, ".creator-home > .console-page-header");
+    const homeTitle = await geometry(page, ".creator-home > .console-page-header h2");
+    const homeIntro = await geometry(
+      page,
+      ".creator-home > .console-page-header .console-page-intro",
+    );
+    const homeSearch = await geometry(page, ".creator-home > .home-search");
+    const homeIntroHeight = await content
+      .locator(".creator-home > .console-page-header .console-page-intro")
+      .evaluate((el) => el.getBoundingClientRect().height);
+    const homeSearchGap = homeSearch.top - homeIntro.top - homeIntroHeight;
+    const homeStyle = await content
+      .locator(".creator-home > .console-page-header h2")
+      .evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [style.fontSize, style.lineHeight, style.fontWeight];
+      });
 
-    await page.goto(`${creatorUrl}/?tab=workspace`);
-    await expect(content.locator(".chat-overview > .section-header")).toBeVisible();
-    const overview = await geometry(page, ".chat-overview > .section-header");
+    for (const [url, selector] of [
+      ["/console/discover", ".creator-market > .console-page-header"],
+      ["/console/chat", ".chat-overview > .console-page-header"],
+      ["/console/channels", ".creator-channel-view > .console-page-header"],
+    ]) {
+      await page.goto(`${creatorUrl}${url}`);
+      const header = content.locator(selector);
+      await expect(header).toBeVisible();
+      const actual = await geometry(page, selector);
+      expect(Math.abs(actual.left - home.left)).toBeLessThanOrEqual(1);
+      expect(Math.abs(actual.top - home.top)).toBeLessThanOrEqual(1);
+      expect(actual.overflow).toBeLessThanOrEqual(1);
+      const title = await geometry(page, `${selector} h2`);
+      const intro = await geometry(page, `${selector} .console-page-intro`);
+      expect(Math.abs(title.left - homeTitle.left), `${url} title left`).toBeLessThanOrEqual(1);
+      expect(Math.abs(title.top - homeTitle.top), `${url} title top`).toBeLessThanOrEqual(1);
+      expect(Math.abs(intro.top - homeIntro.top), `${url} description top`).toBeLessThanOrEqual(1);
+      const controlSelector =
+        url === "/console/discover"
+          ? ".discovery-toolbar"
+          : url === "/console/chat"
+            ? ".chat-home-search"
+            : ".channel-summary";
+      const controls = await geometry(page, controlSelector);
+      // Wrapped mobile descriptions keep their natural height; the gap below them remains shared.
+      const introHeight = await header
+        .locator(".console-page-intro")
+        .evaluate((el) => el.getBoundingClientRect().height);
+      expect(
+        Math.abs(controls.top - intro.top - introHeight - homeSearchGap),
+        `${url} content gap`,
+      ).toBeLessThanOrEqual(1);
+      if (width >= 921)
+        expect(Math.abs(controls.top - homeSearch.top), `${url} content top`).toBeLessThanOrEqual(
+          1,
+        );
+      expect(
+        await header.locator("h2").evaluate((el) => {
+          const style = getComputedStyle(el);
+          return [style.fontSize, style.lineHeight, style.fontWeight];
+        }),
+      ).toEqual(homeStyle);
+      await expect(header.locator(".console-page-intro")).toBeVisible();
+      if (url === "/console/discover") {
+        await expect(header.locator(".discovery-count")).toHaveCount(0);
+        await expect(content.locator(".discovery-count")).toHaveCount(0);
+      }
+      if (url === "/console/chat") {
+        await expect(content.getByRole("searchbox", { name: "상대·협업 찾기" })).toBeVisible();
+      }
+      if (url === "/console/channels") {
+        await expect(content.locator(".channel-summary")).toBeVisible();
+        await content.getByRole("tab", { name: "시청자", exact: true }).click();
+        await expect(content.getByRole("tab", { name: "시청자", exact: true })).toHaveAttribute(
+          "aria-selected",
+          "true",
+        );
+      }
+    }
 
-    await page.goto(`${creatorUrl}/?tab=market`);
-    await expect(content.locator(".creator-market > .section-header")).toBeVisible();
-    const market = await geometry(page, ".creator-market > .section-header");
-
-    await page.goto(`${creatorUrl}/?tab=channel&channelTab=overview`);
-    await expect(content.locator(".creator-channel-view .channel-summary:visible")).toBeVisible();
-    const channel = await geometry(page, ".creator-channel-view .channel-summary");
-
-    await page.goto(`${creatorUrl}/?tab=settings`);
-    await expect(content.locator(".settings-groups > .section-header")).toBeVisible();
-    const settings = await geometry(page, ".settings-groups > .section-header");
-
-    await page.goto(`${creatorUrl}/?tab=workspace`);
-    await expect(content.locator(".chat-overview > .section-header")).toBeVisible();
-    if (await content.locator(".chat-overview-mobile-stages:visible").isVisible())
-      await content.getByRole("tab", { name: /^진행 전/ }).click();
+    await page.goto(`${creatorUrl}/console/chat`);
+    await content.getByRole("button", { name: "전체 협업 보기", exact: true }).click();
     await content
       .locator(".chat-overview-card-main:visible")
       .filter({ hasText: "QA 조건 협의 · 양측 승인" })
       .click();
     await expect(content.locator(".chat-main-header")).toBeVisible();
     await expect(content.locator(".room-composer")).toBeVisible();
-    const room = await geometry(page, ".chat-main-header");
-
-    for (const [name, actual, hasContext] of [
-      ["workspace", overview, true],
-      ["market", market, true],
-      ["channel", channel, false],
-      ["settings", settings, false],
-      ["room", room, true],
-    ] as const) {
-      const contextDesktop = hasContext && width >= 921;
-      const frameWidth = contextDesktop
-        ? width - 248 * 2
-        : Math.min(1120, width - (width >= 921 ? 248 : 0));
-      const inset = contextDesktop ? 24 : expectedInset;
-      const top = contextDesktop ? 18 : name === "room" && width <= 920 ? 0 : expectedTop;
-      const label = `${name} at ${width}px`;
-      expect(Math.abs(actual.frameWidth - frameWidth), label).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.contextWidth - (contextDesktop ? 248 : 0)), label).toBeLessThanOrEqual(
-        1,
-      );
-      expect(Math.abs(actual.left - inset), label).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.right - inset), label).toBeLessThanOrEqual(1);
-      expect(Math.abs(actual.top - top), label).toBeLessThanOrEqual(1);
-      expect(actual.overflow, label).toBeLessThanOrEqual(1);
-    }
 
     const roomLayout = await content.evaluate((element) => {
       const messages = element
@@ -128,12 +162,12 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
   }
 });
 
-test("광고주 채팅도 공통 프레임과 협업 현황 제목을 사용한다", async ({ page }) => {
+test("광고주 채팅의 기존 헤더와 본문은 가로 넘침 없이 유지된다", async ({ page }) => {
   await businessLogin(page);
+  await page.goto(`${businessUrl}/?tab=workspace`);
   await expect(page.locator('.console[data-console-role="business"]')).toBeVisible();
-  await expect(page.locator(".chat-overview > .section-header")).toContainText("협업 현황");
-  const frame = await page
-    .locator(".console-content")
-    .evaluate((element) => element.getBoundingClientRect());
-  expect(frame.width).toBeLessThanOrEqual(1120);
+  await expect(page.locator(".chat-task-home > .section-header")).toContainText("채팅");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(1);
 });

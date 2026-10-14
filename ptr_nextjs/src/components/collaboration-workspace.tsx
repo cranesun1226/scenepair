@@ -1,5 +1,9 @@
 "use client";
 
+import { SidebarSectionHeading } from "./sidebar-section-heading";
+import { ChatHomeTabs } from "./chat-home-tabs";
+import { ConsolePageHeader } from "./console-page-header";
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { type Channel } from "@/lib/creator-api";
@@ -28,7 +32,12 @@ import { guardChatNavigation as guardNavigation } from "./use-unsaved-changes";
 import { submissionAction, threadIdentity } from "@/lib/chat-presentation";
 import { OfferFeeSummary } from "./offer-fee-summary";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
-import { ChatRoomLoading, ChatSidebarRowsLoading, OfferContextLoading } from "./console-loading";
+import {
+  ChatRoomLoading,
+  ChatSidebarRowsLoading,
+  ChatTaskRowsLoading,
+  OfferContextLoading,
+} from "./console-loading";
 import { ContextPanel } from "./chat-detail-panel";
 import { ChatIcon } from "./chat-icon";
 import { ChatMenu } from "./chat-menu";
@@ -185,25 +194,6 @@ function PinIcon() {
   );
 }
 
-function ChevronIcon() {
-  return (
-    <svg
-      className="fold-chevron"
-      width="12"
-      height="12"
-      viewBox="0 0 12 12"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="m3 4.5 3 3 3-3" />
-    </svg>
-  );
-}
-
 /** 버튼식 접힘 섹션. 네이티브 details 마커의 엔진별 편차를 피한다. */
 function RoomSection({
   title,
@@ -217,6 +207,7 @@ function RoomSection({
   emptyText,
   separator = false,
   history = false,
+  keepEmpty = false,
   pinnedIds,
   onOpen,
   onTogglePin,
@@ -234,32 +225,20 @@ function RoomSection({
   emptyText?: string;
   separator?: boolean;
   history?: boolean;
+  keepEmpty?: boolean;
   pinnedIds: string[];
   onOpen: (item: RoomItem) => void;
   onTogglePin: (id: string) => void;
   onToggle: () => void;
   onMore: () => void;
 }) {
-  if (!count && !emptyText) return null;
+  if (!count && !emptyText && !keepEmpty) return null;
   const visible = items.slice(0, limit);
   return (
     <div
       className={`workspace-section${separator ? " workspace-section-separated" : ""}${history ? " workspace-history" : ""}`}
     >
-      {count ? (
-        <button
-          type="button"
-          className="workspace-section-title workspace-fold-toggle"
-          aria-expanded={open}
-          onClick={onToggle}
-        >
-          {title}
-          <span className="workspace-section-count">{count}</span>
-          <ChevronIcon />
-        </button>
-      ) : (
-        <h3 className="workspace-section-title">{title}</h3>
-      )}
+      <SidebarSectionHeading title={title} count={count} open={open} onToggle={onToggle} />
       {count ? (
         open ? (
           <>
@@ -396,7 +375,6 @@ export function ChatPanelList({
     }),
     [view.groups],
   );
-  const total = Object.values(view.counts).reduce((sum, count) => sum + count, 0);
   const [fold, setFold] = useState<Record<string, boolean>>({
     pinned: true,
     active: true,
@@ -483,8 +461,10 @@ export function ChatPanelList({
           </button>
         </p>
       ) : null}
-      {!view.ready && !view.error ? <ChatSidebarRowsLoading /> : null}
-      {view.ready && total ? (
+      {!view.ready && !view.error ? (
+        <ChatSidebarRowsLoading pinned={pinnedIds.length > 0} fold={fold} />
+      ) : null}
+      {view.ready ? (
         <>
           <RoomSection
             title={PINNED_TITLE}
@@ -502,6 +482,7 @@ export function ChatPanelList({
             onMore={() => more("pinned")}
           />
           <RoomSection
+            keepEmpty
             title={SECTION_TITLES.active}
             items={sections.active}
             count={view.counts.active || 0}
@@ -517,6 +498,7 @@ export function ChatPanelList({
             onMore={() => more("active")}
           />
           <RoomSection
+            keepEmpty
             title={SECTION_TITLES.before}
             items={sections.before}
             count={view.counts.before || 0}
@@ -533,6 +515,7 @@ export function ChatPanelList({
             onMore={() => more("before")}
           />
           <RoomSection
+            keepEmpty
             title={SECTION_TITLES.history}
             items={sections.history}
             count={view.counts.history || 0}
@@ -686,7 +669,6 @@ function ChatOverview({
   const queue = attention === "all" && section !== "all" ? view.groups[section] : view.groups.queue;
   const rows = queue?.items || BOARD_SECTIONS.flatMap((key) => view.groups[key]?.items || []);
   const total = queue?.count ?? Object.values(view.counts).reduce((sum, n) => sum + n, 0);
-  const labels = { mine: "내 할 일", unread: "새 소식", waiting: "응답 대기" };
   const discover = side === "business" ? onDiscover : onMarket;
   const searching = Boolean(query.trim());
   const filteredStage = attention === "all" && !archived && section !== "all";
@@ -703,7 +685,14 @@ function ChatOverview({
   );
   return (
     <section className="chat-overview chat-task-home" aria-label="채팅" hidden={hidden}>
-      <SectionHeader title="채팅" />
+      {side === "creator" ? (
+        <ConsolePageHeader
+          title="채팅"
+          description="광고주와 나눈 대화와 진행 중인 협업을 확인하세요."
+        />
+      ) : (
+        <SectionHeader title="채팅" />
+      )}
       <label className="chat-home-search chat-overview-search">
         <ChatIcon name="search" />
         <input
@@ -717,39 +706,15 @@ function ChatOverview({
       {legacy ? (
         <p className="small-muted">업무별 분류를 아직 사용할 수 없어 전체 협업을 표시합니다.</p>
       ) : (
-        <div className="chat-home-tabs" role="tablist" aria-label="협업 업무">
-          {(["mine", "unread", "waiting"] as const).map((key, index, keys) => (
-            <button
-              type="button"
-              role="tab"
-              key={key}
-              id={`chat-home-${key}`}
-              aria-controls="chat-home-results"
-              aria-selected={attention === key}
-              tabIndex={attention === key || (attention === "all" && index === 0) ? 0 : -1}
-              onClick={() => {
-                setArchived(false);
-                setAttention(key);
-              }}
-              onKeyDown={(event) => {
-                if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                event.preventDefault();
-                const next =
-                  event.key === "Home"
-                    ? 0
-                    : event.key === "End"
-                      ? 2
-                      : (index + (event.key === "ArrowRight" ? 1 : 2)) % 3;
-                setArchived(false);
-                setAttention(keys[next]);
-                document.getElementById(`chat-home-${keys[next]}`)?.focus();
-              }}
-            >
-              {labels[key]}{" "}
-              {view.attentionCounts[key] != null ? <span>{view.attentionCounts[key]}</span> : null}
-            </button>
-          ))}
-        </div>
+        <ChatHomeTabs
+          value={attention}
+          counts={view.attentionCounts}
+          pending={!view.ready && !view.error}
+          onSelect={(key) => {
+            setArchived(false);
+            setAttention(key);
+          }}
+        />
       )}
       <div className="chat-home-all-actions">
         <button
@@ -760,11 +725,12 @@ function ChatOverview({
         >
           전체 협업 보기
         </button>
-        {view.archiveSupported ? (
+        {!view.ready || view.archiveSupported ? (
           <button
             type="button"
             className="button quiet"
             aria-pressed={archived}
+            disabled={!view.ready}
             onClick={() => {
               setArchived(true);
               setAttention("all");
@@ -811,7 +777,11 @@ function ChatOverview({
         </p>
       ) : null}
       {workspace.pinError ? <p role="alert">{workspace.pinError}</p> : null}
-      {!view.ready && !view.error ? <p role="status">협업 업무를 불러오고 있습니다…</p> : null}
+      {!view.ready && !view.error ? (
+        <p className="sr-only" role="status">
+          협업 업무를 불러오고 있습니다…
+        </p>
+      ) : null}
       <div
         id="chat-home-results"
         role={attention === "all" ? "region" : "tabpanel"}
@@ -868,6 +838,7 @@ function ChatOverview({
             ) : null}
           </div>
         ) : null}
+        {!view.ready && !view.error && !rows.length ? <ChatTaskRowsLoading /> : null}
         {rows.map((item) => (
           <OverviewCard
             key={item.id}

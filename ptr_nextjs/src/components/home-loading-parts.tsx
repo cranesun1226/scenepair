@@ -1,5 +1,6 @@
 "use client";
 
+import { ConsolePageHeader } from "./console-page-header";
 import { Placeholder } from "./loading-state";
 
 export function HomeTitle({
@@ -10,9 +11,10 @@ export function HomeTitle({
   disabled?: boolean;
 }) {
   return (
-    <header className="home-header">
-      <div className="home-title-row">
-        <h2>유료광고 트렌드</h2>
+    <ConsolePageHeader
+      title="유료광고 트렌드"
+      description="어떤 광고주가 어떤 채널에 등장하는지 살펴보세요."
+      actions={
         <button
           type="button"
           className="button quiet home-market"
@@ -21,9 +23,8 @@ export function HomeTitle({
         >
           광고주 탐색 <span aria-hidden="true">→</span>
         </button>
-      </div>
-      <p className="home-intro">어떤 광고주가 어떤 채널에 등장하는지 살펴보세요.</p>
-    </header>
+      }
+    />
   );
 }
 

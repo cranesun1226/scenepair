@@ -1,5 +1,8 @@
 "use client";
 
+import { ChannelSyncStatus, CHANNEL_PERIODS } from "@/components/channel-report-ui";
+import { ConsolePageHeader } from "@/components/console-page-header";
+
 import {
   useCallback,
   useEffect,
@@ -49,7 +52,7 @@ import {
   AdvertiserOverviewLoading,
 } from "@/components/advertiser-discovery-loading";
 import {
-  ChatMainLoading,
+  CreatorChatMainLoading,
   ChatSidebarLoading,
   PublicVideosLoading,
   SettingsLoading,
@@ -87,14 +90,14 @@ const CreatorHome = dynamic(
 );
 const CreatorMatching = dynamic(
   () => import("@/components/creator-matching").then((module) => module.CreatorMatching),
-  { loading: CollaborationSettingsLoading },
+  { loading: () => <CollaborationSettingsLoading /> },
 );
 import { EnrollmentLayout } from "@/components/enrollment-layout";
 import { useChatWorkspace } from "@/components/use-chat-workspace";
 const ChatMain = dynamic(
   () => import("@/components/collaboration-workspace").then((m) => m.ChatMain),
   {
-    loading: ChatMainLoading,
+    loading: CreatorChatMainLoading,
   },
 );
 const ChatPanelList = dynamic(
@@ -182,6 +185,7 @@ export function CreatorApp({
   initialSession,
   initialTab,
   initialChannelTab,
+  initialPeriod,
   mainHomeUrl,
 }: {
   notice?: string;
@@ -189,6 +193,7 @@ export function CreatorApp({
   initialSession?: Session;
   initialTab?: string;
   initialChannelTab?: string;
+  initialPeriod?: string;
   mainHomeUrl: string;
 }) {
   const [session, setSession] = useState<Session | undefined>(initialSession);
@@ -205,8 +210,12 @@ export function CreatorApp({
   const [dataRetry, setDataRetry] = useState(0);
   const [dataError, setDataError] = useState("");
   const [period, setPeriod] = useState(() => {
-    if (typeof window === "undefined") return 28;
-    return parseCreatorPeriod(new URLSearchParams(window.location.search).get("period"));
+    return parseCreatorPeriod(
+      initialPeriod ??
+        (typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("period")
+          : null),
+    );
   });
   const [tab, setTab, replaceTab] = useUrlTab(
     "tab",
@@ -1006,6 +1015,7 @@ export function CreatorApp({
                 ready,
                 userName: session.user.name,
                 identityName: identity ? channelTitle(identity) : undefined,
+                identityLoading: !channelsReady,
                 avatarUrl: identity?.metadata.thumbnail || undefined,
                 busy,
                 onLogout: () => void act("auth/logout/", {}, true),
@@ -1043,6 +1053,7 @@ export function CreatorApp({
               tab={tab}
               sub={sub}
               channelCount={channels.length}
+              period={Number(period)}
               onCloseManage={() => replaceSub(detailReturn.current)}
             />
           ) : (
@@ -1084,6 +1095,7 @@ export function CreatorApp({
               tab={tab}
               sub={sub}
               channelCount={channels.length}
+              period={Number(period)}
               onCloseManage={() => replaceSub(detailReturn.current)}
             />
           )
@@ -1237,6 +1249,10 @@ export function CreatorApp({
 
                 {tab === "channel" ? (
                   <div className="creator-channel-view">
+                    <ConsolePageHeader
+                      title="채널"
+                      description="내 채널의 성과와 시청자를 확인하고 협업 조건을 관리하세요."
+                    />
                     {channel ? (
                       <section className="channel-summary">
                         <div>
@@ -1284,15 +1300,14 @@ export function CreatorApp({
                       </section>
                     ) : null}
                     <div className="channel-navigation">
-                      {channels.length > 1 ? (
-                        <Select
-                          id="channel-picker"
-                          inlineLabel="채널"
-                          value={selected}
-                          onChange={changeChannel}
-                          options={channelOptions}
-                        />
-                      ) : null}
+                      <Select
+                        id="channel-picker"
+                        inlineLabel="채널"
+                        value={selected}
+                        onChange={changeChannel}
+                        options={channelOptions}
+                        disabled={channels.length <= 1}
+                      />
                       <Tabs
                         label="채널 메뉴"
                         value={sub === "videos" || sub === "manage" ? "overview" : sub}
@@ -1487,29 +1502,16 @@ export function CreatorApp({
                                         setPeriod(next);
                                         channelEvent("channel_period_changed", { period: next });
                                       }}
-                                      options={[
-                                        { value: 28, label: "28일" },
-                                        { value: 90, label: "90일" },
-                                        { value: 365, label: "1년" },
-                                      ]}
+                                      options={CHANNEL_PERIODS}
                                     />
                                     <span className="analysis-timezone">미국 태평양 시간</span>
                                   </div>
-                                  <div className="sync-line">
-                                    <div className="sync-line-meta" role="status">
-                                      <span>자동 갱신{syncing ? " 중" : ""}</span>
-                                      {summary ? (
-                                        <>
-                                          <span>{dateLabel(summary.collected_at)} 갱신</span>
-                                          {partialCoverage ? <span>일부 날짜만 집계됨</span> : null}
-                                        </>
-                                      ) : (
-                                        <span>
-                                          {syncing ? "데이터를 가져오는 중" : "첫 수집 대기 중"}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
+                                  <ChannelSyncStatus
+                                    report={summary}
+                                    pending={!activeDashboard && !dataError}
+                                    syncing={syncing}
+                                    partial={!!partialCoverage}
+                                  />
                                 </div>
                                 {sync.error_code ? (
                                   <div className="notice">{message(sync.error_code)}</div>
