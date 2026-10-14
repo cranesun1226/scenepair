@@ -31,6 +31,9 @@ class PublicationPriority:
             job = json.loads(payload)
             records, index = job.get("records", []), job.get("index", 0)
             if index < len(records) and records[index].get("video_id"):
+                # 미공개(False)도 확인한 상태다. TTL 내에는 재조회·재색인하지 않는다.
+                if self.cache.get("public-video:" + records[index]["video_id"]) is not None:
+                    continue
                 jobs.append(job)
                 ids.append(records[index]["video_id"])
         if not ids:

@@ -87,3 +87,26 @@ def test_secure_expiry_removes_original_text_without_database_rewrite(tmp_path):
         assert store.video("ABCDEFGHIJK") is None
         assert store.video("RETAINED001")["description"] == record()["description"]
         assert marker.encode() not in (tmp_path / "jobs.sqlite3").read_bytes()
+
+
+def test_unpublished_status_is_reused_until_expiry(tmp_path):
+    with Store(tmp_path) as store:
+        run, _ = queue(store, [record()])
+        cache, remote = AutomaticCache(store), Mock()
+        store.index_jobs(run["id"])
+        remote.post.return_value = {"public_video_ids": []}
+        priority = PublicationPriority(store, cache, remote, {}, run["id"], True)
+        priority.tick()
+        for _ in range(3):
+            priority.cursor, priority.next_poll = 0, 0
+            priority.tick()
+        assert remote.post.call_count == 1
+        assert priority.counts["checked"] == 1
+        store.connection.execute(
+            "UPDATE automatic_cache SET expires='0000' WHERE key LIKE 'public-video:%'"
+        )
+        store.connection.commit()
+        priority.cursor, priority.next_poll = 0, 0
+        priority.tick()
+        assert remote.post.call_count == 2
+        assert priority.counts["checked"] == 2
