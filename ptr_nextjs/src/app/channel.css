@@ -468,3 +468,75 @@
     min-height: 42px;
   }
 }
+
+/* Channel identity and tabs share one row and the same vertical center. */
+.console .creator-channel-view .channel-navigation {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 16px;
+}
+.console .creator-channel-view .channel-navigation > .select,
+.console .creator-channel-view .channel-navigation > .channel-single-identity {
+  flex: 0 1 280px;
+  min-width: 0;
+}
+.console .creator-channel-view .channel-navigation .select-trigger,
+.console .creator-channel-view .channel-single-identity,
+.console .creator-channel-view .channel-navigation .tabs button {
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding-block: 0;
+  display: flex;
+  align-items: center;
+  line-height: 20px;
+}
+.console .creator-channel-view .channel-navigation .select-trigger {
+  font-size: 14px;
+}
+.console .creator-channel-view .channel-navigation .select-prefix {
+  background: transparent;
+  padding: 0;
+  line-height: 20px;
+}
+.console .creator-channel-view .channel-navigation .tabs,
+.console .creator-channel-view .channel-menu-loading {
+  flex: 0 0 auto;
+}
+.console .creator-channel-view .channel-navigation .tabs {
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+}
+.console .creator-channel-view .channel-navigation .tabs button {
+  justify-content: center;
+  padding-inline: 12px;
+}
+.console .creator-channel-view .channel-single-identity > strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 639px) {
+  .console .creator-channel-view .channel-navigation {
+    gap: 8px;
+  }
+  .console .creator-channel-view .channel-navigation .tabs {
+    gap: 2px;
+  }
+  .console .creator-channel-view .channel-navigation .tabs button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .console .creator-channel-view .channel-navigation .select-trigger,
+  .console .creator-channel-view .channel-single-identity {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  .console .creator-channel-view .channel-navigation .select-prefix,
+  .console .creator-channel-view .channel-single-identity > span {
+    display: none;
+  }
+}

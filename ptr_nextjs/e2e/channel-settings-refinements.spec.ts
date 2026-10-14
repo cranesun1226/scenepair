@@ -111,6 +111,14 @@ test("채널 하나는 전환 화살표 없이 표시하고 구독자 상세는 
   const root = page.locator(".creator-channel-view");
   await expect(root.locator(".channel-single-identity")).toBeVisible();
   await expect(root.getByRole("combobox")).toHaveCount(0);
+  const centers = await root.locator(".channel-navigation").evaluate((navigation) => {
+    const identity = navigation.querySelector(".channel-single-identity")!.getBoundingClientRect();
+    const tabs = [...navigation.querySelectorAll('[role="tab"]')].map((tab) =>
+      tab.getBoundingClientRect(),
+    );
+    return [identity, ...tabs].map((rect) => rect.y + rect.height / 2);
+  });
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
   const subscribers = root.locator(".metric").filter({ hasText: "순증 구독자" });
   await expect(subscribers.getByText(/증가 .*감소/)).toBeHidden();
   await subscribers.locator("summary").click();
