@@ -1,13 +1,14 @@
 """배정 채널을 uploads에 투입하며 완료한 슬롯을 계속 보충한다."""
 
 import re
+import time
 from datetime import datetime, timedelta
 
 from automation.collector.automatic_uploads import uploads_step
 from automation.collector.research_store import utcnow
 
 
-def collect_candidates(store, run, remote, job, client, budget, cache):
+def collect_candidates(store, run, remote, job, client, budget, cache, steps=1):
     # 배정 목록은 API 원문과 분리하여 run 교체에도 그대로 이어 간다.
     rows = cache.get("channel-intake:v1") or []
     now = utcnow()
@@ -69,6 +70,20 @@ def collect_candidates(store, run, remote, job, client, budget, cache):
         channels={r["channel_id"] for r in rows},
         metadata_only=True,
     )
+    started = time.monotonic()
+    reason = ""
+    for _ in range(steps):
+        if not rows or cache.get("youtube-pause:other"):
+            break
+        reason = _collect_one(store, run, remote, credentials, client, budget, cache, rows)
+        if reason or time.monotonic() - started >= 2:
+            break  # 느린 외부 호출도 LLM 결과 회수와 공개를 독점하지 않는다.
+    budget.stats["channel_seed_inflight"] = len(rows)
+    return reason
+
+
+def _collect_one(store, run, remote, credentials, client, budget, cache, rows):
+    now = utcnow()
     row = min(rows, key=lambda r: r.get("visited_at", ""))
     channel = row["channel_id"]
     row["visited_at"] = now.isoformat()

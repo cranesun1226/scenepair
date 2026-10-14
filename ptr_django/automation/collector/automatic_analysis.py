@@ -30,6 +30,18 @@ TRANSIENT_SOURCES = {
 }
 
 
+def description_evidence(record):
+    """명시적 고지가 있는 보존 원문은 댓글 보강과 독립적으로 검증할 수 있다."""
+    return bool(PAID_DISCLOSURE.search(record.get("description", "")) or title_evidence(record))
+
+
+def description_basis(record):
+    # 확인 시각은 새 분석/공개 기회가 아니다. 원문이 바뀐 경우만 다시 선택한다.
+    return fingerprint(
+        [record.get(k) for k in ("video_id", "channel_id", "title", "description")] + [MODEL]
+    )
+
+
 def relation_retention_days(record):
     try:
         dates = [datetime.fromisoformat(record["fetched_at"])]

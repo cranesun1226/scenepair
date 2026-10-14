@@ -134,6 +134,7 @@ def candidate(video_id, age=0, **changes):
         **record(),
         "video_id": video_id,
         "published_at": (utcnow() - timedelta(days=age)).isoformat(),
+        "description": "제품 소개를 확인해 주세요.",
         **changes,
     }
 
