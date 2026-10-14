@@ -363,7 +363,12 @@ class Store:
         if row is None and visits % 4 != 3:
             # 준비된 입력을 먼저 처리한다. 긴 댓글 순회가 새 후보의 첫 페이지를
             # 독점하지 않도록 네 번 중 한 번은 아직 시작하지 않은 후보를 선택한다.
-            for priority in (4, 3, 1, 2) if visits % 4 == 2 else (4, 3, 2, 1):
+            priorities = (4, 3, 1, 2) if visits % 4 == 2 else (4, 3, 2, 1)
+            if sources_blocked and not llm_blocked:
+                # 캐시 재접수가 보류로 끝나는 동안 새 Batch 입력이 굶지 않게 한다.
+                # 확정 결과/영수증은 urgent에서, 기존 큐는 네 번째 순환에서 처리한다.
+                priorities = (3, 2, 4, 1)
+            for priority in priorities:
                 sequence_order = "DESC" if visits % 2 else "ASC"
                 row = self.connection.execute(
                     "SELECT p.key,p.sequence FROM analysis_priority p "
