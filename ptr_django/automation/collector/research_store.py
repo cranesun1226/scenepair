@@ -24,7 +24,7 @@ class Store:
     def __init__(self, directory):
         self.directory = Path(directory).resolve()
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.connection = sqlite3.connect(self.directory / "jobs.sqlite3")
+        self.connection = sqlite3.connect(self.directory / "jobs.sqlite3", timeout=30)
         self.connection.execute("PRAGMA foreign_keys=ON")
         self.connection.execute("PRAGMA secure_delete=ON")
         self.connection.executescript("""
@@ -59,6 +59,17 @@ class Store:
                 ON job_queue(run_id,kind,done,ready_at,sequence);
             CREATE INDEX IF NOT EXISTS job_queue_sequence ON job_queue(run_id,done,sequence);
             CREATE INDEX IF NOT EXISTS job_queue_urgent ON job_queue(run_id,done,urgent,sequence);
+            CREATE TABLE IF NOT EXISTS analysis_priority (
+                run_id TEXT NOT NULL, key TEXT NOT NULL, priority INTEGER NOT NULL,
+                published_at TEXT NOT NULL, sequence INTEGER NOT NULL, needs_source INTEGER NOT NULL,
+                PRIMARY KEY(run_id,key),
+                FOREIGN KEY(run_id,key) REFERENCES jobs(run_id,key) ON DELETE CASCADE);
+            CREATE INDEX IF NOT EXISTS analysis_priority_ready
+                ON analysis_priority(run_id,priority DESC,published_at DESC,sequence);
+            CREATE INDEX IF NOT EXISTS analysis_priority_latest
+                ON analysis_priority(run_id,priority DESC,published_at DESC,sequence DESC);
+            CREATE INDEX IF NOT EXISTS analysis_priority_source
+                ON analysis_priority(run_id,needs_source,priority DESC,published_at DESC,sequence);
         """)
         os.chmod(self.directory / "jobs.sqlite3", 0o600)
 
@@ -178,12 +189,87 @@ class Store:
                 bool(job.get("retry_at")),
             ),
         )
+        self._index_analysis_priority(run_id, job, kind, sequence)
+
+    def _index_analysis_priority(self, run_id, job, kind, sequence):
+        if kind != "analysis" or job.get("done"):
+            self.connection.execute(
+                "DELETE FROM analysis_priority WHERE run_id=? AND key=?", (run_id, job["key"])
+            )
+            return
+        from automation.automatic_contract import korean_video
+        from automation.collector.automatic_analysis import (
+            TRANSIENT_SOURCES,
+            description_basis,
+            description_evidence,
+        )
+
+        records = job.get("records", [])
+        index = job.get("index", 0)
+        record = records[index] if index < len(records) else {}
+        priority, needs_source = 0, job.get("retry_reason") == "source_retry_pending"
+        if (
+            record.get("available")
+            and record.get("paid_promotion") is True
+            and korean_video(record)
+        ):
+            priority, needs_source = 1, True
+            if self.connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='automatic_cache'"
+            ).fetchone():
+
+                def cached(key):
+                    row = self.connection.execute(
+                        "SELECT payload FROM automatic_cache WHERE key=? AND expires>?",
+                        (key, stamp()),
+                    ).fetchone()
+                    return json.loads(row[0]) if row else {}
+
+                comments = cached("comments:" + record.get("video_id", ""))
+                if (
+                    comments.get("expanded")
+                    and comments.get("source_version") == 2
+                    and comments.get("next_at", "") > stamp()
+                    and not set(comments.get("errors", [])) & TRANSIENT_SOURCES
+                ):
+                    priority, needs_source = 3, False
+                elif cached("creator-comment-scan:v1:" + record.get("video_id", "")):
+                    priority = 2
+                # 새 댓글이 필요한 상태와 이미 검증할 수 있는 판정은 별개다.
+                # 실제 재검증은 worker에서 하고, 이 인덱스는 실행 후보만 선택한다.
+                public = cached("public-video:" + record.get("video_id", ""))
+                if not public.get("public") and job.get(
+                    "source_deferred_basis"
+                ) != description_basis(record):
+                    saved = cached("advertisers:" + job.get("analysis_fingerprint", ""))
+                    if saved.get("advertisers"):
+                        priority, needs_source = 4, False
+                    elif description_evidence(record):
+                        priority, needs_source = 2, False
+        if job.get("outbox") or job.get("analysis_result_ready"):
+            needs_source = False
+        self.connection.execute(
+            "INSERT INTO analysis_priority VALUES (?,?,?,?,?,?) ON CONFLICT(run_id,key) "
+            "DO UPDATE SET priority=excluded.priority,published_at=excluded.published_at,"
+            "needs_source=excluded.needs_source",
+            (run_id, job["key"], priority, record.get("published_at", ""), sequence, needs_source),
+        )
+        if not needs_source and job.get("retry_reason") == "source_retry_pending":
+            # 원문 재시도 시각은 payload에 유지하고 독립적인 결과 회수만 즉시 허용한다.
+            self.connection.execute(
+                "UPDATE job_queue SET ready_at='' WHERE run_id=? AND key=?",
+                (run_id, job["key"]),
+            )
 
     def index_jobs(self, run_id):
         """이전 worker의 기록도 시작 시 작은 페이지로 재색인한다."""
         cursor = 0
         while rows := self.connection.execute(
-            "SELECT rowid,payload FROM jobs WHERE run_id=? AND rowid>? ORDER BY rowid LIMIT 500",
+            # run_id 기본 인덱스를 택하면 매 페이지마다 남은 전체 작업을 정렬한다.
+            # rowid 범위로 직접 순회해 재색인을 한 번의 선형 읽기로 끝낸다.
+            "SELECT j.rowid,j.payload FROM jobs j NOT INDEXED LEFT JOIN job_queue q USING(run_id,key) "
+            "WHERE j.run_id=? AND j.rowid>? AND (q.key IS NULL OR q.done=0 "
+            "OR coalesce(json_extract(j.payload,'$.done'),0)=0) ORDER BY j.rowid LIMIT 500",
             (run_id, cursor),
         ).fetchall():
             with self.connection:
@@ -211,31 +297,106 @@ class Store:
         ).fetchall()
         return [self.job(run_id, key) for (key,) in rows]
 
-    def next_analysis(self, run, excluded=()):
+    def sources_waiting(self, run_id, *, prepared=False, excluded=()):
+        exclusion = (
+            " AND q.key NOT IN (" + ",".join("?" for _ in excluded) + ")" if excluded else ""
+        )
+        params = (run_id, stamp(), *excluded)
+        if (
+            prepared
+            and self.connection.execute(
+                "SELECT 1 FROM job_queue q INDEXED BY job_queue_urgent "
+                "WHERE q.run_id=? AND q.done=0 AND q.urgent=1 "
+                "AND q.ready_at<=?" + exclusion + " LIMIT 1",
+                params,
+            ).fetchone()
+        ):
+            return True
+        priority = "p.priority>=3" if prepared else "p.priority IN (1,2)"
+        return (
+            self.connection.execute(
+                "SELECT 1 FROM analysis_priority p CROSS JOIN job_queue q USING(run_id,key) "
+                "WHERE p.run_id=? AND "
+                + priority
+                + " AND q.done=0 AND q.ready_at<=?"
+                + exclusion
+                + " LIMIT 1",
+                params,
+            ).fetchone()
+            is not None
+        )
+
+    def next_analysis(self, run, excluded=(), *, sources_blocked=False, llm_blocked=False):
         """긴 JSON 키 목록 대신 고정 순환 상한과 cursor로 최신/기존을 교대한다."""
         params = [run["id"], stamp(), *excluded]
-        exclusion = " AND key NOT IN (" + ",".join("?" for _ in excluded) + ")" if excluded else ""
-        where = "run_id=? AND kind='analysis' AND done=0 AND ready_at<=?" + exclusion
+        exclusion = (
+            " AND q.key NOT IN (" + ",".join("?" for _ in excluded) + ")" if excluded else ""
+        )
+        where = "q.run_id=? AND q.kind='analysis' AND q.done=0 AND q.ready_at<=?" + exclusion
+        if sources_blocked:
+            where += (
+                " AND (q.urgent=1 OR EXISTS (SELECT 1 FROM analysis_priority p "
+                "WHERE p.run_id=q.run_id AND p.key=q.key AND p.needs_source=0))"
+            )
+        if llm_blocked:
+            where += (
+                " AND (q.urgent=1 OR EXISTS (SELECT 1 FROM analysis_priority p "
+                "WHERE p.run_id=q.run_id AND p.key=q.key AND p.priority=4))"
+            )
         row = self.connection.execute(
-            "SELECT key,sequence FROM job_queue WHERE "
+            "SELECT q.key,q.sequence FROM job_queue q INDEXED BY job_queue_urgent WHERE "
             + where
-            + " AND urgent=1 ORDER BY sequence LIMIT 1",
+            + " AND q.urgent=1 ORDER BY q.sequence LIMIT 1",
             params,
         ).fetchone()
-        visits = run.get("queue_visits", 0)
-        if row is None and visits % 2:
-            row = self.connection.execute(
-                "SELECT key,sequence FROM job_queue WHERE "
+        if (
+            row is None
+            and sources_blocked
+            and not self.connection.execute(
+                "SELECT 1 FROM analysis_priority p CROSS JOIN job_queue q "
+                "ON q.run_id=p.run_id AND q.key=p.key WHERE "
                 + where
-                + " ORDER BY sequence DESC LIMIT 1",
+                + " AND p.needs_source=0 LIMIT 1",
+                params,
+            ).fetchone()
+        ):
+            return None
+        visits = run.get("queue_visits", 0)
+        if row is None and visits % 4 != 3:
+            # 준비된 입력을 먼저 처리한다. 긴 댓글 순회가 새 후보의 첫 페이지를
+            # 독점하지 않도록 네 번 중 한 번은 아직 시작하지 않은 후보를 선택한다.
+            priorities = (4, 3, 1, 2) if visits % 4 == 2 else (4, 3, 2, 1)
+            if sources_blocked and not llm_blocked:
+                # 캐시 재접수가 보류로 끝나는 동안 새 Batch 입력이 굶지 않게 한다.
+                # 확정 결과/영수증은 urgent에서, 기존 큐는 네 번째 순환에서 처리한다.
+                priorities = (3, 2, 4, 1)
+            for priority in priorities:
+                sequence_order = "DESC" if visits % 2 else "ASC"
+                row = self.connection.execute(
+                    "SELECT p.key,p.sequence FROM analysis_priority p "
+                    "CROSS JOIN job_queue q ON q.run_id=p.run_id AND q.key=p.key WHERE "
+                    + where
+                    + (" AND p.needs_source=0" if sources_blocked else "")
+                    + " AND p.priority=? ORDER BY p.published_at DESC,p.sequence "
+                    + sequence_order
+                    + " LIMIT 1",
+                    [*params, priority],
+                ).fetchone()
+                if row:
+                    break
+        if row is None and visits % 2 and visits % 4 != 3:
+            row = self.connection.execute(
+                "SELECT q.key,q.sequence FROM job_queue q WHERE "
+                + where
+                + " ORDER BY q.sequence DESC LIMIT 1",
                 params,
             ).fetchone()
         if row is None:
             for _ in range(2):
                 row = self.connection.execute(
-                    "SELECT key,sequence FROM job_queue WHERE "
+                    "SELECT q.key,q.sequence FROM job_queue q WHERE "
                     + where
-                    + " AND sequence>? AND sequence<=? ORDER BY sequence LIMIT 1",
+                    + " AND q.sequence>? AND q.sequence<=? ORDER BY q.sequence LIMIT 1",
                     [*params, run.get("queue_cursor", 0), run.get("queue_highwater", 0)],
                 ).fetchone()
                 if row:
@@ -257,6 +418,18 @@ class Store:
             "coalesce(sum(retrying),0) FROM job_queue WHERE run_id=? AND done=0",
             (run_id,),
         ).fetchone()
+
+    def pipeline_totals(self, run_id):
+        row = self.connection.execute(
+            "SELECT coalesce(sum(CASE WHEN q.kind='analysis' THEN q.remaining ELSE 0 END),0),"
+            "coalesce(sum(CASE WHEN q.kind='refresh' THEN q.remaining ELSE 0 END),0),"
+            "coalesce(sum(CASE WHEN q.kind='analysis' AND p.needs_source=1 THEN 1 ELSE 0 END),0),"
+            "coalesce(sum(CASE WHEN q.kind='analysis' AND p.needs_source=0 THEN 1 ELSE 0 END),0) "
+            "FROM job_queue q LEFT JOIN analysis_priority p USING(run_id,key) "
+            "WHERE q.run_id=? AND q.done=0",
+            (run_id,),
+        ).fetchone()
+        return dict(zip(("analysis_items", "refresh_items", "source_jobs", "prepared_jobs"), row))
 
     def save_video(self, record):
         self.connection.execute(
@@ -414,8 +587,8 @@ class Store:
                     target.unlink(missing_ok=True)
                 self.connection.execute("DELETE FROM exports WHERE path=?", (path,))
         self.connection.commit()
-        # 삭제한 API 원문이 SQLite의 빈 페이지에도 남지 않게 한다.
-        self.connection.execute("VACUUM")
+        # secure_delete=ON이 삭제 원문을 빈 페이지에서도 지운다. 매 시작 때 전체
+        # DB를 재작성하는 VACUUM은 공개 작업을 긴 배타 잠금으로 막으므로 생략한다.
 
     def rows(self, table, columns):
         """원문 정리는 조회 페이지 밖으로 SQLite 읽기 잠금을 유지하지 않는다."""

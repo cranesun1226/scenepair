@@ -49,6 +49,13 @@ class AutomaticBudget:
         ):
             raise APIError("circuit_open", resource=resource)
         self.stats["api_calls"] += 1
+        if resource != "search":
+            metric = (
+                "youtube_comment_calls"
+                if resource in {"commentThreads", "comments"}
+                else "youtube_acquisition_calls"
+            )
+            self.stats[metric] = self.stats.get(metric, 0) + 1
         if resource == "search":
             self.stats["search_calls"] += 1
         if resource == "videos" and "snippet" in parameters.get("part", ""):

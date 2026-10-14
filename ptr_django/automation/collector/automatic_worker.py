@@ -17,6 +17,8 @@ from automation.collector.automatic_analysis import (
     cached_comments,
     canonical_sources,
     completed_result,
+    description_basis,
+    description_evidence,
     evaluate_steps,
     preserve_verified,
     relation_retention_days,
@@ -33,10 +35,12 @@ from automation.collector.automatic_usage import TOKEN_FIELDS, CallLedger, clean
 from automation.collector.candidate_recovery import schedule_recovery
 from automation.collector.channel_discovery import search_channels
 from automation.collector.channel_intake import collect_candidates
-from automation.collector.config import analysis_concurrency
+from automation.collector.config import analysis_concurrency, uploads_steps
+from automation.collector.publication_priority import PublicationPriority
 from automation.collector.relationship_sources import creator_comments
 from automation.collector.research import APIError
 from automation.collector.research_store import stamp, utcnow
+from automation.collector.source_scheduler import SourceScheduler
 from automation.collector.supply_funnel import observe as observe_supply
 from automation.collector.supply_funnel import totals as funnel_totals
 from automation.youtube_advertiser_contract import VERSION
@@ -306,6 +310,14 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     next_progress = utcnow()
     discovery_reason = ""
 
+    def persist_result(record, analyzed):
+        key = analysis_fingerprint(record, CACHE_VERSION)
+        state = {**(cache.get("analysis-state:" + key) or {}), **ledger.state(key)}
+        state["repair_result" if state.get("repair_completed") else "initial_result"] = analyzed
+        ledger.save_state(key, state)
+        cache.set("analysis-state:" + key, state, days=relation_retention_days(record))
+        cache.set("advertisers:" + key, analyzed, days=relation_retention_days(record))
+
     def transmit(page):
         outbox = page.get("outbox")
         if not outbox:
@@ -324,6 +336,19 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             store.save_job(run["id"], page)
             return
         counts = remote.post("automatic-results", {**credentials, **outbox})
+        video_id = outbox["result"].get("record", {}).get("video_id")
+        if video_id:
+            cache.set(
+                "public-video:" + video_id,
+                {
+                    "public": bool(
+                        counts.get("newly_public_videos") or counts.get("updated_public_videos")
+                    )
+                },
+                days=20 / 1440,
+            )
+        for key in ("newly_public_videos", "updated_public_videos", "new_relations"):
+            budget.stats[key] = budget.stats.get(key, 0) + counts.get(key, 0)
         for key in ("completed", "held"):
             budget.stats[key] += counts.get(key, 0)
         page.pop("outbox", None)
@@ -335,12 +360,44 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             page.update(records=[current], index=0, done=False)
         if page.get("index", 0) >= len(page.get("records", [])):
             page["done"] = True
+        followup = page.pop("source_retry_after_receipt", None)
+        if followup and not current:
+            if len(page.get("records", [])) > 1:
+                record = outbox["result"]["record"]
+                key = "analysis:source-followup:" + record["video_id"]
+                existing = store.job(run["id"], key) or {}
+                if not existing or existing.get("done"):
+                    store.save_job(
+                        run["id"],
+                        {
+                            "key": key,
+                            "records": [record],
+                            "index": 0,
+                            "done": False,
+                            "retry_reason": "source_retry_pending",
+                            "retry_at": followup,
+                            "source_deferred_basis": description_basis(record),
+                            "analysis_fingerprint": page.get("analysis_fingerprint", ""),
+                        },
+                    )
+                elif existing.get("records", [{}])[0].get("fetched_at", "") < record["fetched_at"]:
+                    existing["pending_record"] = record
+                    store.save_job(run["id"], existing)
+            else:
+                page.update(
+                    index=max(0, page["index"] - 1),
+                    done=False,
+                    retry_reason="source_retry_pending",
+                    retry_at=followup,
+                )
         store.save_job(run["id"], page)
+        return bool(followup and not current)
 
     def process_page(page):
         nonlocal discovery_reason
         page = store.job(run["id"], page["key"])
-        transmit(page)
+        if transmit(page):
+            return None
         if page["done"]:
             return None
         if page.get("index", 0) >= len(page["records"]):
@@ -424,12 +481,17 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     record,
                     record.get("supplemental_sources", []) or prior_comments.get("sources", []),
                 )
-                reused = completed_result(record, cache, store, CACHE_VERSION) is not None
+                previous_completed = completed_result(record, cache, store, CACHE_VERSION)
+                reused = previous_completed is not None
+                already_public = (cache.get("public-video:" + record["video_id"]) or {}).get(
+                    "public", False
+                )
                 source_pending = page.get("retry_reason") == "source_retry_pending" or bool(
                     set(prior_comments.get("errors", [])) & TRANSIENT_SOURCES
                 )
                 source_first = options.get("source_collection_version") == 1
                 source_errors = []
+                source_deferred = False
                 original_source = copy.deepcopy(record)
                 canonical_sources(original_source)
                 original_key = analysis_fingerprint(original_source, CACHE_VERSION)
@@ -437,31 +499,68 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     ledger.state(original_key).get("batch_pending")
                     or cache.get("llm-outcome:" + original_key)
                 )
+                if existing_dispatch and page.get("source_retry_after_receipt"):
+                    source_deferred = True
+                    source_retry_at = page["source_retry_after_receipt"]
+                    source_errors = prior_comments.get("errors") or ["source_scan_pending"]
                 if source_first and not existing_dispatch and (not reused or source_pending):
-                    sources, source_errors, source_retry_at = cached_comments(
-                        record,
-                        cache,
-                        lambda: creator_comments(record, client, cache),
-                        blocked,
-                        expanded=True,
-                        source_version=2,
-                    )
+                    if (
+                        reused
+                        and not already_public
+                        and page.get("source_deferred_basis") != description_basis(record)
+                    ):
+                        # 유효한 완료 결과를 댓글 재시도로 막거나 재과금하지 않는다.
+                        sources = record["supplemental_sources"]
+                        source_errors = prior_comments.get("errors") or ["source_scan_pending"]
+                        source_retry_at = (
+                            page.get("retry_at") or prior_comments.get("next_at") or stamp()
+                        )
+                    else:
+                        sources, source_errors, source_retry_at = cached_comments(
+                            record,
+                            cache,
+                            lambda: creator_comments(record, client, cache),
+                            blocked,
+                            expanded=True,
+                            source_version=2,
+                        )
                     record["supplemental_sources"] = sources
                     if set(source_errors) & TRANSIENT_SOURCES:
-                        # 일시 실패로 비어 있는 입력을 먼저 과금하지 않는다. 확보 후 한 번 판정한다.
                         pause = cache.get("youtube-pause:other") or {}
-                        page.update(
-                            done=False,
-                            retry_reason="source_retry_pending",
-                            retry_at=pause.get("retry_at") or source_retry_at,
+                        source_retry_at = pause.get("retry_at") or source_retry_at
+                        source_deferred = (
+                            not already_public
+                            and (reused or description_evidence(record))
+                            and page.get("source_deferred_basis") != description_basis(record)
                         )
-                        page["records"][index] = record
-                        store.save_video(record)
+                        if not source_deferred:
+                            page.update(
+                                done=False,
+                                retry_reason="source_retry_pending",
+                                retry_at=source_retry_at,
+                                source_deferred_basis=description_basis(record),
+                            )
+                            page["records"][index] = record
+                            store.save_video(record)
+                            store.save_job(run["id"], page)
+                            return None
+                        # Batch가 generator를 닫아도 댓글 보강을 영수증에 인계한다.
+                        page["source_retry_after_receipt"] = source_retry_at
                         store.save_job(run["id"], page)
-                        return None
                 analyzed, repair_retry_at = yield from evaluate_steps(
                     record, page, llm, cache, store, budget.stats, CACHE_VERSION
                 )
+                if (
+                    source_first
+                    and previous_completed
+                    and not source_deferred
+                    and original_source.get("supplemental_sources")
+                    != record["supplemental_sources"]
+                ):
+                    analyzed = preserve_verified(
+                        original_source, record, previous_completed, analyzed
+                    )
+                    persist_result(record, analyzed)
                 # 기본은 설명 먼저. 미식별·부분 실패·댓글 안내·10% 표본은 댓글을 확장한다.
                 probe = not source_first and (
                     source_pending or (not reused and needs_comment_probe(record, analyzed))
@@ -489,7 +588,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 record["supplemental_sources"] = sources
                 result["diagnostics"] = {"comments": {"sources": len(sources), "errors": errors}}
                 result["diagnostics"]["comments"]["scope"] = (
-                    "source_first"
+                    "deferred"
+                    if source_deferred
+                    else "source_first"
                     if source_first and (not reused or source_pending)
                     else "expanded"
                     if probe
@@ -505,27 +606,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     analyzed = preserve_verified(
                         previous_record, record, previous_analyzed, analyzed
                     )
-                    analysis_key = analysis_fingerprint(record, CACHE_VERSION)
-                    analysis_state = {
-                        **(cache.get("analysis-state:" + analysis_key) or {}),
-                        **ledger.state(analysis_key),
-                    }
-                    analysis_state[
-                        "repair_result"
-                        if analysis_state.get("repair_completed")
-                        else "initial_result"
-                    ] = analyzed
-                    ledger.save_state(analysis_key, analysis_state)
-                    cache.set(
-                        "analysis-state:" + analysis_key,
-                        analysis_state,
-                        days=relation_retention_days(record),
-                    )
-                    cache.set(
-                        "advertisers:" + analysis_key,
-                        analyzed,
-                        days=relation_retention_days(record),
-                    )
+                    persist_result(record, analyzed)
                 result["advertisers"] = analyzed["advertisers"]
                 result["diagnostics"].update(analyzed.get("diagnostics", {}))
                 # 네트워크 대기 중 수집된 새 원문을 오래된 사본으로 덮어쓰지 않는다.
@@ -628,27 +709,22 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             budget.stats["supply_funnel"] = funnel_totals(store)
         page["outbox"] = {"key": str(uuid.uuid4()), "result": result}
         page["outbox_algorithm"] = CACHE_VERSION
-        store.save_job(run["id"], page)
-        transmit(page)
         comment_errors = result.get("diagnostics", {}).get("comments", {}).get("errors", [])
-        transient_sources = set(comment_errors) & {
-            "source_scan_pending",
-            "quotaExceeded",
-            "dailyLimitExceeded",
-            "network_error",
-            "temporary_api_error",
-            "circuit_open",
-        }
-        if repair_retry_at or transient_sources:
-            # 정상 결과의 영수증은 확정하고 잘못된 후보는 별도 재판정 기한을 둔다.
-            pause = cache.get("youtube-pause:other") if transient_sources else None
-            retry_at = (
-                pause["retry_at"]
-                if pause
-                else source_retry_at
-                if transient_sources
-                else repair_retry_at
+        transient_sources = set(comment_errors) & TRANSIENT_SOURCES
+        if transient_sources:
+            page["source_deferred_basis"] = description_basis(record)
+            pause = cache.get("youtube-pause:other") or {}
+            page["source_retry_after_receipt"] = pause.get("retry_at") or source_retry_at
+            budget.stats["source_deferred_results"] = (
+                budget.stats.get("source_deferred_results", 0) + 1
             )
+        store.save_job(run["id"], page)
+        if transmit(page):
+            heartbeat(budget.stats, {"run_id": run["id"]})
+            return None
+        if repair_retry_at:
+            # 정상 결과의 영수증은 확정하고 잘못된 후보는 별도 재판정 기한을 둔다.
+            retry_at = repair_retry_at
             if repair_retry_at:
                 page["validation_feedback"] = {
                     "rejected_reasons": result["diagnostics"].get("rejected_reasons", []),
@@ -657,7 +733,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             page.update(
                 index=max(0, page["index"] - 1),
                 done=False,
-                retry_reason="source_retry_pending" if transient_sources else "invalid_advertiser",
+                retry_reason="invalid_advertiser",
                 retry_at=retry_at,
             )
             store.save_job(run["id"], page)
@@ -681,10 +757,36 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
     control_id = options.get("analysis_control_id", "")
     budget.analysis_paused = bool(options.get("analysis_paused", False))
     store.index_jobs(run["id"])
+    publication_priority = PublicationPriority(
+        store, cache, remote, credentials, run["id"], options.get("publication_status_version") == 1
+    )
     if hasattr(budget, "bind_cache"):
         budget.bind_cache(cache)
     ledger.recover_started()
     budget.stats["analysis_concurrency"] = concurrency
+    source_scheduler = SourceScheduler(budget.stats)
+    source_api_baseline = dict(run.get("source_api_usage", {}))
+    publication_baseline = dict(run.get("publication_usage", {}))
+    publication_fields = ("newly_public_videos", "updated_public_videos", "new_relations")
+
+    def save_source_usage():
+        run["source_api_usage"] = {
+            key: source_api_baseline.get(key, 0) + budget.stats.get(key, 0)
+            for key in ("youtube_comment_calls", "youtube_acquisition_calls")
+        }
+        run["publication_usage"] = {
+            key: publication_baseline.get(key, 0) + budget.stats.get(key, 0)
+            for key in publication_fields
+        }
+        run["pipeline_progress"] = {
+            "updated_at": stamp(),
+            "queue": store.pipeline_totals(run["id"]),
+            "youtube_wait": cache.get("youtube-pause:other") or {},
+            "llm_wait": cache.get("llm-pause") or {},
+            "publication": run["publication_usage"],
+            "priority": publication_priority.counts,
+        }
+        store.save_run(run)
 
     def resume(page_key, steps, value=None, error=None):
         result = advance(steps, value, error)
@@ -756,6 +858,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         while True:
             budget.check()
             batches.tick(allow_submit=not getattr(budget, "analysis_paused", False))
+            publication_priority.tick()
             if bulk_waiting and batches.can_enqueue():
                 bulk_waiting.clear()
             for future in list(pending):
@@ -782,13 +885,36 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             if utcnow() >= next_progress:
                 _, analysis_pending, retrying = store.queue_totals(run["id"])
                 budget.stats.update(analysis_pending=analysis_pending, analysis_retrying=retrying)
+                save_source_usage()
                 next_progress = utcnow() + timedelta(seconds=30)
             acquisition_progress = False
-            if options.get("channel_discovery_version") == 1 and utcnow() >= next_candidates:
+            youtube_pause = cache.get("youtube-pause:other")
+            if youtube_pause:
+                discovery_reason = youtube_pause["reason"]
+            active_analysis = (
+                options.get("source_collection_version") == 1
+                and not getattr(budget, "analysis_paused", False)
+                and not youtube_pause
+            )
+            excluded = tuple([item[0] for item in pending.values()] + list(deferred | bulk_waiting))
+            acquisition_due = source_scheduler.acquisition_due(
+                budget.stats,
+                sources_waiting=active_analysis
+                and store.sources_waiting(run["id"], excluded=excluded),
+                analysis_ready=active_analysis
+                and len(pending) < concurrency
+                and store.sources_waiting(run["id"], prepared=True, excluded=excluded),
+                blocked=bool(youtube_pause),
+            )
+            if (
+                acquisition_due
+                and options.get("channel_discovery_version") == 1
+                and utcnow() >= next_candidates
+            ):
                 before_intake = budget.stats.get("discovery_steps", 0)
                 before_completed = budget.stats.get("channel_seed_completed", 0)
                 candidate_reason = collect_candidates(
-                    store, run, remote, job, client, budget, cache
+                    store, run, remote, job, client, budget, cache, uploads_steps()
                 )
                 discovery_reason = candidate_reason or discovery_reason
                 acquisition_progress = (
@@ -797,7 +923,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 )
                 next_candidates = utcnow()
             # 확보는 한 단계씩 교대한다. 진행 중인 LLM HTTP는 수집 완료를 기다리지 않는다.
-            if options.get("channel_discovery_version") != 1 and utcnow() >= next_intake:
+            if (
+                acquisition_due
+                and options.get("channel_discovery_version") != 1
+                and utcnow() >= next_intake
+            ):
                 intake_reason = collect_known_uploads(
                     store, run, client, budget, cache, options["days"], uploads_step, 1
                 )
@@ -811,6 +941,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             initial_backfill = cache.get("channel-backfill-pending") is True
             if (
                 not initial_backfill
+                and acquisition_due
                 and not acquisition_progress
                 and (concurrency == 1 or utcnow() >= next_discovery)
             ):
@@ -835,11 +966,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 if not getattr(budget, "analysis_paused", False):
                     cache.set("llm-pause", {}, days=0)
             pause = cache.get("llm-pause")
-            if concurrency == 1 and pause and datetime.fromisoformat(pause["retry_at"]) > utcnow():
-                return "PARTIAL", pause["reason"]
-            if getattr(budget, "analysis_paused", False) or (
-                pause and datetime.fromisoformat(pause["retry_at"]) > utcnow()
-            ):
+            llm_blocked = bool(pause and datetime.fromisoformat(pause["retry_at"]) > utcnow())
+            if getattr(budget, "analysis_paused", False):
                 time.sleep(0.2)
                 continue
             if waiting is not None:
@@ -862,6 +990,9 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     excluded=tuple(
                         [item[0] for item in pending.values()] + list(deferred | bulk_waiting)
                     ),
+                    sources_blocked=bool(cache.get("youtube-pause:other"))
+                    and options.get("source_collection_version") == 1,
+                    llm_blocked=llm_blocked,
                 )
             )
             if page is None:
@@ -875,6 +1006,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 if bulk_waiting or batches.enabled and batches.group():
                     time.sleep(0.2)
                     continue
+                if llm_blocked and concurrency == 1:
+                    return "PARTIAL", pause["reason"]
                 if options.get("channel_discovery_version") == 1:
                     time.sleep(0.2)
                     continue
@@ -983,6 +1116,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         cache.set("watermark", {"covered_until": run["until"]}, days=3650)
         return "COMPLETE", ""
     finally:
+        save_source_usage()
         for _, steps, _ in continuations:
             steps.close()
         if waiting is not None:

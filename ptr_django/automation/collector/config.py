@@ -20,3 +20,10 @@ def analysis_concurrency():
     if value < 1:
         raise ValueError("분석 동시성은 양수여야 합니다.")
     return value
+
+
+def uploads_steps():
+    value = int(os.getenv("RESEARCH_UPLOADS_STEPS", "8"))
+    if not 1 <= value <= 50:
+        raise ValueError("채널 확보 묶음은 1~50 단계여야 합니다.")
+    return value

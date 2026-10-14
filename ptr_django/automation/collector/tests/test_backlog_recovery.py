@@ -99,7 +99,7 @@ def test_recovery_reuses_completed_result_and_only_calls_unfinished_video(
         result = run_automatic(
             remote, job, store, Mock(), AutomaticBudget(lambda *args: None), lambda *args: None
         )
-        assert result == ("PARTIAL", "circuit_open")
+        assert result == ("PARTIAL", "quotaExceeded")
         assert len(calls) == 1
         assert CallLedger(store).dispatches(key) == 0
         assert store.job(source["id"], "analysis:UNFINISHED1")["done"]
@@ -179,7 +179,7 @@ def test_eight_realtime_calls_continue_with_both_youtube_buckets_blocked(
         # invoke owns only fake HTTP. Blocked comments must never erase stored evidence.
         result, remote, budget = invoke(store, job, handler, monkeypatch)
         assert calls == 9 and budget.stats["analysis_peak_inflight"] == 8
-        assert result == ("PARTIAL", "circuit_open")
+        assert result == ("PARTIAL", "quotaExceeded")
         assert remote.post.call_count == 9
         assert all(p["done"] for p in store.jobs(source["id"]))
         assert store.queue_totals(target["id"])[2] == 9
