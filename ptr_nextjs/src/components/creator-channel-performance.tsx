@@ -112,13 +112,21 @@ export function PerformanceReports({
       <div className="metric-grid">
         {metrics.map((item) => (
           <div className="metric" key={item.title}>
-            <span>{item.title}</span>
+            {"detail" in item && item.detail ? (
+              <details className="metric-info">
+                <summary>
+                  {item.title} <span aria-hidden="true">ⓘ</span>
+                </summary>
+                <p>{item.detail}</p>
+              </details>
+            ) : (
+              <span>{item.title}</span>
+            )}
             <strong>
               {item.value}
               <small>{item.unit}</small>
             </strong>
             <span className="metric-comparison">{item.comparison || " "}</span>
-            {"detail" in item ? <span className="metric-detail">{item.detail || " "}</span> : null}
           </div>
         ))}
       </div>
@@ -196,6 +204,7 @@ export function PerformanceReports({
         <div className="performance-breakdown-grid">
           <ReportTable
             title="콘텐츠 유형별 성과"
+            note="영상 유형별 조회수와 유효 조회수"
             report={reports.content}
             columns={[
               { key: "creatorContentType", title: "콘텐츠", format: contentTypeLabel },
@@ -205,6 +214,7 @@ export function PerformanceReports({
           />
           <ReportTable
             title="유입 경로별 조회수"
+            note="시청자가 영상을 발견한 경로"
             report={reports.traffic}
             columns={[
               { key: "insightTrafficSourceType", title: "유입 경로", format: trafficSourceLabel },

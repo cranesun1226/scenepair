@@ -42,7 +42,7 @@ export function ReportTable({
   }[];
 }) {
   return (
-    <section className="report-section">
+    <section className="report-section" data-empty={(report && !report.rows.length) || undefined}>
       <SectionHeader title={title} description={note} />
       {report?.status !== "EMPTY_OR_LIMITED" ? <ReportNote report={report} /> : null}
       {report?.rows.length ? (
@@ -331,18 +331,11 @@ export function AudienceReports({ reports }: { reports: Record<string, Report> }
   const devices = reports.devices;
   const hasDemographics = !!demographics?.rows.length;
   const hasCountries = !!countries?.rows.length;
-  const missing = [
-    !hasDemographics && ["AVAILABLE", "EMPTY_OR_LIMITED"].includes(demographics?.status || "")
-      ? "연령·성별"
-      : null,
-    !hasCountries && ["AVAILABLE", "EMPTY_OR_LIMITED"].includes(countries?.status || "")
-      ? "국가"
-      : null,
-  ].filter(Boolean);
   const deviceTable = (
     <ReportDisclosure title="기기별 조회수">
       <ReportTable
         title="기기별 조회수"
+        note="시청에 사용한 기기"
         report={devices}
         columns={[
           { key: "deviceType", title: "기기", format: deviceLabel },
@@ -371,14 +364,6 @@ export function AudienceReports({ reports }: { reports: Record<string, Report> }
         ))}
       </dl>
       <ChannelPeriodSummary report={demographics} audience />
-      {missing.length ? (
-        <div className="audience-unavailable" role="status">
-          <strong>
-            {missing.length === 2 ? "연령·성별과 국가" : missing[0]} 데이터가 제공되지 않았습니다.
-          </strong>
-          <span>선택한 기간의 데이터가 부족하거나 YouTube 제공이 제한될 수 있습니다.</span>
-        </div>
-      ) : null}
       {!hasDemographics &&
       demographics &&
       !["AVAILABLE", "EMPTY_OR_LIMITED"].includes(demographics.status) ? (
@@ -391,32 +376,34 @@ export function AudienceReports({ reports }: { reports: Record<string, Report> }
       ) : null}
 
       <div className="audience-report-grid">
-        <section className="report-section">
+        <section className="report-section" data-empty={!hasDemographics || undefined}>
           <SectionHeader title="시청자 연령·성별" description="YouTube 로그인 시청자 기준" />
           {!hasDemographics ? (
             <p className="report-note">선택 기간에 제공된 연령·성별 데이터가 없습니다.</p>
           ) : null}
-          <div className="audience-composition">
-            {(
-              [
-                ["연령", demographicTotals(demographics?.rows || [], "ageGroup"), ageGroupLabel],
-                ["성별", demographicTotals(demographics?.rows || [], "gender"), genderLabel],
-              ] as const
-            ).map(([heading, totals, label]) => (
-              <div key={heading}>
-                <h3>{heading}</h3>
-                {totals.map(([key, value]) => (
-                  <div className="audience-composition-row" key={key}>
-                    <span>{label(key)}</span>
-                    <div className="audience-composition-track">
-                      <span style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+          {hasDemographics ? (
+            <div className="audience-composition">
+              {(
+                [
+                  ["연령", demographicTotals(demographics?.rows || [], "ageGroup"), ageGroupLabel],
+                  ["성별", demographicTotals(demographics?.rows || [], "gender"), genderLabel],
+                ] as const
+              ).map(([heading, totals, label]) => (
+                <div key={heading}>
+                  <h3>{heading}</h3>
+                  {totals.map(([key, value]) => (
+                    <div className="audience-composition-row" key={key}>
+                      <span>{label(key)}</span>
+                      <div className="audience-composition-track">
+                        <span style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+                      </div>
+                      <strong>{number(value, 1)}%</strong>
                     </div>
-                    <strong>{number(value, 1)}%</strong>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : null}
         </section>
         <ReportTable
           title="국가별 조회수"

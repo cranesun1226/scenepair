@@ -426,7 +426,7 @@ export function ChannelReportsLoading({ audience = false }: { audience?: boolean
           </div>
           <ReportDisclosure title="기기별 조회수">
             <section className="report-section">
-              <SectionHeader title="기기별 조회수" />
+              <SectionHeader title="기기별 조회수" description="시청에 사용한 기기" />
               <PlaceholderTable headings={["기기", "조회수"]} />
             </section>
           </ReportDisclosure>
@@ -444,11 +444,6 @@ export function ChannelReportsLoading({ audience = false }: { audience?: boolean
                 <span className="metric-comparison">
                   <Placeholder />
                 </span>
-                {label === "순증 구독자" ? (
-                  <span className="metric-detail">
-                    <Placeholder />
-                  </span>
-                ) : null}
               </div>
             ))}
           </div>
@@ -514,7 +509,14 @@ export function ChannelReportsLoading({ audience = false }: { audience?: boolean
             <div className="performance-breakdown-grid">
               {["콘텐츠 유형별 성과", "유입 경로별 조회수"].map((title) => (
                 <section className="report-section" key={title}>
-                  <SectionHeader title={title} />
+                  <SectionHeader
+                    title={title}
+                    description={
+                      title === "콘텐츠 유형별 성과"
+                        ? "영상 유형별 조회수와 유효 조회수"
+                        : "시청자가 영상을 발견한 경로"
+                    }
+                  />
                   <PlaceholderTable
                     headings={
                       title === "콘텐츠 유형별 성과"
@@ -544,7 +546,7 @@ function PlaceholderTable({ headings }: { headings: string[] }) {
           </tr>
         </thead>
         <tbody>
-          {[0, 1, 2].map((key) => (
+          {[0, 1].map((key) => (
             <tr key={key}>
               {headings.map((label) => (
                 <td key={label}>
@@ -968,7 +970,6 @@ export function ConsolePanelLoading({
                     disabled
                     options={CHANNEL_PERIODS}
                   />
-                  <span className="analysis-timezone">미국 태평양 시간</span>
                 </div>
                 <ChannelSyncStatus pending />
               </div>

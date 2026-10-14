@@ -906,11 +906,6 @@ export function CreatorApp({
   const identity = identityChannel(channels);
   const reports = activeDashboard?.reports || {};
   const summary = reports.summary;
-  const partialCoverage =
-    summary?.status === "AVAILABLE" &&
-    summary.actual_start &&
-    summary.actual_end &&
-    (summary.actual_start > summary.requested_start || summary.actual_end < summary.requested_end);
   const syncing = ["PENDING", "RUNNING"].includes(sync.status);
   const channelOptions = channels.map((c) => ({
     value: c.id,
@@ -1300,14 +1295,23 @@ export function CreatorApp({
                       </section>
                     ) : null}
                     <div className="channel-navigation">
-                      <Select
-                        id="channel-picker"
-                        inlineLabel="채널"
-                        value={selected}
-                        onChange={changeChannel}
-                        options={channelOptions}
-                        disabled={channels.length <= 1}
-                      />
+                      {channels.length === 1 ? (
+                        <div className="channel-single-identity">
+                          <span>채널</span>
+                          <strong>
+                            {channel ? channelTitle(channel) : channelOptions[0]?.label}
+                          </strong>
+                        </div>
+                      ) : (
+                        <Select
+                          id="channel-picker"
+                          inlineLabel="채널"
+                          value={selected}
+                          onChange={changeChannel}
+                          options={channelOptions}
+                          disabled={channels.length <= 1}
+                        />
+                      )}
                       <Tabs
                         label="채널 메뉴"
                         value={sub === "videos" || sub === "manage" ? "overview" : sub}
@@ -1504,13 +1508,11 @@ export function CreatorApp({
                                       }}
                                       options={CHANNEL_PERIODS}
                                     />
-                                    <span className="analysis-timezone">미국 태평양 시간</span>
                                   </div>
                                   <ChannelSyncStatus
                                     report={summary}
                                     pending={!activeDashboard && !dataError}
                                     syncing={syncing}
-                                    partial={!!partialCoverage}
                                   />
                                 </div>
                                 {sync.error_code ? (

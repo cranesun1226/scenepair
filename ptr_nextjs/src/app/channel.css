@@ -345,3 +345,198 @@
 .creator-channel-view .channel-summary .skeleton-avatar {
   border-radius: 50%;
 }
+
+/* Keep the identity block balanced and the report metadata secondary. */
+.console[data-console-role="creator"] .creator-channel-view .channel-summary {
+  padding-block: var(--channel-card-padding);
+}
+.console .creator-channel-view .channel-summary .channel-meta {
+  margin-bottom: 0;
+}
+.channel-single-identity {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--neutral-soft);
+  min-width: 0;
+}
+.channel-single-identity > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.channel-single-identity > strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.console .creator-channel-view .dashboard-toolbar {
+  padding-block: 12px;
+}
+.console .creator-channel-view .comparison-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+.channel-period-details,
+.metric-info {
+  position: relative;
+}
+.channel-period-details summary,
+.metric-info summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+.channel-period-details > div,
+.metric-info > p {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 0;
+  width: min(360px, 75vw);
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 8px 24px #00000012;
+  box-sizing: border-box;
+}
+.metric-info > p {
+  left: auto;
+  right: 0;
+  width: max-content;
+  max-width: 75vw;
+  margin: 4px 0;
+  font-size: 13px;
+}
+.metric-info summary {
+  list-style: none;
+}
+.metric-info summary::-webkit-details-marker {
+  display: none;
+}
+.console .creator-channel-view .metric {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 148px;
+}
+.console .creator-channel-view .metric-comparison {
+  margin-top: auto;
+}
+.console .creator-channel-view .audience-report-grid > .report-section[data-empty] {
+  min-height: 180px;
+}
+.console .creator-channel-view .report-section[data-empty] .report-note {
+  padding: 16px;
+  background: var(--neutral-soft);
+  border-radius: var(--radius-lg);
+  margin-bottom: 0;
+}
+@media (max-width: 767px) {
+  .channel-single-identity {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .console .creator-channel-view .metric {
+    min-height: 156px;
+  }
+  .console .creator-channel-view .metric-comparison {
+    min-height: 3em;
+  }
+}
+.console .creator-channel-view .metric-info summary {
+  min-height: 0;
+  padding: 0;
+  line-height: 1.6;
+}
+.console .creator-channel-view .metric strong {
+  margin-top: 0;
+}
+.console .creator-channel-view .channel-single-identity {
+  width: min(100%, 280px);
+}
+.console .creator-channel-view .report-disclosure > div > .report-section:not(.response-section) {
+  min-height: 280px;
+}
+@media (max-width: 767px) {
+  .console .creator-channel-view .audience-summary dd {
+    min-height: 42px;
+  }
+}
+
+/* Channel identity and tabs share one row and the same vertical center. */
+.console .creator-channel-view .channel-navigation {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 16px;
+}
+.console .creator-channel-view .channel-navigation > .select,
+.console .creator-channel-view .channel-navigation > .channel-single-identity {
+  flex: 0 1 280px;
+  min-width: 0;
+}
+.console .creator-channel-view .channel-navigation .select-trigger,
+.console .creator-channel-view .channel-single-identity,
+.console .creator-channel-view .channel-navigation .tabs button {
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding-block: 0;
+  display: flex;
+  align-items: center;
+  line-height: 20px;
+}
+.console .creator-channel-view .channel-navigation .select-trigger {
+  font-size: 14px;
+}
+.console .creator-channel-view .channel-navigation .select-prefix {
+  background: transparent;
+  padding: 0;
+  line-height: 20px;
+}
+.console .creator-channel-view .channel-navigation .tabs,
+.console .creator-channel-view .channel-menu-loading {
+  flex: 0 0 auto;
+}
+.console .creator-channel-view .channel-navigation .tabs {
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+}
+.console .creator-channel-view .channel-navigation .tabs button {
+  justify-content: center;
+  padding-inline: 12px;
+}
+.console .creator-channel-view .channel-single-identity > strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 639px) {
+  .console .creator-channel-view .channel-navigation {
+    gap: 8px;
+  }
+  .console .creator-channel-view .channel-navigation .tabs {
+    gap: 2px;
+  }
+  .console .creator-channel-view .channel-navigation .tabs button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+  .console .creator-channel-view .channel-navigation .select-trigger,
+  .console .creator-channel-view .channel-single-identity {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  .console .creator-channel-view .channel-navigation .select-prefix,
+  .console .creator-channel-view .channel-single-identity > span {
+    display: none;
+  }
+}

@@ -18,17 +18,15 @@ export function ChannelSyncStatus({
   report,
   pending = false,
   syncing = false,
-  partial = false,
 }: {
   report?: Report;
   pending?: boolean;
   syncing?: boolean;
-  partial?: boolean;
 }) {
   return (
     <div className="sync-line">
       <div className="sync-line-meta" role="status">
-        <span>자동 갱신{syncing ? " 중" : ""}</span>
+        {syncing ? <span>갱신 중</span> : null}
         <span className="channel-sync-value">
           {pending ? (
             <Placeholder className="skeleton-short" />
@@ -38,7 +36,6 @@ export function ChannelSyncStatus({
             "첫 수집 대기 중"
           )}
         </span>
-        {partial ? <span>일부 날짜만 집계됨</span> : null}
       </div>
     </div>
   );
@@ -71,21 +68,25 @@ export function ChannelPeriodSummary({
         <span className="channel-period-value">
           {loading ? <Placeholder /> : start && end ? `${start} ~ ${end}` : "첫 동기화 대기"}
         </span>{" "}
-        <span>
-          · {audience ? "제공된 집계 비율이며 일부 항목은 제한될 수 있습니다." : "미국 태평양 시간"}
-        </span>
       </p>
-      {!audience && report?.comparison ? (
-        <p>
-          비교 {report.comparison.start} ~ {report.comparison.end} · 같은 일수의 이전 기간
-        </p>
-      ) : null}
-      {partial ? (
-        <p>
-          선택 기간 {report?.requested_start} ~ {report?.requested_end} 중 데이터가 제공된 날짜만
-          집계했습니다.
-        </p>
-      ) : null}
+      <details className="channel-period-details">
+        <summary>집계 안내</summary>
+        <div>
+          <p>날짜는 YouTube 집계 기준인 미국 태평양 시간을 따릅니다.</p>
+          {audience ? <p>제공된 집계 비율이며 일부 항목은 제한될 수 있습니다.</p> : null}
+          {!audience && report?.comparison ? (
+            <p>
+              비교 {report.comparison.start} ~ {report.comparison.end} · 같은 일수의 이전 기간
+            </p>
+          ) : null}
+          {partial ? (
+            <p>
+              선택 기간 {report?.requested_start} ~ {report?.requested_end} 중 데이터가 제공된
+              날짜만 집계했습니다.
+            </p>
+          ) : null}
+        </div>
+      </details>
     </div>
   );
 }
