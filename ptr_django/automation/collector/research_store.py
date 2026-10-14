@@ -265,7 +265,9 @@ class Store:
         """이전 worker의 기록도 시작 시 작은 페이지로 재색인한다."""
         cursor = 0
         while rows := self.connection.execute(
-            "SELECT j.rowid,j.payload FROM jobs j LEFT JOIN job_queue q USING(run_id,key) "
+            # run_id 기본 인덱스를 택하면 매 페이지마다 남은 전체 작업을 정렬한다.
+            # rowid 범위로 직접 순회해 재색인을 한 번의 선형 읽기로 끝낸다.
+            "SELECT j.rowid,j.payload FROM jobs j NOT INDEXED LEFT JOIN job_queue q USING(run_id,key) "
             "WHERE j.run_id=? AND j.rowid>? AND (q.key IS NULL OR q.done=0 "
             "OR coalesce(json_extract(j.payload,'$.done'),0)=0) ORDER BY j.rowid LIMIT 500",
             (run_id, cursor),
