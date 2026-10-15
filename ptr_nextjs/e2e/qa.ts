@@ -120,9 +120,23 @@ export async function openChat(page: Page, title: string) {
     await openSidebar();
   await expect(search).toBeVisible();
   await search.fill(title);
-  const selected = page.locator(".workspace-room-item").filter({ hasText: title });
+  const selected = page.locator(".workspace-room-item[data-thread-id]:visible").first();
+  await expect(selected).toBeVisible();
+  const id = await selected.getAttribute("data-thread-id");
   await selected.click();
-  await expect(selected).toHaveAttribute("aria-current", "true");
-  await expect(page.locator(".chat-main-header")).toBeVisible();
-  await expect(page.getByRole("region", { name: "채팅방" })).toBeVisible();
+  await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveAttribute("aria-current", "true");
+  await expect(page.locator(".chat-main-header:visible")).toBeVisible();
+  await expect(page.getByRole("region", { name: "채팅방", exact: true })).toBeVisible();
+  const mobile = (page.viewportSize()?.width || 1440) < 921;
+  if (mobile) await page.getByRole("button", { name: "협업 관리", exact: true }).click();
+  const selector = page.getByRole("combobox", { name: "협업 정보 선택", exact: true });
+  await expect(selector).toBeVisible();
+  const option = await selector.locator("option").evaluateAll((nodes, text) => {
+    const option = nodes.find((node) => node.textContent?.includes(text)) as
+      HTMLOptionElement | undefined;
+    return option?.value;
+  }, title);
+  expect(option, `협업 선택: ${title}`).toBeTruthy();
+  await selector.selectOption(option!);
+  if (mobile) await page.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
 }

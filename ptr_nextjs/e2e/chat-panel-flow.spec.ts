@@ -61,7 +61,7 @@ for (const side of ["business", "creator"] as const) {
       await panel.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
     await page.getByRole("button", { name: "자료", exact: true }).click();
     await page.getByRole("tab", { name: "링크", exact: true }).click();
-    await page.getByRole("button", { name: "제출 기록 보기", exact: true }).click();
+    await page.getByRole("button", { name: "제출 기록 보기", exact: true }).first().click();
     await page.getByRole("button", { name: "자료로 돌아가기", exact: true }).click();
     await expect(page.getByRole("tab", { name: "링크", exact: true })).toHaveAttribute(
       "aria-selected",
@@ -71,6 +71,12 @@ for (const side of ["business", "creator"] as const) {
 
     // Each lifecycle's entry action must open the matching task or terms tab, without submitting it.
     for (const offer of offers.filter((row) => row.member_ready && row.status !== "DRAFT")) {
+      const resolved = await (
+        await page.request.get(
+          `${root}/api/${prefix}/chat-sessions/resolve/?thread=offer:${offer.id}`,
+        )
+      ).json();
+      if (!resolved.session_id) continue;
       await test.step(offer.channel_title, async () => {
         panel = await enter(page, side, offer);
         const action = panel.locator(".workspace-next-action .button");
@@ -109,11 +115,10 @@ for (const side of ["business", "creator"] as const) {
 test("문의도 제안·관리 화면을 따로 열고 작성 중 이탈을 보호한다", async ({ page }) => {
   await creatorLogin(page);
   const session = await (await page.request.get(`${creatorUrl}/api/auth/me/`)).json();
-  const { channels } = await (await page.request.get(`${creatorUrl}/api/channels/`)).json();
   const { advertisers } = await (
     await page.request.get(`${creatorUrl}/api/matching/advertisers/`)
   ).json();
-  const advertiser = advertisers.find((row: { name: string }) => row.name === "QA 조사 브랜드");
+  const advertiser = advertisers.find((row: { name: string }) => row.name === "QA 승인 광고주");
   const { inquiries } = await (
     await page.request.get(`${creatorUrl}/api/matching/inquiries/`)
   ).json();
@@ -122,18 +127,32 @@ test("문의도 제안·관리 화면을 따로 열고 작성 중 이탈을 보�
       row.open && row.company_name === advertiser.name,
   );
   if (!thread) {
+    const { offers } = await (await page.request.get(`${creatorUrl}/api/matching/offers/`)).json();
+    const completed = offers.find(
+      (row: Offer) =>
+        ["DECLINED", "WITHDRAWN", "EXPIRED"].includes(row.status) &&
+        row.member_ready &&
+        row.channel_youtube_id?.startsWith("qa-collaboration-"),
+    );
+    expect(completed).toBeTruthy();
+    const { channels } = await (await page.request.get(`${creatorUrl}/api/channels/`)).json();
+    const channel = channels.find(
+      (row: { metadata: { title?: string } }) => row.metadata.title === completed.channel_title,
+    );
+    expect(channel).toBeTruthy();
     const response = await page.request.post(`${creatorUrl}/api/matching/inquiries/start/`, {
       headers: { "X-CSRFToken": session.csrf_token },
       data: {
-        channel_id: channels[0].id,
+        channel_id: channel.id,
         advertiser_id: advertiser.id,
         ppl_type: "PLANNED",
         text: "합성 계정의 패널 흐름 확인",
         client_key: crypto.randomUUID(),
       },
     });
-    expect(response.ok()).toBe(true);
+    expect(response.ok(), await response.text()).toBe(true);
     thread = (await response.json()).thread;
+    expect(thread.kind).toBe("inquiry");
   }
   await page.goto(`${creatorUrl}/console/chat?thread=inquiry:${thread.id}`);
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();

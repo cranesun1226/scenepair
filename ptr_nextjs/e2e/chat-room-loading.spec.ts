@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { creatorLogin, creatorUrl } from "./qa";
-import type { Offer } from "../src/lib/matching-api";
+import type { ThreadSummary } from "../src/lib/matching-api";
 
 async function geometry(node: Locator) {
   return node.evaluate((element) => {
@@ -12,30 +12,32 @@ async function geometry(node: Locator) {
 
 test("채팅 홈에서 상세 로딩을 거쳐도 헤더·입력창·패널 탭이 움직이지 않는다", async ({ page }) => {
   await creatorLogin(page);
-  const { offers } = (await (
-    await page.request.get(`${creatorUrl}/api/matching/offers/`)
-  ).json()) as { offers: Offer[] };
-  const offer = offers.find((row) => row.channel_title === "QA 초안 수정 · 의견 반영")!;
-  expect(offer).toBeTruthy();
+  const payload = await (
+    await page.request.get(`${creatorUrl}/api/matching/workspace/?sessions=1&view=overview&queue=1`)
+  ).json();
+  const session = (payload.groups.queue.items as ThreadSummary[]).find(
+    (row) => (row.context_count || 0) > 1,
+  )!;
+  expect(session).toBeTruthy();
   await page.goto(`${creatorUrl}/console/chat`);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route(`**/offers/${offer.id}/room/**`, async (route) => {
+  await page.route(`**/chat-sessions/${session.session_id}/room/**`, async (route) => {
     if (route.request().method() === "GET") await gate;
     await route.continue();
   });
   try {
     await page
       .locator(".chat-overview-card")
-      .filter({ hasText: offer.channel_title })
+      .filter({ hasText: session.title })
       .locator(".chat-overview-card-main")
       .click();
     await expect(page.locator(".chat-room-skeleton")).toBeVisible();
-    const header = page.locator(".chat-main-header");
+    const header = page.locator(".chat-main-header:visible");
     await expect(header).toHaveCount(1);
-    const input = page.locator(".chat-composer-dock textarea");
+    const input = page.locator(".chat-composer-dock textarea:visible");
     await expect(input).toBeDisabled();
     const before = await Promise.all([geometry(header), geometry(input)]);
     const rail = page.locator(".console-context-rail > .chat-detail-panel[open]");
@@ -44,19 +46,23 @@ test("채팅 홈에서 상세 로딩을 거쳐도 헤더·입력창·패널 탭�
       ? await Promise.all([
           geometry(rail.locator(".chat-detail-heading")),
           geometry(rail.locator(".management-context > .tabs")),
+          geometry(rail.locator(".session-context-select")),
         ])
       : [];
     release();
     await expect(page.locator(".chat-room-skeleton")).toHaveCount(0);
     await expect(input).toBeEnabled();
     const after = await Promise.all([geometry(header), geometry(input)]);
-    if (desktop)
+    if (desktop) {
+      await expect(rail.locator(".skeleton-block")).toHaveCount(0);
       after.push(
         ...(await Promise.all([
           geometry(rail.locator(".chat-detail-heading")),
           geometry(rail.locator(".management-context > .tabs")),
+          geometry(rail.locator(".session-context-select")),
         ])),
       );
+    }
     for (const [index, pending] of [...before, ...railBefore].entries()) {
       for (const key of ["x", "y", "width", "height"] as const)
         expect(Math.abs(pending[key] - after[index][key]), `${index}: ${key}`).toBeLessThanOrEqual(

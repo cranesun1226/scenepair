@@ -162,6 +162,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
       if (values.unread) params.set("unread", "1");
       if (values.attention) params.set("attention", values.attention);
       if (values.archived) params.set("archived", "1");
+      params.set("sessions", "1");
       params.set("queue", "1");
       if (mode === "overview") {
         params.set("attention_counts", "1");
@@ -375,7 +376,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
       if (
         replacedThread &&
         replacedThread !== selected &&
-        /^(offer|inquiry):[0-9a-f-]{36}$/.test(replacedThread)
+        /^(offer|inquiry|session):[0-9a-f-]{36}$/.test(replacedThread)
       ) {
         // 전환된 문의는 다음 페이지에 남아 있어도 즉시 제거한다.
         for (const [key, request] of pending.current)
@@ -411,7 +412,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
             ) as Record<WorkspaceMode, WorkspaceView>,
         );
       }
-      if (/^(offer|inquiry):[0-9a-f-]{36}$/.test(selected)) {
+      if (/^(offer|inquiry|session):[0-9a-f-]{36}$/.test(selected)) {
         const key = `thread:${selected}`;
         const existing = pending.current.get(key);
         if (existing) {
@@ -421,7 +422,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
         const controller = new AbortController();
         const generation = lifetime.current;
         const promise = matchingApi<{ items: ThreadSummary[] }>(
-          `${prefix}/workspace/?thread=${encodeURIComponent(selected)}`,
+          `${prefix}/workspace/?thread=${encodeURIComponent(selected)}&sessions=${selected.startsWith("session:") ? "1" : "resolve"}`,
           undefined,
           undefined,
           controller.signal,

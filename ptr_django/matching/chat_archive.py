@@ -10,7 +10,7 @@ from config.performance import JsonResponse
 from . import rooms
 from .api import surface_api
 from .chat_records import parent_for
-from .models import ChatArchive
+from .models import ChatArchive, ChatSession, ChatSessionMember
 
 
 def archived(parent, user, side):
@@ -30,6 +30,11 @@ def archive_view(side):
         if type(data.get("archived")) is not bool:
             raise ValidationError("보관 상태를 확인해 주세요.")
         parent = parent_for(request, side, data.get("thread", ""), lock=True)
+        if isinstance(parent, ChatSession):
+            ChatSessionMember.objects.filter(session=parent, user=request.user).update(
+                archived=data["archived"]
+            )
+            return JsonResponse({"archived": data["archived"]})
         query = {**rooms.room_parent(parent), "user": request.user, "surface": side}
         if data["archived"]:
             ChatArchive.objects.get_or_create(**query)

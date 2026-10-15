@@ -659,6 +659,40 @@ export function ChatRoomLoading({
   );
 }
 
+export function SessionContextLoading() {
+  return (
+    <>
+      <label className="session-context-select" aria-hidden="true">
+        협업 정보
+        <select disabled tabIndex={-1}>
+          <option> </option>
+        </select>
+      </label>
+      <OfferContextLoading />
+    </>
+  );
+}
+
+export function ChatSessionLoading({
+  name,
+  avatar,
+}: { name?: string; avatar?: string | null } = {}) {
+  return (
+    <div className="workspace-main">
+      <ChatRoomLoading name={name} avatar={avatar} />
+      <ContextPanel
+        title="협업 관리"
+        open={false}
+        onClose={() => {}}
+        autosave
+        className="chat-detail-panel--workspace"
+      >
+        <SessionContextLoading />
+      </ContextPanel>
+    </div>
+  );
+}
+
 export function OfferContextLoading() {
   return (
     <Skeleton label="협업 관리 정보를 불러오고 있습니다…">

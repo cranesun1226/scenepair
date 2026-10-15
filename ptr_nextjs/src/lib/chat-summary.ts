@@ -2,6 +2,9 @@ import type { Inquiry, NextAction, Offer, ThreadSummary } from "./matching-api";
 import { dDay, type ChatSectionKey, type StageTone } from "./thread-format";
 
 export type RoomItem = {
+  sessionId?: string | null;
+  contextCount?: number;
+  taskCount?: number;
   archived?: boolean;
   image?: string | null;
   company?: boolean;
@@ -28,6 +31,9 @@ export function summaryItem(row: ThreadSummary): RoomItem {
   const due = row.section === "history" ? null : dDay(row.due_at);
   return {
     id: row.id,
+    sessionId: row.session_id,
+    contextCount: row.context_count,
+    taskCount: row.task_count,
     archived: row.archived,
     image: row.image,
     company: row.company,

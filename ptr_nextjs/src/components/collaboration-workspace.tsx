@@ -28,6 +28,7 @@ import { submissionAction, threadIdentity } from "@/lib/chat-presentation";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
 import {
   ChatRoomLoading,
+  ChatSessionLoading,
   ChatSidebarRowsLoading,
   ChatTaskRowsLoading,
   OfferContextLoading,
@@ -44,6 +45,10 @@ import { THREAD_EVENT, notifyThreadChange, useThreadId } from "./use-url-tab";
 
 const InquiryChat = dynamic(() => import("./inquiry-chat").then((module) => module.InquiryChat), {
   loading: () => <ChatRoomLoading />,
+});
+
+const SessionChat = dynamic(() => import("./session-chat").then((module) => module.SessionChat), {
+  loading: () => <ChatSessionLoading />,
 });
 
 type Side = "business" | "creator";
@@ -281,10 +286,7 @@ export function ChatPanelList({
         <RoomRow
           key={item.id}
           item={item}
-          showSubtitle={
-            Boolean(query.trim()) ||
-            rows.some((other) => other.id !== item.id && other.title === item.title)
-          }
+          showSubtitle={Boolean(item.contextCount)}
           selected={currentId === item.id}
           onOpen={(item) => onOpenThread(item.id)}
           onArchive={workspace.setArchived}
@@ -349,7 +351,10 @@ function OverviewCard({
         <span className="chat-direct-task-copy">
           <strong>{item.title}</strong>
           <span className="chat-direct-subtitle">
-            {[roomSubtitle(item), !archived && item.archived ? "보관 중" : ""]
+            {[
+              item.id.startsWith("session:") ? item.lastText : roomSubtitle(item),
+              !archived && item.archived ? "보관 중" : "",
+            ]
               .filter(Boolean)
               .join(" · ") || "\u00a0"}
           </span>
@@ -360,7 +365,9 @@ function OverviewCard({
               ? item.section === "history"
                 ? item.result || "협업 종료"
                 : "진행 중"
-              : item.action.label}
+              : item.taskCount
+                ? `확인할 협업 ${item.taskCount}건`
+                : "대화 이어가기"}
           </span>
           <small className={!archived && item.dDayUrgent ? "urgent" : ""}>
             {!archived && item.dDayLabel
@@ -488,7 +495,7 @@ function ChatOverview({
           <p className="chat-direct-empty">
             {archived
               ? "보관한 대화가 없습니다."
-              : "지금 확인할 협업이 없습니다. 대화 목록에서 대화를 이어가세요."}
+              : "아직 대화가 없습니다. 협업을 시작하면 상대와의 대화가 여기에 표시됩니다."}
           </p>
         ) : null}
         {page?.next_cursor ? (
@@ -616,6 +623,7 @@ export function ChatMain({
       const url = new URL(window.location.href);
       if (!url.searchParams.has("chatView")) return;
       url.searchParams.delete("chatView");
+      url.searchParams.delete("chatContext");
       window.history.replaceState(null, "", url);
     };
     normalize();
@@ -705,6 +713,38 @@ export function ChatMain({
     }
   }
   const inquiryId = /^inquiry:[a-f0-9-]{36}$/i.test(threadId) ? threadId.slice(8) : undefined;
+  const sessionId = /^session:[a-f0-9-]{36}$/i.test(threadId) ? threadId.slice(8) : undefined;
+  const [resolvedThread, setResolvedThread] = useState("");
+  const [unpaired, setUnpaired] = useState("");
+  useEffect(() => {
+    if (!offerId && !inquiryId) return;
+    const controller = new AbortController();
+    void matchingApi<{ session_id: string | null; context_thread: string }>(
+      `${side === "business" ? "business" : "matching"}/chat-sessions/resolve/?thread=${encodeURIComponent(threadId)}`,
+      undefined,
+      undefined,
+      controller.signal,
+    )
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (data.session_id) {
+          const url = new URL(window.location.href);
+          url.searchParams.set("chatContext", data.context_thread);
+          window.history.replaceState(window.history.state, "", url);
+          onOpenThread(`session:${data.session_id}`);
+        } else {
+          setUnpaired(threadId);
+          setResolvedThread(threadId);
+        }
+      })
+      .catch((error: Error) => {
+        if (!controller.signal.aborted) {
+          setError(error.message);
+          setResolvedThread(threadId);
+        }
+      });
+    return () => controller.abort();
+  }, [offerId, inquiryId, side, threadId, onOpenThread]);
 
   const overviewView = workspace.views.overview;
   useLayoutEffect(() => {
@@ -750,7 +790,15 @@ export function ChatMain({
   const hasDraftTarget = !!draftTarget;
   // 존재하지 않거나 권한 없는 값이면 목록으로 돌리고 안내한다. replace 정규화라 알리지 않는다.
   useEffect(() => {
-    if (!threadId || current || offerId || hasDraftTarget || inquiryId || threadId === cleared)
+    if (
+      !threadId ||
+      current ||
+      offerId ||
+      hasDraftTarget ||
+      inquiryId ||
+      sessionId ||
+      threadId === cleared
+    )
       return;
     setCleared(threadId);
     setError("대화를 찾을 수 없습니다. 목록에서 다시 선택해 주세요.");
@@ -801,6 +849,7 @@ export function ChatMain({
     const url = new URL(window.location.href);
     url.searchParams.delete("thread");
     url.searchParams.delete("chatView");
+    url.searchParams.delete("chatContext");
     window.history.replaceState(null, "", url);
     notifyThreadChange();
   }
@@ -868,6 +917,47 @@ export function ChatMain({
             새로고침
           </button>
         </div>
+      </section>
+    );
+  if (offerId || inquiryId)
+    return (
+      <section ref={workspaceRef} className="collaboration-workspace chat-main" aria-label="채팅">
+        <div className="workspace-main">
+          {resolvedThread !== threadId ? (
+            <ChatRoomLoading />
+          ) : (
+            <div className="notice" role={error ? "alert" : "status"}>
+              <p>
+                {error ||
+                  (unpaired === threadId
+                    ? "아직 1대1 대화를 시작할 수 없는 협업입니다. 상대 회원 연결과 협업 공유가 완료되면 같은 대화방에서 이어집니다."
+                    : "대화 정보를 다시 확인해 주세요.")}
+              </p>
+              <button className="button quiet" onClick={showOverview}>
+                채팅 홈으로
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  if (sessionId)
+    return (
+      <section
+        ref={workspaceRef}
+        className="collaboration-workspace chat-main ph-no-capture"
+        aria-label="채팅"
+      >
+        <SessionChat
+          key={sessionId}
+          sessionId={sessionId}
+          side={side}
+          csrf={csrf}
+          onBack={showOverview}
+          workspace={workspace}
+          channels={channels}
+          onChanged={onChanged}
+        />
       </section>
     );
   return (

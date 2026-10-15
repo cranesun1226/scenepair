@@ -106,7 +106,11 @@ export type RoomDraft = {
 };
 export type CollabRoomActions = {
   openAction: (key: string) => boolean;
-  openRecord: (kind: "submission" | "brief" | "overview", id?: number) => void;
+  openRecord: (
+    kind: "submission" | "brief" | "overview",
+    id?: number,
+    fromSessionRecords?: boolean,
+  ) => void;
   closeDetails: () => void;
 };
 type ContextPanel = { title: string; content: ReactNode | ((room: Room) => ReactNode) };
@@ -126,6 +130,7 @@ export function CollabRoom({
   draft,
   onDraft,
   onReady,
+  onExternalRecordClose,
 }: {
   offer: Offer;
   side: "business" | "creator";
@@ -141,8 +146,10 @@ export function CollabRoom({
   draft?: RoomDraft;
   onDraft?: (draft: RoomDraft) => void;
   onReady?: (id: string) => void;
+  onExternalRecordClose?: () => void;
 }) {
   const [room, setRoom] = useState<Room>();
+  const [externalRecord, setExternalRecord] = useState(false);
   const [text, setText] = useState(draft?.text || "");
   const [files, setFiles] = useState<RoomFile[]>(draft?.files || []);
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
@@ -624,7 +631,8 @@ export function CollabRoom({
           setForm("");
         }
       },
-      openRecord(kind, id) {
+      openRecord(kind, id, fromSessionRecords = false) {
+        setExternalRecord(fromSessionRecords);
         openDetail(kind, id);
       },
       openAction(key) {
@@ -1077,7 +1085,7 @@ export function CollabRoom({
           presentation={form ? "task" : "summary"}
           backLabel={
             form
-              ? returnToMaterials.current
+              ? returnToMaterials.current || externalRecord
                 ? "자료로 돌아가기"
                 : "협업 정보로 돌아가기"
               : undefined
@@ -1091,7 +1099,10 @@ export function CollabRoom({
             if (!busy) {
               setForm("");
               setError("");
-              if (form && returnToMaterials.current) {
+              if (form && externalRecord) {
+                setExternalRecord(false);
+                onExternalRecordClose?.();
+              } else if (form && returnToMaterials.current) {
                 returnToMaterials.current = false;
                 records.current?.resume();
               } else if (!form) onCloseContext?.();

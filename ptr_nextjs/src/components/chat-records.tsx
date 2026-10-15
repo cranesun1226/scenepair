@@ -19,6 +19,7 @@ type Material = {
   created_at: string;
   message_id: number | null;
   submission_id?: number | null;
+  thread?: string;
 };
 const SIDES: Record<string, string> = {
   business: "광고주",
@@ -41,7 +42,7 @@ export function ChatRecords({
   csrf: string;
   fileHref: (id: string) => string;
   onJump: (messages: RoomMessage[], target: number, hasOlder: boolean) => void;
-  onSubmission?: (id: number) => void;
+  onSubmission?: (id: number, thread?: string) => void;
   actionRef?: Ref<RecordActions>;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -238,7 +239,7 @@ export function ChatRecords({
                     className="button quiet"
                     onClick={() => {
                       close();
-                      onSubmission(item.submission_id!);
+                      onSubmission(item.submission_id!, item.thread);
                     }}
                   >
                     제출 기록 보기

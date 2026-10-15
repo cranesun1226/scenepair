@@ -82,6 +82,7 @@ export function consoleTabMeta(role: ConsoleRole, key: string): ConsoleNavItem |
 export const SELECTION_PARAMS = [
   "thread",
   "chatView",
+  "chatContext",
   "request",
   "opportunity",
   "advertiser",
@@ -92,13 +93,13 @@ export const TAB_SELECTION_PARAMS: Record<ConsoleRole, Record<string, string[]>>
   creator: {
     home: ["advertiser"],
     market: ["opportunity", "advertiser"],
-    workspace: ["thread"],
+    workspace: ["thread", "chatContext"],
     channel: [],
     settings: [],
   },
   business: {
     creators: ["creator"],
-    workspace: ["thread"],
+    workspace: ["thread", "chatContext"],
     company: [],
     credits: [],
     settings: [],

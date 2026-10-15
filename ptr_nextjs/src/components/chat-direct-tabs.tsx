@@ -12,11 +12,14 @@ export function ChatDirectTabs({
 }) {
   return (
     <div className="chat-home-header">
-      <ConsolePageHeader title="채팅" description="협업에 필요한 확인을 모았어요." />
+      <ConsolePageHeader
+        title="채팅"
+        description="상대와 대화를 이어가고 협업을 함께 확인하세요."
+      />
       <div className="chat-direct-tabs" role="tablist" aria-label="채팅 보기">
         {(
           [
-            { key: "mine", label: "내 확인 필요", selected: !archived, id: "chat-direct-tasks" },
+            { key: "mine", label: "대화", selected: !archived, id: "chat-direct-tasks" },
             { key: "archived", label: "보관함", selected: archived, id: "chat-direct-archive" },
           ] as const
         ).map((tab) => (

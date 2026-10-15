@@ -90,8 +90,18 @@ async function setup(page: Page, width: number) {
   await page.route(`**/api/business/offers/${source.id}/room/read/`, (route) =>
     route.fulfill({ json: {} }),
   );
+  const resolved = await (
+    await page.request.get(
+      `${businessUrl}/api/business/chat-sessions/resolve/?thread=offer:${source.id}`,
+    )
+  ).json();
+  await page.evaluate((thread) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("chatContext", thread);
+    window.history.replaceState(window.history.state, "", url);
+  }, `offer:${source.id}`);
   if (width <= 920) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
-  await page.locator(".workspace-room-item").filter({ hasText: fixtureTitle }).click();
+  await page.locator(`[data-thread-id="session:${resolved.session_id}"]`).click();
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
   return state;
 }
@@ -130,13 +140,13 @@ for (const width of [320, 1440]) {
     if (width >= 921) {
       const left = (await page.locator(".console-sidebar").boundingBox())!;
       const right = (await page.locator(".console-context-rail").boundingBox())!;
-      const conversation = (await page.locator(".chat-conversation").boundingBox())!;
+      const conversation = (await page.locator(".chat-conversation:visible").boundingBox())!;
       expect(conversation.x).toBeGreaterThanOrEqual(left.x + left.width - 1);
       expect(conversation.x + conversation.width).toBeLessThanOrEqual(right.x + 1);
       expect(right.x + right.width).toBeLessThanOrEqual(width + 1);
       expect(
         await page
-          .locator(".chat-conversation")
+          .locator(".chat-conversation:visible")
           .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
       ).toBe(true);
       await expect(input).toBeInViewport();
@@ -231,6 +241,12 @@ for (const width of [390, 1440]) {
     page,
   }) => {
     const state = await setup(page, width);
+    state.offer.next_action = {
+      actor: "business",
+      key: "approve_schedule",
+      label: "새 일정안 확인",
+      due_at: null,
+    };
     state.offer.schedule_pending = {
       ...plan(2),
       confirmed: false,
@@ -240,26 +256,6 @@ for (const width of [390, 1440]) {
       note: "긴 변경 사유 ".repeat(20),
       publication_due_at: "2026-11-02T23:00:00+09:00",
     };
-    await page.route("**/api/business/workspace/?**", async (route) => {
-      const response = await route.fetch();
-      const payload = await response.json();
-      const items = [
-        ...(payload.items || []),
-        ...Object.values(payload.groups || {}).flatMap(
-          (group) =>
-            (group as { items: { id: string; next_action: Offer["next_action"] }[] }).items,
-        ),
-      ];
-      for (const item of items)
-        if (item.id === `offer:${state.offer.id}`)
-          item.next_action = {
-            actor: "business",
-            key: "approve_schedule",
-            label: "새 일정안 확인",
-            due_at: null,
-          };
-      await route.fulfill({ response, json: payload });
-    });
     await page.reload();
     await page.getByRole("button", { name: "새 일정안 확인", exact: true }).click();
     const panel = page.locator(".chat-detail-panel");

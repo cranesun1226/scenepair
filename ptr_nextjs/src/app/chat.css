@@ -2366,3 +2366,26 @@
     flex-basis: 28px;
   }
 }
+
+/* Workflow panels share a session timeline; their legacy conversation DOM stays hidden. */
+.session-context-host {
+  display: contents;
+}
+.session-context-host > .collab-room,
+.session-context-host > .chat-main-header,
+.session-context-host > .chat-room-loading {
+  display: none !important;
+}
+.session-context-select {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.session-context-select select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+}

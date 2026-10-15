@@ -4,7 +4,7 @@ import { startVisibleRefresh } from "@/lib/refresh-loop";
 import { ChatRoomLoading } from "./console-loading";
 import { createResizeObserver } from "./resize-observer";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, channelTitle, type Channel } from "@/lib/creator-api";
 import {
   matchingApi,
@@ -34,6 +34,9 @@ import { ProposalForm } from "./proposal-form";
 import type { RoomDraft } from "./collab-room";
 
 type Props = {
+  contextHeader?: ReactNode;
+  externalContextOpen?: boolean;
+  onContextClose?: () => void;
   side: "business" | "creator";
   csrf: string;
   inquiryId?: string;
@@ -47,6 +50,9 @@ type Props = {
 };
 
 export function InquiryChat({
+  contextHeader,
+  externalContextOpen,
+  onContextClose,
   side,
   csrf,
   inquiryId,
@@ -879,17 +885,21 @@ export function InquiryChat({
         ) : !recordsOpen ? (
           <ChatDetailPanel
             className="chat-detail-panel--workspace"
-            open={panel || !!panelView}
+            open={panel || !!panelView || externalContextOpen}
             title={panelView === "terms" ? "협업 조건 제안" : "협업 관리"}
             presentation={panelView ? "task" : "summary"}
             backLabel={panelView ? "협업 정보로 돌아가기" : undefined}
             formKey={`${inquiryId}:${panelView}`}
             protectForm={panelView !== "terms"}
             onClose={() => {
-              if (!panelView) setPanel(false);
+              if (!panelView) {
+                setPanel(false);
+                onContextClose?.();
+              }
               setPanelView("");
             }}
           >
+            {contextHeader}
             {!panelView ? (
               <>
                 <section className="management-section">

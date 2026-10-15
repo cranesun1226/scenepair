@@ -426,6 +426,7 @@ def summaries(candidates, user, side):
         "business_approved_version",
         "creator_approved_version",
         "share_consented_at",
+        "chat_session_id",
         "advertiser__id",
         "advertiser__name",
         "advertiser__linked_business_id",
@@ -505,6 +506,7 @@ def summaries(candidates, user, side):
         ref = f"offer:{offer.pk}"
         data[ref] = {
             "id": ref,
+            "session_id": str(offer.chat_session_id) if offer.chat_session_id else None,
             "kind": "offer",
             "section": section,
             "title": metadata.get("title", "공유 승인 대기")
@@ -540,7 +542,7 @@ def summaries(candidates, user, side):
         for inquiry in (
             visible(user, side, summary=True)
             .filter(pk__in=inquiry_ids)
-            .annotate(**message_annotations(user, "inquiry"))
+            .annotate(**message_annotations(user, "inquiry"), _session_id=F("chat_session_id"))
         ):
             inquiry._last_text = inquiry._preview if inquiry._last_at else None
             payload = inquiry_data(inquiry, user)
@@ -553,6 +555,7 @@ def summaries(candidates, user, side):
             opened = payload["open"]
             data[ref] = {
                 "id": ref,
+                "session_id": str(inquiry._session_id) if inquiry._session_id else None,
                 "kind": "inquiry",
                 "section": candidate["_group"],
                 "title": payload["channel_title"]
@@ -610,6 +613,14 @@ def workspace_view(side):
     def view(request):
         require_console_access(request.user, side)
         params = request.GET
+        if params.get("sessions") == "resolve":
+            from .chat_sessions import ensure
+
+            ensure(request.user, side)
+        if params.get("sessions") == "1" or params.get("thread", "").startswith("session:"):
+            from .chat_sessions import workspace
+
+            return workspace(request, side)
         mode = params.get("view", "overview")
         if mode not in {"overview", "sidebar"}:
             raise ValidationError("목록 보기를 확인해 주세요.")
