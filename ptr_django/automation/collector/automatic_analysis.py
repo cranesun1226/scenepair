@@ -22,6 +22,7 @@ MINOR_REJECTIONS = {
     "invalid_advertiser_links",
 }
 TRANSIENT_SOURCES = {
+    "forbidden",
     "source_scan_pending",
     "quotaExceeded",
     "dailyLimitExceeded",

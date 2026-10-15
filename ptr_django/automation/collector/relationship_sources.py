@@ -131,9 +131,10 @@ def creator_comments(record, client, cache=None):
             "accessNotConfigured",
             "authError",
             "insufficientPermissions",
-            "forbidden",
         }:
             raise
+        # 댓글 접근 거부는 해당 영상의 원문 재시도로 남긴다.
+        # API 키/인증 오류와 달리 전체 수집·분석 작업을 종료하지 않는다.
         errors.append(exc.reason)
         save()
     # 댓글 수로 일찍 중단하지 않는다. 뒤쪽 광고 고지/안내도 전문을 보존한다.

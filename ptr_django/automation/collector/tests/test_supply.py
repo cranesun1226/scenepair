@@ -541,7 +541,8 @@ def test_raw_expiry_does_not_reset_dispatch_limit_or_keep_expired_outbox(tmp_pat
 
 
 @pytest.mark.parametrize(
-    "reason,empty", [("commentsDisabled", True), ("network_error", False), ("circuit_open", False)]
+    "reason,empty",
+    [("commentsDisabled", True), ("network_error", False), ("circuit_open", False), ("forbidden", False)],
 )
 def test_terminal_comment_empty_and_transient_cache_are_distinct(tmp_path, reason, empty):
     video = record()
