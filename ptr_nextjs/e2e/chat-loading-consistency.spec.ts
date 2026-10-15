@@ -47,7 +47,10 @@ for (const side of ["business", "creator"] as const) {
       const tabs = home.getByRole("tablist", { name: "채팅 보기" });
       await expect(tabs.locator(".loading-count")).toHaveCount(2);
       await expect(home.locator(".chat-task-placeholder")).toHaveCount(3);
+      await expect(tabs.getByRole("tab").first()).toBeVisible();
+      await expect.poll(async () => (await boxes(tabs)).every((box) => box.width > 0)).toBe(true);
       const pending = await boxes(tabs);
+      expect(pending[0].width).toEqual(pending[1].width);
       releaseCounts();
       await expect(tabs.getByRole("tab", { name: /내 확인 필요 \d/ })).toBeVisible();
       await expect(tabs.getByRole("tab", { name: /보관함 0/ })).toBeVisible();

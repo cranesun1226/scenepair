@@ -2071,6 +2071,7 @@
   display: inline-flex;
   align-items: center;
   inline-size: 4.5ch;
+  justify-content: center;
   min-block-size: 1em;
   font-variant-numeric: tabular-nums;
 }
@@ -2118,8 +2119,10 @@
   font-size: 13px;
 }
 .chat-direct-tabs {
-  display: flex;
-  gap: 24px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 360px);
+  gap: 0;
   padding: 0;
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -2127,6 +2130,7 @@
   background: transparent;
 }
 .chat-direct-tabs button {
+  justify-content: center;
   position: relative;
   min-height: 44px;
   padding: 10px 0;
