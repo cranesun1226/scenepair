@@ -1,13 +1,11 @@
 "use client";
 
-import { SidebarSectionHeading } from "./sidebar-section-heading";
 import {
   ChannelPeriodSummary,
   ChannelSyncStatus,
   CHANNEL_PERIODS,
   CHART_METRICS,
 } from "./channel-report-ui";
-import { ChatHomeTabs } from "./chat-home-tabs";
 import { ConsolePageHeader } from "@/components/console-page-header";
 
 import { PPL_TYPES } from "@/lib/matching-options";
@@ -203,31 +201,23 @@ export function ChatBoardLoading({ selected = 0 }: { selected?: number }) {
   );
 }
 
-/** Same card structure as the task queue; only unknown data is masked. */
+/** Keep the pending rows aligned with the compact collaboration queue. */
 export function ChatTaskRowsLoading() {
   return [0, 1, 2].map((key) => (
-    <div className="chat-overview-card chat-task-placeholder" key={key} aria-hidden="true" inert>
+    <div
+      className="chat-overview-card chat-direct-task chat-task-placeholder"
+      key={key}
+      aria-hidden="true"
+      inert
+    >
       <div className="chat-overview-card-main">
-        <span className="chat-overview-card-top">
+        <Placeholder className="identity-avatar skeleton-avatar" />
+        <span className="chat-direct-task-copy">
           <Placeholder className="skeleton-title" />
+          <Placeholder className="skeleton-short" />
         </span>
-        <span className="chat-overview-card-partner">
-          <span>
-            <Placeholder />
-          </span>
-        </span>
-        <span className="chat-overview-card-meta">
-          <span className="chat-overview-stage">
-            <Placeholder className="skeleton-short" />
-          </span>
-        </span>
-        <span className="chat-overview-action">
-          <Placeholder />
-        </span>
+        <Placeholder className="skeleton-short" />
       </div>
-      <span className="chat-overview-task-open chat-task-placeholder-action">
-        <Placeholder className="skeleton-button" />
-      </span>
     </div>
   ));
 }
@@ -244,103 +234,42 @@ export function CreatorChatMainLoading() {
 
 export function ChatOverviewLoading({ creator = false }: { creator?: boolean } = {}) {
   return (
-    <section className={creator ? "chat-overview chat-task-home" : "chat-overview"}>
-      {creator ? (
-        <ConsolePageHeader
-          title="채팅"
-          description="광고주와 나눈 대화와 진행 중인 협업을 확인하세요."
-        />
-      ) : (
-        <SectionHeader title="협업 현황" />
-      )}
-      {creator ? (
-        <>
-          <label className="chat-home-search chat-overview-search">
-            <ChatIcon name="search" />
-            <input type="search" disabled placeholder="상대·협업 찾기" />
-          </label>
-          <ChatHomeTabs pending disabled />
-          <div className="chat-home-all-actions">
-            <button type="button" className="button quiet" disabled>
-              전체 협업 보기
-            </button>
-            <button type="button" className="button quiet" disabled>
-              보관함
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="chat-overview-toolbar">
-          <div className="chat-overview-tools">
-            <label className="chat-overview-search">
-              <ChatIcon name="search" />
-              <input type="search" disabled placeholder="기업·채널명 검색" />
-            </label>
-            <button className="chat-overview-filter" disabled>
-              내 할 일
-            </button>
-            <button className="chat-overview-filter" disabled>
-              읽지 않음
-            </button>
-          </div>
-        </div>
-      )}
-      {creator ? (
-        <div
-          className="chat-overview-board"
-          id="chat-home-results"
-          role="tabpanel"
-          aria-labelledby="chat-home-mine"
-          aria-busy="true"
-        >
-          <span className="sr-only" role="status">
-            협업 업무를 불러오고 있습니다…
-          </span>
-          <ChatTaskRowsLoading />
-        </div>
-      ) : (
-        <ChatBoardLoading />
-      )}
+    <section
+      className="chat-overview chat-task-home chat-direct-home"
+      aria-label={creator ? "인플루언서 채팅" : "광고주 채팅"}
+    >
+      <ConsolePageHeader title="채팅" description="대화는 목록에서, 필요한 확인은 여기에서." />
+      <div className="chat-direct-tabs" role="tablist" aria-label="채팅 보기">
+        <button type="button" role="tab" aria-selected="true" disabled>
+          내 확인 필요
+        </button>
+        <button type="button" role="tab" aria-selected="false" disabled>
+          보관함
+        </button>
+      </div>
+      <div className="chat-overview-board" aria-busy="true">
+        <span className="sr-only" role="status">
+          협업 업무를 불러오고 있습니다…
+        </span>
+        <ChatTaskRowsLoading />
+      </div>
     </section>
   );
 }
 
-export function ChatSidebarRowsLoading({
-  pinned = false,
-  fold = { active: true, before: true, history: false },
-}: {
-  pinned?: boolean;
-  fold?: Record<string, boolean>;
-}) {
-  const sections = [
-    ...(pinned ? [{ key: "pinned", title: "고정됨" }] : []),
-    { key: "active", title: "진행 중" },
-    { key: "before", title: "진행 전" },
-    { key: "history", title: "완료·종료" },
-  ];
+export function ChatSidebarRowsLoading() {
   return (
     <Skeleton label="채팅 목록을 불러오고 있습니다…">
       <div className="chat-sidebar-skeleton">
-        {sections.map(({ key, title }) => (
-          <div
-            className={`workspace-section${key === "before" ? " workspace-section-separated" : ""}`}
-            key={key}
-          >
-            <SidebarSectionHeading title={title} open={!!fold[key]} loading />
-            {fold[key]
-              ? [0, 1].map((index) => (
-                  <div className="workspace-room-row" key={index} aria-hidden="true" inert>
-                    <div className="workspace-room-item">
-                      <Placeholder className="identity-avatar skeleton-avatar" />
-                      <div className="workspace-room-copy">
-                        <Placeholder className="skeleton-title" />
-                        <Placeholder />
-                        <Placeholder className="skeleton-short" />
-                      </div>
-                    </div>
-                  </div>
-                ))
-              : null}
+        {[0, 1, 2, 3].map((index) => (
+          <div className="workspace-room-row chat-direct-row" key={index} aria-hidden="true" inert>
+            <div className="workspace-room-item">
+              <Placeholder className="identity-avatar skeleton-avatar" />
+              <div className="workspace-room-copy">
+                <Placeholder className="skeleton-title" />
+                <Placeholder className="skeleton-short" />
+              </div>
+            </div>
           </div>
         ))}
       </div>
@@ -350,7 +279,8 @@ export function ChatSidebarRowsLoading({
 
 export function ChatSidebarLoading() {
   return (
-    <section className="chat-panel">
+    <section className="chat-panel chat-direct-list">
+      <h2 className="chat-direct-list-title">최근 대화</h2>
       <div className="chat-search">
         <ChatIcon name="search" />
         <input type="search" disabled placeholder="상대·협업 찾기" />

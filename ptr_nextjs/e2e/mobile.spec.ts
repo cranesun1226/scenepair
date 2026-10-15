@@ -29,10 +29,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 test("mobile chat list, detail, composer, and drawer navigation", async ({ page }) => {
   await businessLogin(page);
   const overview = page.locator(".chat-overview");
-  await expect(overview.getByRole("searchbox", { name: "상대·협업 찾기" })).toBeVisible();
-  await overview.getByRole("button", { name: "전체 협업 보기" }).click();
-  await overview.getByRole("button", { name: "진행 전", exact: true }).click();
-  await expect(overview.locator(".chat-home-stages")).toBeVisible();
+  await expect(overview.getByRole("tab", { name: /내 확인 필요/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await expect(page.getByRole("button", { name: "메뉴 열기" })).toBeVisible();
   await openMenu(page);

@@ -297,18 +297,22 @@ def queries(user, side, params):
         ),
         _activity=Coalesce("_last_at", "updated_at"),
     )
-    if not params.get("thread"):
+    offers = offers.annotate(
+        _archived=Exists(ChatArchive.objects.filter(offer=OuterRef("pk"), user=user, surface=side))
+    )
+    inquiries = inquiries.annotate(
+        _archived=Exists(
+            ChatArchive.objects.filter(inquiry=OuterRef("pk"), user=user, surface=side)
+        )
+    )
+    if not params.get("thread") and not (
+        params.get("view") == "overview"
+        and params.get("attention") == "mine"
+        and params.get("archived") != "1"
+    ):
         for_archive = params.get("archived") == "1"
-        offers = offers.alias(
-            _archived=Exists(
-                ChatArchive.objects.filter(offer=OuterRef("pk"), user=user, surface=side)
-            )
-        ).filter(_archived=for_archive)
-        inquiries = inquiries.alias(
-            _archived=Exists(
-                ChatArchive.objects.filter(inquiry=OuterRef("pk"), user=user, surface=side)
-            )
-        ).filter(_archived=for_archive)
+        offers = offers.filter(_archived=for_archive)
+        inquiries = inquiries.filter(_archived=for_archive)
     if params.get("mine") == "1":
         offers = offers.filter(_actor=side).exclude(_group="history")
         inquiries = inquiries.filter(_unread__gt=0)
@@ -526,6 +530,7 @@ def summaries(candidates, user, side):
             "unread": offer._unread,
             "next_action": action,
             "pinned": candidate["_pinned"],
+            "archived": candidate["_archived"],
         }
     if inquiry_ids:
         for inquiry in (
@@ -590,6 +595,7 @@ def summaries(candidates, user, side):
                     "key": "",
                 },
                 "pinned": candidate["_pinned"],
+                "archived": candidate["_archived"],
             }
     return [data[f"{item['_kind']}:{item['pk']}"] for item in candidates]
 
@@ -605,6 +611,9 @@ def workspace_view(side):
             raise ValidationError("목록 보기를 확인해 주세요.")
         limit = min(max(int(params.get("limit", 20)), 1), 50)
         offers, inquiries = queries(request.user, side, params)
+        if mode == "sidebar" and params.get("queue") == "1":
+            offers = offers.annotate(_pinned=Value(False, output_field=BooleanField()))
+            inquiries = inquiries.annotate(_pinned=Value(False, output_field=BooleanField()))
         if params.get("thread"):
             kind, _, raw = params["thread"].partition(":")
             if kind not in {"offer", "inquiry"}:
@@ -612,7 +621,7 @@ def workspace_view(side):
             query = offers if kind == "offer" else inquiries
             candidates = list(
                 query.filter(pk=uuid.UUID(raw)).values(
-                    "pk", "_kind", "_group", "_pinned", "_activity"
+                    "pk", "_kind", "_group", "_pinned", "_activity", "_archived"
                 )
             )
             if not candidates:
@@ -641,7 +650,7 @@ def workspace_view(side):
             for row in query.order_by().values("_group", "_pinned").annotate(total=Count("pk")):
                 key = "pinned" if mode == "sidebar" and row["_pinned"] else row["_group"]
                 counts[key] += row["total"]
-        if mode == "overview" and params.get("queue") == "1":
+        if params.get("queue") == "1":
             counts["queue"] = sum(counts.values())
         if params.get("counts_only") == "1":
             return JsonResponse(
@@ -661,7 +670,7 @@ def workspace_view(side):
             if group
             else (
                 ["queue"]
-                if mode == "overview" and params.get("queue") == "1"
+                if params.get("queue") == "1"
                 else ["pinned", "active", "before", "history"]
                 if mode == "sidebar" and params.get("q", "").strip()
                 else ["pinned", "active", "before"]
@@ -706,7 +715,7 @@ def workspace_view(side):
                     if key == "pinned"
                     else query.filter(_group=key)
                 )
-                if mode == "sidebar" and key != "pinned":
+                if mode == "sidebar" and key not in {"pinned", "queue"}:
                     current = current.filter(_pinned=False)
                 if cursor:
                     pin, at, kind, raw = cursor
@@ -717,7 +726,9 @@ def workspace_view(side):
                         | Q(_pinned=pin, _activity=at, _kind=kind, pk__lt=raw)
                     )
                 scoped.append(
-                    current.order_by().values("pk", "_kind", "_group", "_pinned", "_activity")
+                    current.order_by().values(
+                        "pk", "_kind", "_group", "_pinned", "_activity", "_archived"
+                    )
                 )
             rows = list(
                 scoped[0]

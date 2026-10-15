@@ -235,20 +235,17 @@ test("업무가 없으면 기본 탭을 유지하고 전체 협업과 검색 빈
         `${role === "business" ? businessUrl : creatorUrl}/console${role === "creator" ? "/chat" : ""}`,
       );
       const chat = page.locator(".chat-overview:visible");
-      await expect(chat.getByRole("tab", { name: /^내 할 일/ })).toHaveAttribute(
+      await expect(chat.getByRole("tab", { name: /내 확인 필요/ })).toHaveAttribute(
         "aria-selected",
         "true",
       );
-      await expect(chat.getByText("지금 처리할 일이 없어요")).toBeVisible();
-      await chat.getByRole("button", { name: "전체 협업 보기" }).click();
-      const explore = chat.getByRole("button", { name: "새 협업 찾기", exact: true });
-      await expect(explore).toBeVisible();
-      const search = page.getByRole("searchbox", { name: "상대·협업 찾기", exact: true });
-      await search.fill("합성 결과 없음");
-      await expect(chat.getByText("검색 결과가 없습니다.", { exact: true })).toBeVisible();
-      await expect(explore).toHaveCount(0);
-      await search.fill("");
-      await expect(explore).toBeVisible();
+      await expect(
+        chat.getByText("지금 확인할 협업이 없습니다. 대화 목록에서 대화를 이어가세요.", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(chat.getByRole("tab", { name: /보관함/ })).toBeVisible();
+      await expect(chat.getByRole("searchbox")).toHaveCount(0);
     }
     await page.unrouteAll({ behavior: "wait" });
   }

@@ -2,6 +2,7 @@ import type { Inquiry, NextAction, Offer, ThreadSummary } from "./matching-api";
 import { dDay, type ChatSectionKey, type StageTone } from "./thread-format";
 
 export type RoomItem = {
+  archived?: boolean;
   image?: string | null;
   company?: boolean;
   id: string;
@@ -27,6 +28,7 @@ export function summaryItem(row: ThreadSummary): RoomItem {
   const due = row.section === "history" ? null : dDay(row.due_at);
   return {
     id: row.id,
+    archived: row.archived,
     image: row.image,
     company: row.company,
     section: row.section,
@@ -45,6 +47,13 @@ export function summaryItem(row: ThreadSummary): RoomItem {
     action: row.next_action,
     pinned: row.pinned,
   };
+}
+
+export function conversationRecentFirst(a: RoomItem, b: RoomItem) {
+  return (
+    new Date(b.lastAt || 0).getTime() - new Date(a.lastAt || 0).getTime() ||
+    b.id.localeCompare(a.id)
+  );
 }
 
 export function recentFirst(a: RoomItem, b: RoomItem) {

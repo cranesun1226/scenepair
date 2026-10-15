@@ -58,6 +58,16 @@ export function ContextPanel({
       if (task || wide === false)
         requestAnimationFrame(() => {
           const target = origin?.isConnected ? origin : trigger.current;
+          const active = document.activeElement;
+          // Keep a deliberate move to another control while the panel is closing.
+          if (
+            active instanceof HTMLElement &&
+            active !== document.body &&
+            active.isConnected &&
+            active !== target &&
+            !panel.current?.contains(active)
+          )
+            return;
           if (
             target?.isConnected &&
             !document.querySelector('dialog:modal[aria-label="저장하지 않은 변경사항"]')

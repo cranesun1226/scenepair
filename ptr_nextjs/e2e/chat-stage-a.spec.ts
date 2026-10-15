@@ -22,34 +22,17 @@ test("A 브라우저 뒤로 가기로 채팅 홈에 돌아와도 초안을 보�
   await expect(input).toHaveValue("뒤로 가기 보존 초안");
 });
 
-test("A 이전 서버 응답은 전체 협업으로 표시하고 지원하지 않는 업무 탭을 숨긴다", async ({
-  page,
-}) => {
-  let requests = 0;
+test("A 업무 분류 메타데이터가 없는 응답에서도 확인 목록을 사용할 수 있다", async ({ page }) => {
   await page.route("**/workspace/?**", async (route) => {
-    requests++;
-    const url = new URL(route.request().url());
-    for (const key of ["attention", "attention_counts", "queue"]) url.searchParams.delete(key);
-    const response = await route.fetch({ url: url.href });
+    const response = await route.fetch();
     const payload = await response.json();
     delete payload.attention_counts;
     await route.fulfill({ response, json: payload });
   });
   await businessLogin(page);
   const home = page.locator(".chat-overview:visible");
-  await expect(
-    home.getByText("업무별 분류를 아직 사용할 수 없어 전체 협업을 표시합니다."),
-  ).toBeVisible();
-  await expect(home.getByRole("tablist", { name: "협업 업무" })).toHaveCount(0);
-  await expect(home.getByRole("heading", { name: /^전체 협업/ })).toBeVisible();
-  await expect(home.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
-  await expect(
-    home.locator(".chat-overview-card").filter({ hasText: "QA 정산 완료" }),
-  ).toBeVisible();
-  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).first().fill("QA");
-  await expect(home.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
-  await expect(home.getByRole("tablist", { name: "협업 업무" })).toHaveCount(0);
-  expect(requests).toBeLessThan(12);
+  await expect(home.getByRole("tab", { name: /내 확인 필요/ })).toBeVisible();
+  await expect(home.locator(".chat-overview-card").first()).toBeVisible();
 });
 
 test("A 초기화 뒤 늦은 첨부 응답은 이전 초안을 복원하지 않는다", async ({ page }) => {
@@ -117,28 +100,19 @@ async function openSeedRoom(
 }
 
 for (const side of ["creator", "business"] as const) {
-  test(`A 홈은 업무 탭과 공유 검색을 제공한다: ${side}`, async ({ page }) => {
+  test(`A 홈은 필요한 확인만 표시하고 대화 검색은 목록에서 제공한다: ${side}`, async ({ page }) => {
     if (side === "creator") {
       await creatorLogin(page);
       await showCreatorChat(page);
     } else await businessLogin(page);
     const home = page.locator(".chat-overview:visible");
-    await expect(home.getByRole("tab", { name: /^내 할 일/ })).toHaveAttribute(
+    await expect(home.getByRole("tab", { name: /내 확인 필요/ })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    await expect(home.getByRole("tab", { name: /^새 소식/ })).toBeVisible();
-    await expect(home.getByRole("tab", { name: /^응답 대기/ })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "상대·협업 찾기" }).first()).toBeVisible();
-    await expect(home.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
-    await home.getByRole("button", { name: "전체 협업 보기" }).click();
-    await page
-      .getByRole("searchbox", { name: "상대·협업 찾기" })
-      .first()
-      .fill("QA 조건 협의 · 양측 승인");
-    const row = home.locator(".chat-overview-card").filter({ hasText: "QA 조건 협의 · 양측 승인" });
-    await expect(row).toHaveCount(1);
-    await row.getByRole("button", { name: /대화 열기/ }).click();
+    await expect(home.getByRole("tab", { name: /보관함/ })).toBeVisible();
+    await expect(home.getByRole("searchbox")).toHaveCount(0);
+    await openChat(page, "QA 조건 협의 · 양측 승인");
     await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
   });
 
@@ -158,18 +132,7 @@ for (const side of ["creator", "business"] as const) {
     expect(blocked).toBe(true);
     await page.getByRole("button", { name: "채팅 홈으로" }).click();
     await expect(page.getByRole("dialog", { name: "저장하지 않은 변경사항" })).toHaveCount(0);
-    await page
-      .locator(".chat-overview:visible")
-      .getByRole("button", { name: "전체 협업 보기" })
-      .click();
-    await page
-      .getByRole("searchbox", { name: "상대·협업 찾기" })
-      .first()
-      .fill("QA 조건 협의 · 양측 승인");
-    await page
-      .locator(".chat-overview-card-main:visible")
-      .filter({ hasText: "QA 조건 협의 · 양측 승인" })
-      .click();
+    await openChat(page, "QA 조건 협의 · 양측 승인");
     await expect(input).toHaveValue("미전송 확인용 초안");
     await input.fill("가".repeat(2700));
     await expect(page.locator(".chat-composer-count")).toContainText("2,700");

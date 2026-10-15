@@ -913,6 +913,8 @@ export function CollabRoom({
               roomRef.current = next;
               setRoom(next);
               requestAnimationFrame(() => {
+                // A newly opened task owns focus; a completed quote jump must not steal it.
+                if (document.querySelector(".chat-detail-panel--task[open]")) return;
                 const node = scrollRef.current?.querySelector<HTMLElement>(
                   `[data-message-id="${id}"]`,
                 );

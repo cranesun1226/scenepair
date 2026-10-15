@@ -4,7 +4,12 @@ import { refreshedPageItems } from "@/lib/chat-pages";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { message } from "@/lib/creator-api";
 import { matchingApi, type ThreadSummary } from "@/lib/matching-api";
-import { recentFirst, summaryItem, type RoomItem } from "@/lib/chat-summary";
+import {
+  recentFirst,
+  conversationRecentFirst,
+  summaryItem,
+  type RoomItem,
+} from "@/lib/chat-summary";
 import { startWorkspaceRefresh } from "@/lib/workspace-refresh";
 import { readPinnedThreads, PINNED_THREADS_KEY } from "@/lib/chat-pins";
 import type { RoomDraft } from "./collab-room";
@@ -155,6 +160,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
       if (values.unread) params.set("unread", "1");
       if (values.attention) params.set("attention", values.attention);
       if (values.archived) params.set("archived", "1");
+      params.set("queue", "1");
       if (mode === "overview") {
         params.set("attention_counts", "1");
         params.set("queue", "1");
@@ -229,7 +235,9 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
               const old = current[mode].groups[groupKey];
               groups[groupKey] = {
                 ...page,
-                items: refreshedPageItems(old?.items || [], incoming, more).sort(recentFirst),
+                items: refreshedPageItems(old?.items || [], incoming, more).sort(
+                  mode === "sidebar" ? conversationRecentFirst : recentFirst,
+                ),
               };
             }
             loadedAt.current[mode] = Date.now();
@@ -421,7 +429,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
                       ...page,
                       items: page.items
                         .map((row) => (row.id === item.id ? item : row))
-                        .sort(recentFirst),
+                        .sort(mode === "sidebar" ? conversationRecentFirst : recentFirst),
                     };
                 }
                 result[mode] = {
@@ -452,7 +460,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
                 replacedThread ||
                 !previous ||
                 previous.section !== item.section ||
-                previous.pinned !== item.pinned ||
+                (mode !== "sidebar" && previous.pinned !== item.pinned) ||
                 searchChanged ||
                 (values?.mine && previous.mine !== item.mine) ||
                 (values?.unread && !!previous.unread !== !!item.unread) ||

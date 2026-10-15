@@ -95,7 +95,6 @@ test("문서 페이지는 모바일 우선 타이포그래피를 쓴다", () => 
 test("협업 화면은 공용 머리말·대화 로딩·안전 신고를 재사용한다", () => {
   assert.match(read("src/components/collab-room.tsx"), /EmptyState/);
   assert.match(read("src/components/collab-room.tsx"), /ChatRoomLoading/);
-  assert.match(read("src/components/collaboration-workspace.tsx"), /SectionHeader/);
   assert.match(read("src/components/safety-report.tsx"), /ReportButton/);
 });
 
@@ -108,7 +107,6 @@ test("협업·안전 계약(API·역할·캡처 제외)을 유지한다", () => 
   assert.match(read("src/components/chat-message.tsx"), /role="separator"/);
   assert.match(read("src/components/chat-composer.tsx"), /label\s+=\s+"메시지\s+입력"/);
   const workspace = read("src/components/collaboration-workspace.tsx");
-  assert.match(workspace, /SECTION_PAGE_SIZE\s+=\s+20/);
   assert.match(workspace, /aria-expanded=\{contextOpen\}/);
   assert.match(workspace, /ph-no-capture/);
   const safety = read("src/components/safety-report.tsx");

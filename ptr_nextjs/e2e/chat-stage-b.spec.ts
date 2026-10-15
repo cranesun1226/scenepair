@@ -29,7 +29,7 @@ for (const side of ["creator", "business"] as const) {
     await expect(page.getByText(/협업 완료 · 후속 대화 가능/)).toBeVisible();
     const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
     await expect(input).toBeEnabled();
-    const marker = `후속 확인 ${side} ${test.info().project.name}`;
+    const marker = `후속 확인 ${side} ${test.info().project.name} ${test.info().repeatEachIndex}`;
     await input.fill(marker);
     await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
     await expect(input).toHaveValue("");
@@ -70,7 +70,7 @@ for (const side of ["creator", "business"] as const) {
       .filter({ has: page.locator("p", { hasText: marker }) });
     await bubble.getByRole("button", { name: "답장", exact: true }).click();
     await expect(page.locator(".chat-reply-preview")).toContainText(marker);
-    const correction = `인용 정정 확인 ${side} ${test.info().project.name}`;
+    const correction = `인용 정정 확인 ${side} ${test.info().project.name} ${test.info().repeatEachIndex}`;
     await input.fill(correction);
     await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
     await expect(page.locator(".chat-reply-preview")).toHaveCount(0);
@@ -91,6 +91,7 @@ for (const side of ["creator", "business"] as const) {
     await expect(linksTab).toHaveAttribute("aria-selected", "true");
     await expect(materials.getByRole("tabpanel", { name: "링크", exact: true })).toBeVisible();
     await expect(materials.locator(".resource-link")).not.toHaveCount(0);
+    await materials.getByRole("button", { name: "자료 닫기", exact: true }).focus();
     await page.keyboard.press("Escape");
     await expect(materials).toHaveCount(0);
     await page.getByRole("button", { name: "목록에서 보관", exact: true }).click();
@@ -100,12 +101,11 @@ for (const side of ["creator", "business"] as const) {
     await page.getByRole("button", { name: "목록에서 보관", exact: true }).click();
     await page.getByRole("button", { name: "채팅 홈으로", exact: true }).click();
     const home = page.locator(".chat-overview:visible");
-    await home.getByRole("button", { name: "전체 협업 보기", exact: true }).click();
     await expect(
       home.locator(".chat-overview-card").filter({ hasText: "QA 정산 완료 · 이력" }),
     ).toHaveCount(0);
-    await home.getByRole("button", { name: "보관함", exact: true }).click();
-    await expect(home.getByRole("heading", { name: /보관함/ })).toBeVisible();
+    await home.getByRole("tab", { name: /^보관함/ }).click();
+    await expect(home.getByRole("tab", { name: /보관함/ })).toBeVisible();
     await expect(
       home.locator(".chat-overview-card").filter({ hasText: "QA 정산 완료 · 이력" }),
     ).toHaveCount(1);

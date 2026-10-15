@@ -12,6 +12,7 @@ from django.utils import timezone
 from . import tests_perf
 from .models import (
     Brief,
+    ChatArchive,
     ChatPin,
     InquiryThread,
     MatchOffer,
@@ -27,6 +28,47 @@ from .workspace_api import queries as workspace_queries
 
 
 class WorkspaceTests(tests_perf.ListQueryBudgetTests):
+    def test_personal_hidden_tasks_remain_in_home_for_both_sides(self):
+        offer = self.offers[0]
+        for client, prefix, user, side, status in (
+            (self.creator_client, "matching", self.cuser, "creator", "SENT"),
+            (self.business_client, "business", self.buser, "business", "APPLIED"),
+        ):
+            MatchOffer.objects.filter(pk=offer.pk).update(status=status)
+            ChatArchive.objects.create(offer=offer, user=user, surface=side)
+            thread = f"offer:{offer.pk}"
+            sidebar = client.get(f"/api/{prefix}/workspace/?view=sidebar&queue=1").json()
+            self.assertNotIn(thread, [r["id"] for r in sidebar["groups"]["queue"]["items"]])
+            home = client.get(
+                f"/api/{prefix}/workspace/?view=overview&attention=mine&queue=1"
+            ).json()
+            self.assertIn(thread, [r["id"] for r in home["groups"]["queue"]["items"]])
+            archive = client.get(
+                f"/api/{prefix}/workspace/?view=overview&archived=1&queue=1"
+            ).json()
+            self.assertIn(thread, [r["id"] for r in archive["groups"]["queue"]["items"]])
+            ChatArchive.objects.filter(offer=offer, user=user).delete()
+
+    def test_recent_sidebar_queue_includes_pinned_history_without_duplicates(self):
+        for index in range(1, 6):
+            self.add_offer(index)
+        MatchOffer.objects.filter(pk=self.offers[1].pk).update(status="WITHDRAWN")
+        ChatPin.objects.create(user=self.cuser, offer=self.offers[0])
+        path = "/api/matching/workspace/?view=sidebar&queue=1&limit=2"
+        ids = []
+        cursor = None
+        while True:
+            page = self.creator_client.get(
+                path + ("&group=queue&cursor=" + cursor if cursor else "")
+            ).json()
+            ids.extend(row["id"] for row in page["groups"]["queue"]["items"])
+            cursor = page["groups"]["queue"]["next_cursor"]
+            if not cursor:
+                break
+        self.assertEqual(len(ids), 6)
+        self.assertEqual(len(set(ids)), 6)
+        self.assertIn(f"offer:{self.offers[1].pk}", ids)
+
     def test_attention_waiting_scopes_actor_inquiry_and_cursor(self):
         offer = self.offers[0]
         MatchOffer.objects.filter(pk=offer.pk).update(status="APPLIED")

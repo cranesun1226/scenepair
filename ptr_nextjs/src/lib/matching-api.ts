@@ -63,6 +63,7 @@ export type NextAction = {
   submission_kind?: "PLAN" | "DRAFT";
 };
 export type ThreadSummary = {
+  archived?: boolean;
   id: string;
   kind: "offer" | "inquiry";
   section: "active" | "before" | "history";

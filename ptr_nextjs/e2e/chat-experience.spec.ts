@@ -1,16 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { businessLogin, creatorLogin, showCreatorChat } from "./qa";
+import { businessLogin, creatorLogin, showCreatorChat, openChat } from "./qa";
 
 async function room(page: Page, title: string) {
   const back = page.getByRole("button", { name: "채팅 홈으로" });
   if (await back.isVisible()) await back.click();
   else if (await page.locator(".creator-home").first().isVisible()) await showCreatorChat(page);
-  await page
-    .locator(".chat-overview:visible")
-    .getByRole("button", { name: "전체 협업 보기" })
-    .click();
-  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).first().fill(title);
-  await page.locator(".chat-overview-card-main:visible").filter({ hasText: title }).click();
+  await openChat(page, title);
   if (title.includes("정산 완료")) {
     await expect(page.getByText(/협업 완료 · 후속 대화 가능/)).toBeVisible();
     await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeEnabled();
@@ -283,9 +278,6 @@ test("대화 로딩이 끝나기 전에는 업무 버튼으로 다른 패널을 
     await route.continue();
   });
   await page
-    .getByRole("searchbox", { name: "상대·협업 찾기" })
-    .fill("QA 가이드 전달 · 인플루언서 확인");
-  await page
     .locator(".chat-overview-card-main:visible")
     .filter({ hasText: "QA 가이드 전달 · 인플루언서 확인" })
     .click();
@@ -395,12 +387,9 @@ test("과거 대화를 읽을 때 새 메시지는 스크롤을 이동시키지 
   await expect(page.getByRole("button", { name: "새 메시지", exact: true })).toHaveCount(0);
 });
 
-test("대화에서 채팅 홈으로 돌아오면 검색과 목록 위치를 유지한다", async ({ page }) => {
+test("대화에서 채팅 홈으로 돌아오면 목록 위치를 유지한다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 600 });
   await businessLogin(page);
-  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).first().fill("QA");
-  await page.getByRole("button", { name: "전체 협업 보기", exact: true }).click();
-  await page.getByRole("button", { name: "진행 전", exact: true }).click();
   const card = page.locator(".chat-overview-card-main:visible").nth(4);
   await card.scrollIntoViewIfNeeded();
   const main = page.locator(".workspace-main");
@@ -409,7 +398,6 @@ test("대화에서 채팅 홈으로 돌아오면 검색과 목록 위치를 유�
   await card.click();
   await expect(page.locator(".chat-main-header")).toBeVisible();
   await page.getByRole("button", { name: "채팅 홈으로" }).click();
-  await expect(page.getByRole("searchbox", { name: "상대·협업 찾기" }).first()).toHaveValue("QA");
   await expect
     .poll(async () => Math.abs((await main.evaluate((element) => element.scrollTop)) - position))
     .toBeLessThanOrEqual(1);

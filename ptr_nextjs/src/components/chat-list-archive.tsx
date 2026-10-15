@@ -31,6 +31,7 @@ export function ChatListArchive({
       setOpen(false);
     } catch (error) {
       setError((error as Error).message);
+      setOpen(true);
     } finally {
       sending.current = false;
       setBusy(false);
@@ -41,18 +42,19 @@ export function ChatListArchive({
     <>
       <button
         type="button"
-        className="chat-list-archive"
+        className={archived ? "chat-list-restore" : "chat-list-archive"}
         disabled={busy}
         aria-label={`${label}: ${threadIdentity(item)}`}
         title={label}
         onClick={() =>
           guardChatNavigation(() => {
             setError("");
-            setOpen(true);
+            if (archived) void save();
+            else setOpen(true);
           })
         }
       >
-        <ChatIcon name={archived ? "restore" : "trash"} />
+        {archived ? "복원" : <ChatIcon name="trash" />}
       </button>
       <ConfirmDialog
         open={open}

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { businessLogin, businessUrl, creatorLogin, creatorUrl } from "./qa";
+import { businessLogin, businessUrl, creatorLogin, creatorUrl, openChat } from "./qa";
 
 type PageGeometry = {
   frameWidth: number;
@@ -130,11 +130,7 @@ test("인플루언서 본문과 우측 패널이 화면 폭에 맞는 프레임�
     }
 
     await page.goto(`${creatorUrl}/console/chat`);
-    await content.getByRole("button", { name: "전체 협업 보기", exact: true }).click();
-    await content
-      .locator(".chat-overview-card-main:visible")
-      .filter({ hasText: "QA 조건 협의 · 양측 승인" })
-      .click();
+    await openChat(page, "QA 조건 협의 · 양측 승인");
     await expect(content.locator(".chat-main-header")).toBeVisible();
     await expect(content.locator(".room-composer")).toBeVisible();
 
