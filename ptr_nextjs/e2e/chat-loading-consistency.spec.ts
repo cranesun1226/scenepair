@@ -1,132 +1,77 @@
-import { expect, test, type Page } from "@playwright/test";
-import { creatorLogin, creatorUrl } from "./qa";
+import { expect, test, type Locator } from "@playwright/test";
+import { businessLogin, creatorLogin, businessUrl, creatorUrl } from "./qa";
 
-function gate() {
-  let release!: () => void;
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { wait, release };
-}
-
-const selectors = [
-  ".console-page-header",
-  ".chat-home-search",
-  ".chat-home-tabs",
-  ".chat-home-tabs button:first-child",
-  ".chat-home-tabs button:nth-child(2)",
-  ".chat-home-tabs button:nth-child(3)",
-  ".chat-home-count",
-  ".chat-home-all-actions",
-  ".chat-overview-board",
-];
-async function geometry(page: Page) {
-  return page.locator(".chat-task-home:visible").evaluate(
-    (root, selectors) =>
-      selectors.map((selector) => {
-        const el = root.querySelector(selector)!;
-        const { x, y, width, height } = el.getBoundingClientRect();
-        return { selector, x, y, width, height };
-      }),
-    selectors,
+async function boxes(tabs: Locator) {
+  return tabs.getByRole("tab").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, width, height };
+    }),
   );
 }
-function stable(
-  before: Awaited<ReturnType<typeof geometry>>,
-  after: Awaited<ReturnType<typeof geometry>>,
-) {
-  for (let index = 0; index < before.length; index++) {
-    for (const key of ["x", "y", "width", "height"] as const) {
-      // Result length can change. The position of the results and all controls stays fixed.
-      if (before[index].selector === ".chat-overview-board" && key === "height") continue;
-      expect(
-        Math.abs(before[index][key] - after[index][key]),
-        `${before[index].selector} ${key}`,
-      ).toBeLessThanOrEqual(2);
-    }
-  }
-}
-
-for (const sample of ["full", "empty"] as const) {
-  test(`채팅 ${sample}: 코드·데이터 로딩과 갱신 전후에 문구와 상단 배치를 유지한다`, async ({
-    page,
-  }) => {
-    await creatorLogin(page);
-    const payload = await (
-      await page.request.get(
-        `${creatorUrl}/api/matching/workspace/?view=overview&queue=1&attention=mine&attention_counts=1`,
-      )
-    ).json();
-    payload.groups.queue.items = sample === "empty" ? [] : payload.groups.queue.items.slice(0, 3);
-    payload.groups.queue.count = payload.groups.queue.items.length;
-    payload.attention_counts = { mine: sample === "empty" ? 0 : 5, unread: 13, waiting: 6 };
-    payload.archive_supported = true;
-    await page.clock.install();
+for (const side of ["business", "creator"] as const) {
+  test(`${side} 개수를 먼저 표시하고 탭·행의 로딩 구조를 유지한다`, async ({ page }) => {
+    if (side === "business") await businessLogin(page);
+    else await creatorLogin(page);
+    // End the login landing page's requests before measuring a fresh navigation.
     await page.goto("about:blank");
-    const scripts = gate();
-    let data = gate();
-    await page.route(/\/_next\/static\/.*\.js(?:\?.*)?$/, async (route) => {
-      await scripts.wait;
-      await route.continue();
+    let releaseCounts!: () => void;
+    let releaseRows!: () => void;
+    const countGate = new Promise<void>((resolve) => {
+      releaseCounts = resolve;
     });
-    await page.route("**/api/matching/workspace/?**", async (route) => {
-      if (new URL(route.request().url()).searchParams.get("view") !== "overview")
-        return route.continue();
-      await data.wait;
-      await route.fulfill({ json: payload });
+    const rowGate = new Promise<void>((resolve) => {
+      releaseRows = resolve;
+    });
+    let countsReturned = false;
+    let rowsBeforeCounts = false;
+    await page.route("**/workspace/?**", async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      if (params.get("view") !== "overview") return route.continue();
+      if (params.get("counts_only") === "1") {
+        await countGate;
+        const response = await route.fetch();
+        countsReturned = true;
+        await route.fulfill({ response });
+      } else {
+        if (!countsReturned) rowsBeforeCounts = true;
+        await rowGate;
+        await route.continue();
+      }
     });
     try {
-      await page.goto(`${creatorUrl}/console/chat`, { waitUntil: "commit" });
-      const home = page.locator(".chat-task-home:visible");
-      await expect(home.locator(".chat-home-tabs")).toBeVisible();
-      await page.evaluate(() => document.fonts.ready);
-      for (const label of ["내 할 일", "새 소식", "응답 대기"])
-        await expect(home.getByRole("tab", { name: label, exact: true })).toBeVisible();
-      await expect(home.getByRole("tab", { name: "내 할 일", exact: true })).toHaveAttribute(
-        "aria-selected",
-        "true",
+      await page.goto(
+        `${side === "business" ? businessUrl : creatorUrl}/console${side === "creator" ? "/chat" : ""}`,
       );
-      await expect(home.getByRole("button", { name: "보관함", exact: true })).toBeVisible();
+      const home = page.locator(".chat-overview:visible");
+      const tabs = home.getByRole("tablist", { name: "채팅 보기" });
+      await expect(tabs.locator(".loading-count")).toHaveCount(2);
       await expect(home.locator(".chat-task-placeholder")).toHaveCount(3);
-      const cold = await geometry(page);
-      const pendingCard = (await home.locator(".chat-task-placeholder").first().boundingBox())!;
-      scripts.release();
-      await expect(home.getByRole("searchbox", { name: "상대·협업 찾기" })).toBeEnabled();
-      await expect(home.locator(".chat-home-tabs .loading-count")).toHaveCount(3);
-      stable(cold, await geometry(page));
-      await page.screenshot({ path: test.info().outputPath("pending.png") });
-      data.release();
+      await expect(tabs.getByRole("tab").first()).toBeVisible();
+      await expect.poll(async () => (await boxes(tabs)).every((box) => box.width > 0)).toBe(true);
+      const pending = await boxes(tabs);
+      expect(pending[0].width).toEqual(pending[1].width);
+      releaseCounts();
+      await expect(tabs.getByRole("tab", { name: /대화 \d/ })).toBeVisible();
+      await expect(tabs.getByRole("tab", { name: /보관함 0/ })).toBeVisible();
+      await expect(tabs.locator(".loading-count")).toHaveCount(0);
+      await expect(home.locator(".chat-task-placeholder")).toHaveCount(3);
+      expect(rowsBeforeCounts).toBe(false);
+      expect(await boxes(tabs)).toEqual(pending);
+      await page.screenshot({ path: test.info().outputPath(`${side}-counts-before-rows.png`) });
+      const skeleton = await home.locator(".chat-task-placeholder").first().boundingBox();
+      releaseRows();
       await expect(home.locator(".chat-task-placeholder")).toHaveCount(0);
-      await expect(home.getByRole("tab", { name: /^새 소식 13/ })).toBeVisible();
-      await expect(home.getByRole("button", { name: "보관함", exact: true })).toBeEnabled();
-      stable(cold, await geometry(page));
-      if (sample === "empty") await expect(home.getByText("지금 처리할 일이 없어요")).toBeVisible();
-      else {
-        await expect(home.locator(".chat-overview-card")).toHaveCount(3);
-        const loadedCard = (await home.locator(".chat-overview-card").first().boundingBox())!;
-        for (const key of ["x", "y", "width", "height"] as const)
-          expect(
-            Math.abs(pendingCard[key] - loadedCard[key]),
-            `first card ${key}`,
-          ).toBeLessThanOrEqual(2);
-        const loaded = await geometry(page);
-        data = gate();
-        await page.clock.fastForward(31000);
-        await expect(home.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "true");
-        await expect(home.locator(".chat-overview-card")).toHaveCount(3);
-        await expect(home.getByRole("tab", { name: /^내 할 일 5/ })).toBeVisible();
-        await expect(home.locator(".chat-task-placeholder")).toHaveCount(0);
-        stable(loaded, await geometry(page));
-        payload.attention_counts.mine = 125;
-        data.release();
-        await expect(home.getByRole("tab", { name: /^내 할 일 125/ })).toBeVisible();
-        stable(loaded, await geometry(page));
-      }
-      await page.screenshot({ path: test.info().outputPath("loaded.png") });
+      await expect(home.locator(".chat-overview-card-main").first()).toBeVisible();
+      expect(await boxes(tabs)).toEqual(pending);
+      const loaded = await home.locator(".chat-overview-card").first().boundingBox();
+      expect(Math.abs(loaded!.y - skeleton!.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(loaded!.height - skeleton!.height)).toBeLessThanOrEqual(1);
+      await page.screenshot({ path: test.info().outputPath(`${side}-count-first.png`) });
     } finally {
-      scripts.release();
-      data.release();
-      await page.unrouteAll({ behavior: "ignoreErrors" });
+      releaseCounts();
+      releaseRows();
+      await page.unrouteAll({ behavior: "wait" });
     }
   });
 }

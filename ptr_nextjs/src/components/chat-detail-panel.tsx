@@ -20,6 +20,9 @@ export function ContextPanel({
   open = true,
   returnFocus,
   presentation = "summary",
+  backLabel,
+  protectForm = true,
+  className = "",
 }: {
   title: string;
   onClose: () => void;
@@ -30,11 +33,14 @@ export function ContextPanel({
   open?: boolean;
   returnFocus?: HTMLElement | null;
   presentation?: "summary" | "task";
+  backLabel?: string;
+  protectForm?: boolean;
+  className?: string;
 }) {
   const rail = useContext(ConsoleContextHost);
   const task = presentation === "task";
   // 저장·화면 전환으로 폼이 바뀔 때만 초기화한다. 크기 변경은 작성 상태를 유지한다.
-  const protection = useFormProtection(formKey, busy, autosave ? false : undefined);
+  const protection = useFormProtection(formKey, busy, autosave || !protectForm ? false : undefined);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [editing, setEditing] = useState(false);
   const editingRef = useRef(editing);
@@ -49,7 +55,7 @@ export function ContextPanel({
       trigger.current = document.activeElement as HTMLElement | null;
     wasVisible.current = visible;
   }, [visible, wide, task]);
-  const panel = useDialog(task ? open : wide === false && (open || carryMobile), true, task);
+  const panel = useDialog(wide === false && (open || carryMobile), true, false);
   const close = () =>
     guardNavigation(() => {
       const origin = returnFocus || trigger.current;
@@ -58,6 +64,16 @@ export function ContextPanel({
       if (task || wide === false)
         requestAnimationFrame(() => {
           const target = origin?.isConnected ? origin : trigger.current;
+          const active = document.activeElement;
+          // Keep a deliberate move to another control while the panel is closing.
+          if (
+            active instanceof HTMLElement &&
+            active !== document.body &&
+            active.isConnected &&
+            active !== target &&
+            !panel.current?.contains(active)
+          )
+            return;
           if (
             target?.isConnected &&
             !document.querySelector('dialog:modal[aria-label="저장하지 않은 변경사항"]')
@@ -94,7 +110,7 @@ export function ContextPanel({
     return () => observer.disconnect();
   }, [rail, panel]);
   useLayoutEffect(() => {
-    if (!wide || task) return;
+    if (!wide || (task && !open)) return;
     const dialog = panel.current;
     const origin = document.activeElement as HTMLElement | null;
     // show()는 body에서 기본 체크박스로 포커스를 옮긴다. 고정 레일은 표시만 한다.
@@ -103,13 +119,32 @@ export function ContextPanel({
       else dialog.show();
     }
     // 기본 표시하는 PC 레일은 중앙 입력의 포커스를 가져오지 않는다.
-    if (!rail && !resizeFocus.current) dialog?.focus({ preventScroll: true });
+    if ((task || !rail) && !resizeFocus.current)
+      (dialog?.querySelector<HTMLElement>("[data-dialog-initial-focus]") || dialog)?.focus({
+        preventScroll: true,
+      });
     else if (rail && !resizeFocus.current && origin?.isConnected)
       origin.focus({ preventScroll: true });
     return () => {
       dialog?.close();
     };
-  }, [wide, panel, rail, task]);
+  }, [wide, panel, rail, task, open]);
+  const previousTask = useRef(task);
+  const taskOrigin = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (task) taskOrigin.current = returnFocus || trigger.current;
+    else if (previousTask.current) {
+      // 저장 후 작업 폼이 요약으로 바뀌어도 키보드 위치를 잃지 않는다.
+      const origin = taskOrigin.current;
+      const target = (wide || !visible) && origin?.isConnected ? origin : panel.current;
+      if (
+        document.activeElement === document.body ||
+        panel.current?.contains(document.activeElement)
+      )
+        target?.focus({ preventScroll: true });
+    }
+    previousTask.current = task;
+  }, [task, returnFocus, wide, visible, panel]);
   useLayoutEffect(() => {
     const focused = resizeFocus.current;
     if (!focused) return;
@@ -131,14 +166,13 @@ export function ContextPanel({
   const contents = (
     <>
       <dialog
-        className={`chat-detail-panel ph-no-capture${rail && !task ? " chat-detail-panel--rail" : ""}${task ? " chat-detail-panel--task chat-detail-panel--modal" : wide ? "" : " chat-detail-panel--modal"}`}
+        className={`chat-detail-panel ph-no-capture${rail ? " chat-detail-panel--rail" : ""}${task ? " chat-detail-panel--task" : ""}${wide ? "" : " chat-detail-panel--modal"} ${className}`}
         aria-label={title}
-        aria-modal={task || wide === false}
+        aria-modal={wide === false}
         ref={panel}
         tabIndex={-1}
         onClick={(event) => {
-          if (event.target !== event.currentTarget || (!task && wide !== false) || editing || busy)
-            return;
+          if (event.target !== event.currentTarget || wide !== false || editing || busy) return;
           const bounds = event.currentTarget.getBoundingClientRect();
           if (
             event.clientX < bounds.left ||
@@ -154,15 +188,27 @@ export function ContextPanel({
           close();
         }}
         onKeyDown={(event) => {
-          if (wide && !rail && event.key === "Escape") {
+          if ((task || (wide && !rail)) && event.key === "Escape") {
+            event.preventDefault();
             event.stopPropagation();
             close();
           }
         }}
       >
         <div className="chat-detail-heading" inert={editing}>
+          {backLabel ? (
+            <button
+              type="button"
+              className="chat-icon-button"
+              disabled={busy}
+              aria-label={backLabel}
+              onClick={close}
+            >
+              <ChatIcon name="back" />
+            </button>
+          ) : null}
           <h2>{title}</h2>
-          {task || !(rail && wide) ? (
+          {!backLabel && (task || !(rail && wide)) ? (
             <button
               type="button"
               className="chat-icon-button"
@@ -189,13 +235,7 @@ export function ContextPanel({
       {protection.dialog}
     </>
   );
-  return task
-    ? createPortal(contents, document.body)
-    : rail === null
-      ? null
-      : rail
-        ? createPortal(contents, rail)
-        : contents;
+  return rail === null ? null : rail ? createPortal(contents, rail) : contents;
 }
 
 export const ChatDetailPanel = ContextPanel;

@@ -120,6 +120,9 @@ def offer_annotations(user, side):
         )
         .order_by("-version")
     )
+    effective_schedule = schedule.filter(
+        business_approved_at__isnull=False, creator_approved_at__isnull=False
+    )
     participating = Exists(
         CollaborationProfile.objects.filter(
             channel=OuterRef("channel_id"), consented_at__isnull=False, prices__isnull=False
@@ -136,10 +139,21 @@ def offer_annotations(user, side):
         "_plan_status": Subquery(submission.filter(kind="PLAN").values("status")[:1]),
         "_draft_status": Subquery(submission.filter(kind="DRAFT").values("status")[:1]),
         "_schedule_id": Subquery(schedule.values("pk")[:1]),
-        "_effective_id": Subquery(
-            schedule.filter(
-                business_approved_at__isnull=False, creator_approved_at__isnull=False
-            ).values("pk")[:1]
+        "_effective_id": Subquery(effective_schedule.values("pk")[:1]),
+        "_plan_required": Coalesce(
+            Subquery(
+                effective_schedule.annotate(
+                    requires_plan=Case(
+                        When(
+                            Q(plan_due_at__isnull=False) | Q(plan_review_due_at__isnull=False),
+                            then=Value(True),
+                        ),
+                        default=Value(False),
+                        output_field=BooleanField(),
+                    )
+                ).values("requires_plan")[:1]
+            ),
+            Value(False),
         ),
         "_schedule_b": Subquery(schedule.values("business_approved_at")[:1]),
         "_schedule_c": Subquery(schedule.values("creator_approved_at")[:1]),
@@ -196,7 +210,7 @@ def action_rules():
         (Q(_brief_id__isnull=True), "business", "제작 가이드 전달"),
         (Q(_brief_ack__isnull=True), "creator", "제작 가이드 확인"),
         (
-            Q(_plan_status__isnull=True) | Q(_plan_status="CHANGES_REQUESTED"),
+            Q(_plan_status__isnull=True, _plan_required=True) | Q(_plan_status="CHANGES_REQUESTED"),
             "creator",
             "기획안 제출",
         ),
@@ -241,7 +255,7 @@ def filter_attention(offers, inquiries, side, attention):
     )
 
 
-def queries(user, side, params):
+def queries(user, side, params, *, include_archived=False):
     offers = MatchOffer.objects.filter(
         Q(advertiser__linked_business__user=user) & business_offer_access_q()
         if side == "business"
@@ -283,18 +297,26 @@ def queries(user, side, params):
         ),
         _activity=Coalesce("_last_at", "updated_at"),
     )
-    if not params.get("thread"):
+    offers = offers.annotate(
+        _archived=Exists(ChatArchive.objects.filter(offer=OuterRef("pk"), user=user, surface=side))
+    )
+    inquiries = inquiries.annotate(
+        _archived=Exists(
+            ChatArchive.objects.filter(inquiry=OuterRef("pk"), user=user, surface=side)
+        )
+    )
+    if (
+        not include_archived
+        and not params.get("thread")
+        and not (
+            params.get("view") == "overview"
+            and params.get("attention") == "mine"
+            and params.get("archived") != "1"
+        )
+    ):
         for_archive = params.get("archived") == "1"
-        offers = offers.alias(
-            _archived=Exists(
-                ChatArchive.objects.filter(offer=OuterRef("pk"), user=user, surface=side)
-            )
-        ).filter(_archived=for_archive)
-        inquiries = inquiries.alias(
-            _archived=Exists(
-                ChatArchive.objects.filter(inquiry=OuterRef("pk"), user=user, surface=side)
-            )
-        ).filter(_archived=for_archive)
+        offers = offers.filter(_archived=for_archive)
+        inquiries = inquiries.filter(_archived=for_archive)
     if params.get("mine") == "1":
         offers = offers.filter(_actor=side).exclude(_group="history")
         inquiries = inquiries.filter(_unread__gt=0)
@@ -404,6 +426,7 @@ def summaries(candidates, user, side):
         "business_approved_version",
         "creator_approved_version",
         "share_consented_at",
+        "chat_session_id",
         "advertiser__id",
         "advertiser__name",
         "advertiser__linked_business_id",
@@ -483,6 +506,7 @@ def summaries(candidates, user, side):
         ref = f"offer:{offer.pk}"
         data[ref] = {
             "id": ref,
+            "session_id": str(offer.chat_session_id) if offer.chat_session_id else None,
             "kind": "offer",
             "section": section,
             "title": metadata.get("title", "공유 승인 대기")
@@ -512,12 +536,13 @@ def summaries(candidates, user, side):
             "unread": offer._unread,
             "next_action": action,
             "pinned": candidate["_pinned"],
+            "archived": candidate["_archived"],
         }
     if inquiry_ids:
         for inquiry in (
             visible(user, side, summary=True)
             .filter(pk__in=inquiry_ids)
-            .annotate(**message_annotations(user, "inquiry"))
+            .annotate(**message_annotations(user, "inquiry"), _session_id=F("chat_session_id"))
         ):
             inquiry._last_text = inquiry._preview if inquiry._last_at else None
             payload = inquiry_data(inquiry, user)
@@ -530,6 +555,7 @@ def summaries(candidates, user, side):
             opened = payload["open"]
             data[ref] = {
                 "id": ref,
+                "session_id": str(inquiry._session_id) if inquiry._session_id else None,
                 "kind": "inquiry",
                 "section": candidate["_group"],
                 "title": payload["channel_title"]
@@ -576,6 +602,7 @@ def summaries(candidates, user, side):
                     "key": "",
                 },
                 "pinned": candidate["_pinned"],
+                "archived": candidate["_archived"],
             }
     return [data[f"{item['_kind']}:{item['pk']}"] for item in candidates]
 
@@ -586,11 +613,48 @@ def workspace_view(side):
     def view(request):
         require_console_access(request.user, side)
         params = request.GET
+        if params.get("sessions") == "resolve":
+            from .chat_sessions import ensure
+
+            ensure(request.user, side)
+        if params.get("sessions") == "1" or params.get("thread", "").startswith("session:"):
+            from .chat_sessions import workspace
+
+            return workspace(request, side)
         mode = params.get("view", "overview")
         if mode not in {"overview", "sidebar"}:
             raise ValidationError("목록 보기를 확인해 주세요.")
         limit = min(max(int(params.get("limit", 20)), 1), 50)
+        if (
+            mode == "overview"
+            and params.get("counts_only") == "1"
+            and params.get("tab_counts") == "1"
+        ):
+            # Two scalar aggregates; never hydrate rows, messages, files or room context.
+            totals = {"mine": 0, "archived": 0}
+            for query, parent in zip(
+                queries(request.user, side, {"view": "overview"}, include_archived=True),
+                ("offer", "inquiry"),
+            ):
+                result = query.aggregate(
+                    mine=Count("pk", filter=attention_conditions(side, parent)["mine"]),
+                    archived=Count("pk", filter=Q(_archived=True)),
+                )
+                for key in totals:
+                    totals[key] += result[key]
+            return JsonResponse(
+                {
+                    "tab_counts": totals,
+                    "counts": {
+                        "queue": totals["archived" if params.get("archived") == "1" else "mine"]
+                    },
+                    "attention_counts": {"mine": totals["mine"]},
+                }
+            )
         offers, inquiries = queries(request.user, side, params)
+        if mode == "sidebar" and params.get("queue") == "1":
+            offers = offers.annotate(_pinned=Value(False, output_field=BooleanField()))
+            inquiries = inquiries.annotate(_pinned=Value(False, output_field=BooleanField()))
         if params.get("thread"):
             kind, _, raw = params["thread"].partition(":")
             if kind not in {"offer", "inquiry"}:
@@ -598,7 +662,7 @@ def workspace_view(side):
             query = offers if kind == "offer" else inquiries
             candidates = list(
                 query.filter(pk=uuid.UUID(raw)).values(
-                    "pk", "_kind", "_group", "_pinned", "_activity"
+                    "pk", "_kind", "_group", "_pinned", "_activity", "_archived"
                 )
             )
             if not candidates:
@@ -627,7 +691,7 @@ def workspace_view(side):
             for row in query.order_by().values("_group", "_pinned").annotate(total=Count("pk")):
                 key = "pinned" if mode == "sidebar" and row["_pinned"] else row["_group"]
                 counts[key] += row["total"]
-        if mode == "overview" and params.get("queue") == "1":
+        if params.get("queue") == "1":
             counts["queue"] = sum(counts.values())
         if params.get("counts_only") == "1":
             return JsonResponse(
@@ -647,7 +711,7 @@ def workspace_view(side):
             if group
             else (
                 ["queue"]
-                if mode == "overview" and params.get("queue") == "1"
+                if params.get("queue") == "1"
                 else ["pinned", "active", "before", "history"]
                 if mode == "sidebar" and params.get("q", "").strip()
                 else ["pinned", "active", "before"]
@@ -692,7 +756,7 @@ def workspace_view(side):
                     if key == "pinned"
                     else query.filter(_group=key)
                 )
-                if mode == "sidebar" and key != "pinned":
+                if mode == "sidebar" and key not in {"pinned", "queue"}:
                     current = current.filter(_pinned=False)
                 if cursor:
                     pin, at, kind, raw = cursor
@@ -703,7 +767,9 @@ def workspace_view(side):
                         | Q(_pinned=pin, _activity=at, _kind=kind, pk__lt=raw)
                     )
                 scoped.append(
-                    current.order_by().values("pk", "_kind", "_group", "_pinned", "_activity")
+                    current.order_by().values(
+                        "pk", "_kind", "_group", "_pinned", "_activity", "_archived"
+                    )
                 )
             rows = list(
                 scoped[0]

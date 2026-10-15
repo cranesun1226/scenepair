@@ -117,7 +117,7 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
   expect(paged).toBe(true);
   // 일반 기록 패널로 돌아가 이전 제출물도 페이지로 불러온다.
   await page.getByRole("button", { name: "← 협업 정보", exact: true }).click();
-  await page.getByText("작업 도구·상세 기록", { exact: true }).click();
+  await page.getByText("진행 기록", { exact: true }).click();
   await page.getByRole("button", { name: "이전 작업 기록 더 보기", exact: true }).click();
   await page.getByText("이전 제출물 1건", { exact: true }).click();
   await expect(page.getByText("오래된 초안 내용", { exact: true })).toBeVisible();
@@ -127,7 +127,7 @@ test("작업 이력 페이지와 오래된 메시지 카드의 상세를 이어�
   ).toHaveCount(0);
   // Hidden-tab catch-up must restore the new page cursor even after old history was exhausted.
   refreshed = true;
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.getByRole("button", { name: "이전 작업 기록 더 보기", exact: true }).click();
   await expect.poll(() => refreshedCursor).toBe("41");
   await expect(page.getByText("상대방 검수 후 갱신된 초안", { exact: true })).toBeVisible();

@@ -90,8 +90,18 @@ async function setup(page: Page, width: number) {
   await page.route(`**/api/business/offers/${source.id}/room/read/`, (route) =>
     route.fulfill({ json: {} }),
   );
+  const resolved = await (
+    await page.request.get(
+      `${businessUrl}/api/business/chat-sessions/resolve/?thread=offer:${source.id}`,
+    )
+  ).json();
+  await page.evaluate((thread) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("chatContext", thread);
+    window.history.replaceState(window.history.state, "", url);
+  }, `offer:${source.id}`);
   if (width <= 920) await page.getByRole("button", { name: "메뉴 열기", exact: true }).click();
-  await page.locator(".workspace-room-item").filter({ hasText: fixtureTitle }).click();
+  await page.locator(`[data-thread-id="session:${resolved.session_id}"]`).click();
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
   return state;
 }
@@ -104,11 +114,7 @@ async function openPanel(page: Page) {
       .getByRole("button", { name: "협업 관리", exact: true })
       .click();
   await expect(panel).toBeVisible();
-  const schedule = panel
-    .locator("details.management-section")
-    .filter({ has: page.locator(".schedule-view-toggle") });
-  if (!(await schedule.evaluate((node) => (node as HTMLDetailsElement).open)))
-    await schedule.locator(":scope > summary").click();
+  await panel.getByRole("tab", { name: "일정", exact: true }).click();
   return panel;
 }
 async function noOverflow(page: Page) {
@@ -120,7 +126,7 @@ async function noOverflow(page: Page) {
 }
 
 for (const width of [320, 1440]) {
-  test(`${width}px: 일정 선택 열기·헤더·확정/경과 타임라인·달력·입력 복귀`, async ({ page }) => {
+  test(`${width}px: 일정 선택 열기·헤더·확정/경과 일정·입력 복귀`, async ({ page }) => {
     await setup(page, width);
     const panel = page.locator(".chat-detail-panel");
     if (width >= 921) await expect(panel).toBeVisible();
@@ -134,13 +140,13 @@ for (const width of [320, 1440]) {
     if (width >= 921) {
       const left = (await page.locator(".console-sidebar").boundingBox())!;
       const right = (await page.locator(".console-context-rail").boundingBox())!;
-      const conversation = (await page.locator(".chat-conversation").boundingBox())!;
+      const conversation = (await page.locator(".chat-conversation:visible").boundingBox())!;
       expect(conversation.x).toBeGreaterThanOrEqual(left.x + left.width - 1);
       expect(conversation.x + conversation.width).toBeLessThanOrEqual(right.x + 1);
       expect(right.x + right.width).toBeLessThanOrEqual(width + 1);
       expect(
         await page
-          .locator(".chat-conversation")
+          .locator(".chat-conversation:visible")
           .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
       ).toBe(true);
       await expect(input).toBeInViewport();
@@ -148,13 +154,9 @@ for (const width of [320, 1440]) {
         page.getByRole("button", { name: "메시지 보내기", exact: true }),
       ).toBeInViewport();
     }
-    await panel.getByRole("button", { name: "월 달력", exact: true }).click();
-    await expect(panel.getByText("2026년 10월", { exact: true })).toBeVisible();
-    await panel.getByRole("button", { name: /2026-10-31 · 확정 1건/ }).click();
-    await expect(panel.locator(".schedule-selected")).toContainText("23:00");
-    await panel.getByRole("button", { name: "다음 달", exact: true }).click();
-    await expect(panel.getByText("2026년 11월", { exact: true })).toBeVisible();
-    await panel.getByRole("button", { name: "이전 달", exact: true }).click();
+    await expect(panel.locator('time[datetime="2026-10-31T23:00:00+09:00"]')).toContainText(
+      "23:00",
+    );
     if (width <= 920) {
       await panel.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
       await expect(input).toHaveValue("보존할 미전송 초안\n두 번째 줄");
@@ -181,7 +183,7 @@ test("중첩 일정 폼은 크기 변경·ESC·뒤로가기에 초안·포커스
   await page.evaluate(() => {
     const observer = new MutationObserver(() => {
       const input = document.querySelector<HTMLInputElement>(
-        '[role="region"][aria-label="새 일정안 제안"] input[placeholder="일정을 조정하는 이유"]',
+        '[role="region"][aria-label="일정 제안"] input[placeholder="일정을 조정하는 이유"]',
       );
       if (input) {
         input.focus();
@@ -191,8 +193,8 @@ test("중첩 일정 폼은 크기 변경·ESC·뒤로가기에 초안·포커스
     });
     observer.observe(document.body, { childList: true, subtree: true });
   });
-  await panel.getByRole("button", { name: "새 일정안 제안", exact: true }).click();
-  const form = page.getByRole("region", { name: "새 일정안 제안", exact: true });
+  await panel.getByRole("button", { name: "일정 제안", exact: true }).click();
+  const form = page.getByRole("region", { name: "일정 제안", exact: true });
   const note = form.getByRole("textbox", { name: /변경 사유/ });
   await expect(note).toHaveAttribute("data-early-focus", "true");
   await page.evaluate(
@@ -239,6 +241,12 @@ for (const width of [390, 1440]) {
     page,
   }) => {
     const state = await setup(page, width);
+    state.offer.next_action = {
+      actor: "business",
+      key: "approve_schedule",
+      label: "새 일정안 확인",
+      due_at: null,
+    };
     state.offer.schedule_pending = {
       ...plan(2),
       confirmed: false,
@@ -248,26 +256,6 @@ for (const width of [390, 1440]) {
       note: "긴 변경 사유 ".repeat(20),
       publication_due_at: "2026-11-02T23:00:00+09:00",
     };
-    await page.route("**/api/business/workspace/?**", async (route) => {
-      const response = await route.fetch();
-      const payload = await response.json();
-      const items = [
-        ...(payload.items || []),
-        ...Object.values(payload.groups || {}).flatMap(
-          (group) =>
-            (group as { items: { id: string; next_action: Offer["next_action"] }[] }).items,
-        ),
-      ];
-      for (const item of items)
-        if (item.id === `offer:${state.offer.id}`)
-          item.next_action = {
-            actor: "business",
-            key: "approve_schedule",
-            label: "새 일정안 확인",
-            due_at: null,
-          };
-      await route.fulfill({ response, json: payload });
-    });
     await page.reload();
     await page.getByRole("button", { name: "새 일정안 확인", exact: true }).click();
     const panel = page.locator(".chat-detail-panel");
@@ -287,13 +275,12 @@ for (const width of [390, 1440]) {
     await expect(
       pending.getByRole("button", { name: "일정안 v2 확인", exact: true }),
     ).toBeInViewport();
-    await panel.getByRole("button", { name: "월 달력", exact: true }).click();
-    await expect(panel.locator(".schedule-calendar")).toBeVisible();
     if (width <= 920)
       await panel.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
+    else await panel.getByRole("tab", { name: "진행", exact: true }).click();
     await page.getByRole("button", { name: "새 일정안 확인", exact: true }).click();
-    await expect(panel.getByRole("button", { name: "타임라인", exact: true })).toHaveAttribute(
-      "aria-pressed",
+    await expect(panel.getByRole("tab", { name: "일정", exact: true })).toHaveAttribute(
+      "aria-selected",
       "true",
     );
     await expect(pending.locator('time[datetime="2026-11-02T23:00:00+09:00"]')).toBeVisible();
@@ -324,8 +311,8 @@ for (const width of [390, 1440]) {
     await expect(confirmation).toBeFocused();
     await expect(confirmation).toBeInViewport();
     await expect(pending).toHaveAttribute("open", "");
-    await expect(panel.getByRole("button", { name: "타임라인", exact: true })).toHaveAttribute(
-      "aria-pressed",
+    await expect(panel.getByRole("tab", { name: "일정", exact: true })).toHaveAttribute(
+      "aria-selected",
       "true",
     );
     expect(versions).toEqual([2, 2]);
@@ -345,8 +332,8 @@ test("빈 일정·날짜 전용 기한은 임의시각 없이 표시되고 제�
   await page.reload();
   await openPanel(page);
   await expect(panel).toContainText("2026.10.01 · 시간 미정");
-  await panel.getByRole("button", { name: "새 일정안 제안", exact: true }).click();
-  const form = page.getByRole("region", { name: "새 일정안 제안", exact: true });
+  await panel.getByRole("button", { name: "일정 제안", exact: true }).click();
+  const form = page.getByRole("region", { name: "일정 제안", exact: true });
   await expect(form.getByLabel("가이드 전달", { exact: false })).toHaveValue("");
   await form.getByRole("textbox", { name: /변경 사유/ }).fill("명시 시각 지정");
   await form.getByRole("button", { name: "일정안 제안", exact: true }).click();
@@ -358,8 +345,8 @@ test("일정 제안 성공 후 재조회 실패도 보이며 반복 클릭은 �
 }) => {
   const state = await setup(page, 1440);
   const panel = await openPanel(page);
-  await panel.getByRole("button", { name: "새 일정안 제안", exact: true }).click();
-  const form = page.getByRole("region", { name: "새 일정안 제안", exact: true });
+  await panel.getByRole("button", { name: "일정 제안", exact: true }).click();
+  const form = page.getByRole("region", { name: "일정 제안", exact: true });
   await form.getByRole("textbox", { name: /변경 사유/ }).fill("합성 변경 테스트");
   let writes = 0;
   await page.route(`**/api/business/offers/${state.offer.id}/schedule/propose/`, async (route) => {
@@ -376,8 +363,8 @@ test("일정 제안 성공 후 재조회 실패도 보이며 반복 클릭은 �
 test("경합으로 버전이 바뀌면 초안을 보존하고 이전 버전의 재제출을 막는다", async ({ page }) => {
   const state = await setup(page, 390);
   const panel = await openPanel(page);
-  await panel.getByRole("button", { name: "새 일정안 제안", exact: true }).click();
-  const form = page.getByRole("region", { name: "새 일정안 제안", exact: true });
+  await panel.getByRole("button", { name: "일정 제안", exact: true }).click();
+  const form = page.getByRole("region", { name: "일정 제안", exact: true });
   const note = form.getByRole("textbox", { name: /변경 사유/ });
   await note.fill("동시 변경 중 작성한 초안");
   let writes = 0;
@@ -405,18 +392,22 @@ test("경합으로 버전이 바뀌면 초안을 보존하고 이전 버전의 �
 test("권한 초기화는 열린 일정 폼과 보호된 협업 정보를 제거한다", async ({ page }) => {
   await setup(page, 1440);
   const panel = await openPanel(page);
-  await panel.getByRole("button", { name: "새 일정안 제안", exact: true }).click();
+  await panel.getByRole("button", { name: "일정 제안", exact: true }).click();
   await page.getByRole("textbox", { name: /변경 사유/ }).fill("권한 확인 중 초안");
   await page.evaluate(() =>
     window.dispatchEvent(new CustomEvent("porturun:access-reset", { detail: "ACCESS_DENIED" })),
   );
   await expect(panel.locator(".management-context")).toHaveCount(0);
   await expect(panel.locator(".schedule-effective")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "새 일정안 제안", exact: true })).not.toBeVisible();
+  await expect(page.getByRole("region", { name: "일정 제안", exact: true })).not.toBeVisible();
   await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).not.toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "접근 권한을 다시 확인해야 합니다" }),
+  ).toBeVisible();
+  await expect(page.locator(".chat-room-skeleton")).toHaveCount(0);
 });
 
-test("완료 기록은 경과 기한보다 우선하고 달력의 월·연도 이동은 정확하다", async ({ page }) => {
+test("완료 기록은 경과 기한보다 우선한다", async ({ page }) => {
   const state = await setup(page, 1440);
   state.room.brief = {
     ...state.room.brief,
@@ -427,12 +418,6 @@ test("완료 기록은 경과 기한보다 우선하고 달력의 월·연도 �
   const panel = await openPanel(page);
   await expect(panel.locator(".schedule-event--completed")).toHaveCount(1);
   await expect(panel.locator(".schedule-event--overdue")).toHaveCount(0);
-  await panel.getByRole("button", { name: "월 달력", exact: true }).click();
-  for (let i = 0; i < 3; i++)
-    await panel.getByRole("button", { name: "다음 달", exact: true }).click();
-  await expect(panel.getByText("2027년 01월", { exact: true })).toBeVisible();
-  await panel.getByRole("button", { name: "오늘", exact: true }).click();
-  await expect(panel.getByText("2026년 10월", { exact: true })).toBeVisible();
 });
 
 test("처음 열린 PC 미저장 확인창은 첫 모바일 전환에도 초안·선택·포커스를 보존한다", async ({
@@ -440,7 +425,7 @@ test("처음 열린 PC 미저장 확인창은 첫 모바일 전환에도 초안�
 }) => {
   await setup(page, 1440);
   const panel = await openPanel(page);
-  await panel.getByRole("button", { name: "새 일정안 제안", exact: true }).click();
+  await panel.getByRole("button", { name: "일정 제안", exact: true }).click();
   const note = page.getByRole("textbox", { name: /변경 사유/ });
   await note.fill("선택 영역을 보존할 초안");
   await note.evaluate((node) => (node as HTMLInputElement).setSelectionRange(2, 7));

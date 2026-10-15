@@ -12,6 +12,7 @@ from django.utils import timezone
 from . import tests_perf
 from .models import (
     Brief,
+    ChatArchive,
     ChatPin,
     InquiryThread,
     MatchOffer,
@@ -27,6 +28,77 @@ from .workspace_api import queries as workspace_queries
 
 
 class WorkspaceTests(tests_perf.ListQueryBudgetTests):
+    def test_tab_counts_arrive_without_hydrating_rows_for_both_roles(self):
+        offer = self.offers[0]
+        for client, prefix, user, side, status in (
+            (self.creator_client, "matching", self.cuser, "creator", "SENT"),
+            (self.business_client, "business", self.buser, "business", "APPLIED"),
+        ):
+            MatchOffer.objects.filter(pk=offer.pk).update(status=status)
+            ChatArchive.objects.create(offer=offer, user=user, surface=side)
+            with (
+                patch(
+                    "matching.workspace_api.summaries", side_effect=AssertionError("row hydration")
+                ),
+                patch(
+                    "matching.workspace_api.total_unread",
+                    side_effect=AssertionError("message read"),
+                ),
+            ):
+                response = client.get(
+                    f"/api/{prefix}/workspace/?view=overview&counts_only=1&tab_counts=1&attention=mine&queue=1"
+                )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["tab_counts"], {"mine": 1, "archived": 1})
+            self.assertEqual(response.json()["counts"]["queue"], 1)
+            self.assertNotIn("groups", response.json())
+            archive = client.get(
+                f"/api/{prefix}/workspace/?view=overview&counts_only=1&tab_counts=1&archived=1&queue=1"
+            )
+            self.assertEqual(archive.json()["tab_counts"], response.json()["tab_counts"])
+            ChatArchive.objects.filter(offer=offer, user=user).delete()
+
+    def test_personal_hidden_tasks_remain_in_home_for_both_sides(self):
+        offer = self.offers[0]
+        for client, prefix, user, side, status in (
+            (self.creator_client, "matching", self.cuser, "creator", "SENT"),
+            (self.business_client, "business", self.buser, "business", "APPLIED"),
+        ):
+            MatchOffer.objects.filter(pk=offer.pk).update(status=status)
+            ChatArchive.objects.create(offer=offer, user=user, surface=side)
+            thread = f"offer:{offer.pk}"
+            sidebar = client.get(f"/api/{prefix}/workspace/?view=sidebar&queue=1").json()
+            self.assertNotIn(thread, [r["id"] for r in sidebar["groups"]["queue"]["items"]])
+            home = client.get(
+                f"/api/{prefix}/workspace/?view=overview&attention=mine&queue=1"
+            ).json()
+            self.assertIn(thread, [r["id"] for r in home["groups"]["queue"]["items"]])
+            archive = client.get(
+                f"/api/{prefix}/workspace/?view=overview&archived=1&queue=1"
+            ).json()
+            self.assertIn(thread, [r["id"] for r in archive["groups"]["queue"]["items"]])
+            ChatArchive.objects.filter(offer=offer, user=user).delete()
+
+    def test_recent_sidebar_queue_includes_pinned_history_without_duplicates(self):
+        for index in range(1, 6):
+            self.add_offer(index)
+        MatchOffer.objects.filter(pk=self.offers[1].pk).update(status="WITHDRAWN")
+        ChatPin.objects.create(user=self.cuser, offer=self.offers[0])
+        path = "/api/matching/workspace/?view=sidebar&queue=1&limit=2"
+        ids = []
+        cursor = None
+        while True:
+            page = self.creator_client.get(
+                path + ("&group=queue&cursor=" + cursor if cursor else "")
+            ).json()
+            ids.extend(row["id"] for row in page["groups"]["queue"]["items"])
+            cursor = page["groups"]["queue"]["next_cursor"]
+            if not cursor:
+                break
+        self.assertEqual(len(ids), 6)
+        self.assertEqual(len(set(ids)), 6)
+        self.assertIn(f"offer:{self.offers[1].pk}", ids)
+
     def test_attention_waiting_scopes_actor_inquiry_and_cursor(self):
         offer = self.offers[0]
         MatchOffer.objects.filter(pk=offer.pk).update(status="APPLIED")
@@ -98,10 +170,16 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         offer = self.offers[0]
         Brief.objects.create(offer=offer, version=1, acknowledged_at=timezone.now())
         due = timezone.now() + timedelta(days=2)
+        result = offer_next_action(offer, "creator", {"draft_due_at": due})
+        self.assertEqual(result["key"], "submit_work")
+        self.assertEqual(result["submission_kind"], "DRAFT")
+        self.assertEqual(result["due_label"], "초안 제출 기한")
         result = offer_next_action(offer, "creator", {"plan_due_at": due})
         self.assertEqual(result["key"], "submit_work")
         self.assertEqual(result["submission_kind"], "PLAN")
         self.assertEqual(result["due_label"], "기획안 제출 기한")
+        result = offer_next_action(offer, "creator", {"plan_review_due_at": due})
+        self.assertEqual(result["submission_kind"], "PLAN")
         Submission.objects.create(offer=offer, kind="PLAN", version=1, status="APPROVED")
         result = offer_next_action(offer, "creator", {"draft_due_at": due})
         self.assertEqual(result["submission_kind"], "DRAFT")
@@ -461,6 +539,69 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         settlement.save()
         self.assert_action_parity()
         MatchOffer.objects.filter(pk=offer.pk).update(closed_at=timezone.now())
+        self.assert_action_parity()
+
+    def test_optional_plan_allows_draft_review_and_publication_actions(self):
+        offer = self.offers[0]
+        Brief.objects.create(offer=offer, version=1, acknowledged_at=timezone.now())
+        self.assertEqual(offer_next_action(offer, "creator")["submission_kind"], "DRAFT")
+        self.assert_action_parity()
+        draft = Submission.objects.create(offer=offer, kind="DRAFT", version=1)
+        self.assertEqual(offer_next_action(offer, "business")["label"], "초안 검수")
+        self.assert_action_parity()
+        draft.status = "CHANGES_REQUESTED"
+        draft.save()
+        self.assertEqual(offer_next_action(offer, "creator")["submission_kind"], "DRAFT")
+        self.assert_action_parity()
+        draft.status = "APPROVED"
+        draft.save()
+        self.assertEqual(offer_next_action(offer, "creator")["key"], "report_live")
+        self.assert_action_parity()
+
+    def test_existing_optional_plan_keeps_review_and_revision_actions(self):
+        offer = self.offers[0]
+        Brief.objects.create(offer=offer, version=1, acknowledged_at=timezone.now())
+        plan = Submission.objects.create(offer=offer, kind="PLAN", version=1)
+        Submission.objects.create(offer=offer, kind="DRAFT", version=1)
+        self.assertEqual(offer_next_action(offer, "business")["label"], "기획안 검수")
+        self.assert_action_parity()
+        plan.status = "CHANGES_REQUESTED"
+        plan.save()
+        self.assertEqual(offer_next_action(offer, "creator")["submission_kind"], "PLAN")
+        self.assert_action_parity()
+        plan.status = "APPROVED"
+        plan.save()
+        self.assertEqual(offer_next_action(offer, "business")["label"], "초안 검수")
+        self.assert_action_parity()
+
+    def test_plan_is_required_only_by_latest_confirmed_schedule(self):
+        offer = self.offers[0]
+        Brief.objects.create(offer=offer, version=1, acknowledged_at=timezone.now())
+        now = timezone.now()
+        schedule = SchedulePlan.objects.create(
+            offer=offer,
+            version=1,
+            plan_review_due_at=now + timedelta(days=2),
+            business_approved_at=now,
+            creator_approved_at=now,
+        )
+        result = offer_next_action(offer, "creator", *schedule_state(offer, "creator"))
+        self.assertEqual(result["submission_kind"], "PLAN")
+        self.assert_action_parity()
+        schedule.plan_review_due_at = None
+        schedule.plan_due_at = now + timedelta(days=1)
+        schedule.save()
+        self.assert_action_parity()
+        replacement = SchedulePlan.objects.create(
+            offer=offer, version=2, draft_due_at=now + timedelta(days=3)
+        )
+        result = offer_next_action(offer, "creator", *schedule_state(offer, "creator"))
+        self.assertEqual(result["key"], "approve_schedule")
+        self.assert_action_parity()
+        replacement.business_approved_at = replacement.creator_approved_at = now
+        replacement.save()
+        result = offer_next_action(offer, "creator", *schedule_state(offer, "creator"))
+        self.assertEqual(result["submission_kind"], "DRAFT")
         self.assert_action_parity()
 
     def test_tie_pagination_covers_both_kinds_and_searches_unloaded_history(self):

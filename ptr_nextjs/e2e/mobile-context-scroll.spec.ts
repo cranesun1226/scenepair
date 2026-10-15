@@ -104,12 +104,9 @@ for (const role of ["creator", "business"] as const) {
     const trigger = page.getByRole("button", { name: "협업 관리", exact: true });
     await trigger.tap();
     const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
-    await expect(panel.getByRole("button", { name: "월 달력", exact: true })).not.toBeVisible();
-    await panel
-      .locator("summary")
-      .filter({ hasText: /^일정$/ })
-      .click();
-    await expect(panel.getByRole("button", { name: "월 달력", exact: true })).toBeVisible();
+    await expect(panel.getByRole("tab", { name: "진행", exact: true })).toBeVisible();
+    await panel.getByRole("tab", { name: "일정", exact: true }).click();
+    await expect(panel.locator(".collaboration-schedule")).toBeVisible();
     const heading = panel.getByRole("heading", { name: "협업 관리", exact: true });
     await expect(heading.locator("button")).toHaveCount(0);
     await expect(heading).toHaveCSS("box-shadow", "none");

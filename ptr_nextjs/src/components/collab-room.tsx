@@ -8,7 +8,7 @@ import {
   SettleForm,
   LIVE_CHECKS,
 } from "./collab-room-forms";
-import { ChatRoomLoading } from "./console-loading";
+import { ChatRoomLoading, ChatHeaderToolsLoading, OfferContextLoading } from "./console-loading";
 import { createResizeObserver } from "./resize-observer";
 
 import {
@@ -43,7 +43,6 @@ import {
   reviewTarget,
   type PendingMessage,
 } from "@/lib/room-workflow";
-import { ReportButton } from "./safety-report";
 import { DisclosureSummary, Badge, EmptyState } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
 import { mergeMessageWindow } from "@/lib/chat-history";
@@ -57,16 +56,8 @@ import { startVisibleRefresh } from "@/lib/refresh-loop";
 import { startStreamWatchdog } from "@/lib/stream-watchdog";
 import { ChatIcon } from "./chat-icon";
 import { productTabPath } from "@/lib/product-routing";
+import { safeExternalUrl } from "@/lib/external-links";
 
-const STEPS = [
-  { key: "NONE", label: "조건 협의" },
-  { key: "BRIEF", label: "가이드" },
-  { key: "PRODUCTION", label: "제작" },
-  { key: "REVIEW", label: "검수" },
-  { key: "SCHEDULED", label: "공개 예정" },
-  { key: "LIVE", label: "공개" },
-  { key: "SETTLED", label: "완료" },
-];
 const ACTION_LABELS: Record<string, string> = {
   submit_work: "제출물 선택",
   share_brief: "제작 가이드 전달",
@@ -79,7 +70,6 @@ const ACTION_LABELS: Record<string, string> = {
   confirm_settlement: "수령 확인",
   review: "제작물 검수",
   overview: "제작물·진행 기록",
-  manage: "대화 관리",
   brief: "제작 가이드",
   submission: "제작물·검수 의견",
 };
@@ -114,7 +104,15 @@ export type RoomDraft = {
   pending: PendingMessage | null;
   reply?: ReplyQuote | null;
 };
-export type CollabRoomActions = { openAction: (key: string) => boolean; closeDetails: () => void };
+export type CollabRoomActions = {
+  openAction: (key: string) => boolean;
+  openRecord: (
+    kind: "submission" | "brief" | "overview",
+    id?: number,
+    fromSessionRecords?: boolean,
+  ) => void;
+  closeDetails: () => void;
+};
 type ContextPanel = { title: string; content: ReactNode | ((room: Room) => ReactNode) };
 
 export function CollabRoom({
@@ -124,7 +122,6 @@ export function CollabRoom({
   onChanged,
   actionRef,
   header,
-  intro,
   notice,
   contextPanel,
   contextOpen = false,
@@ -133,14 +130,14 @@ export function CollabRoom({
   draft,
   onDraft,
   onReady,
+  onExternalRecordClose,
 }: {
   offer: Offer;
   side: "business" | "creator";
   csrf: string;
   onChanged?: (thread?: string) => Promise<void>;
   actionRef?: Ref<CollabRoomActions>;
-  header?: ReactNode;
-  intro?: ReactNode;
+  header?: (actions: ReactNode) => ReactNode;
   notice?: ReactNode;
   contextPanel?: ContextPanel;
   contextOpen?: boolean;
@@ -149,13 +146,16 @@ export function CollabRoom({
   draft?: RoomDraft;
   onDraft?: (draft: RoomDraft) => void;
   onReady?: (id: string) => void;
+  onExternalRecordClose?: () => void;
 }) {
   const [room, setRoom] = useState<Room>();
+  const [externalRecord, setExternalRecord] = useState(false);
   const [text, setText] = useState(draft?.text || "");
   const [files, setFiles] = useState<RoomFile[]>(draft?.files || []);
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
   const [reply, setReply] = useState<ReplyQuote | null>(draft?.reply || null);
   const records = useRef<RecordActions | null>(null);
+  const [recordsOpen, setRecordsOpen] = useState(false);
   const [historyGap, setHistoryGap] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
@@ -168,6 +168,10 @@ export function CollabRoom({
     draft?.pending ? "전송 결과를 확인하지 못했습니다. 같은 메시지를 다시 보내 확인해 주세요." : "",
   );
   const [form, setForm] = useState("");
+  const changeRecordsOpen = useCallback((open: boolean) => {
+    setRecordsOpen(open);
+    if (open) setForm("");
+  }, []);
   const detailOrigin = useRef<HTMLElement | null>(null);
   const [target, setTarget] = useState<number | null>(null);
   const [live, setLive] = useState(true);
@@ -277,6 +281,12 @@ export function CollabRoom({
         const fresh = data.room.messages.filter(
           (message) => !previous?.messages.some((old) => old.id === message.id),
         );
+        if (
+          previous &&
+          !nearBottomRef.current &&
+          fresh.some((message) => !message.mine && message.id > previous.last_id)
+        )
+          setHasNew(true);
         summaryChanged ||= !!fresh.length || (!!previous && previous.unread !== data.room.unread);
         contextChanged ||=
           !!previous &&
@@ -476,7 +486,7 @@ export function CollabRoom({
     } else if (nearBottomRef.current) {
       node.scrollTop = node.scrollHeight;
       setHasNew(false);
-    } else setHasNew(true);
+    }
     markVisibleRead();
   }, [room?.messages.length, markVisibleRead]);
   useEffect(() => {
@@ -536,16 +546,21 @@ export function CollabRoom({
     };
   }, [offer.id]);
 
-  function openDetail(key: string, id: number | null = null) {
+  const returnToMaterials = useRef(false);
+  function openDetail(key: string, id: number | null = null, fromMaterials = false) {
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    guardNavigation(() => openDetailUnchecked(key, id, origin));
+    guardNavigation(() => {
+      returnToMaterials.current = fromMaterials;
+      openDetailUnchecked(key, id, origin);
+    });
   }
   function openDetailUnchecked(key: string, id: number | null, origin: HTMLElement | null) {
     if (actingRef.current || reconcilingRef.current) return;
+    records.current?.close();
     detailOrigin.current = origin;
     onOpenContextRef.current?.();
     setTarget(id);
-    setForm(key === "manage" || key === "overview" ? "" : key);
+    setForm(key);
     setError("");
     const current = roomRef.current;
     if (
@@ -611,11 +626,18 @@ export function CollabRoom({
     actionRef,
     () => ({
       closeDetails() {
-        if (!actingRef.current) setForm("");
+        if (!actingRef.current) {
+          records.current?.close();
+          setForm("");
+        }
+      },
+      openRecord(kind, id, fromSessionRecords = false) {
+        setExternalRecord(fromSessionRecords);
+        openDetail(kind, id);
       },
       openAction(key) {
         if (!room || actingRef.current || reconcilingRef.current) return false;
-        if (key === "overview" || key === "manage") {
+        if (key === "overview") {
           openDetail(key);
           return true;
         }
@@ -663,7 +685,10 @@ export function CollabRoom({
       roomRef.current = next;
       setRoom(next);
       // 반영 체크는 검수 화면에서 계속 작업할 수 있다.
-      if (action !== "resolve_comment") setForm("");
+      if (action !== "resolve_comment") {
+        setForm("");
+        onCloseContext?.();
+      }
       void changedRef.current?.().catch(() => {});
     } catch (e) {
       setError((e as Error).message);
@@ -798,7 +823,7 @@ export function CollabRoom({
     return (
       <section className="collab-room chat-room" aria-label="채팅방">
         <div className="chat-conversation">
-          {header}
+          {header?.(<ChatHeaderToolsLoading />)}
           {notice}
           <div className="chat-room-loading">
             {error ? (
@@ -815,35 +840,31 @@ export function CollabRoom({
                 </button>
               </div>
             ) : (
-              <ChatRoomLoading />
+              <ChatRoomLoading header={false} />
             )}
           </div>
         </div>
         <ChatDetailPanel
+          className="chat-detail-panel--workspace"
           open={contextOpen}
           title="협업 관리"
           onClose={() => onCloseContext?.()}
           autosave
         >
-          <section className="management-section">
-            <h3>{error ? "대화를 불러오지 못했습니다" : "대화 정보 확인 중"}</h3>
-            <p className="small-muted">
-              {error
-                ? "다시 불러오기를 눌러 현재 대화를 확인해 주세요."
-                : "현재 대화와 협업 조건을 확인하고 있습니다."}
-            </p>
-          </section>
+          {error ? (
+            <section className="management-section">
+              <h3>대화를 불러오지 못했습니다</h3>
+              <p className="small-muted">다시 불러오기를 눌러 현재 대화를 확인해 주세요.</p>
+            </section>
+          ) : (
+            <OfferContextLoading />
+          )}
         </ChatDetailPanel>
       </section>
     );
   const firstUnread = room.messages.find((item) => !item.mine && item.id > lastReadRef.current)?.id;
   const conversationOpen = room.conversation_open ?? room.open;
   const blocked = room.can_send === false || !conversationOpen;
-  const showIntro = !room.has_more && Boolean(intro);
-  const stepIndex = Math.max(
-    0,
-    STEPS.findIndex((step) => step.key === room.progress),
-  );
   const selectedBrief = target ? briefById(room, target) : room.brief;
   const displayedRoom =
     form === "brief" || form === "acknowledge_brief"
@@ -865,59 +886,44 @@ export function CollabRoom({
               settlement: null,
             }
           : room;
+  const conversationTools = room.record_tools ? (
+    <ChatRecords
+      thread={"offer:" + offer.id}
+      prefix={prefix}
+      csrf={csrf}
+      fileHref={fileHref}
+      actionRef={records}
+      onOpenChange={changeRecordsOpen}
+      onSubmission={(id) => openDetail("submission", id, true)}
+      onJump={(messages, id, hasOlder) => {
+        nearBottomRef.current = false;
+        const current = roomRef.current;
+        if (!current) return;
+        const window = mergeMessageWindow(current.messages, messages, historyGap);
+        setHistoryGap(window.gapAfter);
+        const next = {
+          ...current,
+          messages: window.messages,
+          has_more: hasOlder || current.has_more,
+        };
+        roomRef.current = next;
+        setRoom(next);
+        requestAnimationFrame(() => {
+          // A newly opened task owns focus; a completed quote jump must not steal it.
+          if (document.querySelector(".chat-detail-panel--task[open]")) return;
+          const node = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+          node?.scrollIntoView({ block: "center" });
+          node?.focus({ preventScroll: true });
+        });
+      }}
+    />
+  ) : null;
   return (
     <section className="collab-room chat-room" aria-label="채팅방">
       <div className="chat-conversation">
-        {header}
+        {header ? header(conversationTools) : conversationTools}
         {notice}
-        {room.record_tools ? (
-          <ChatRecords
-            thread={"offer:" + offer.id}
-            prefix={prefix}
-            csrf={csrf}
-            fileHref={fileHref}
-            actionRef={records}
-            archive={
-              room.personal_archive
-                ? {
-                    archived: !!room.archived,
-                    canArchive: !room.open,
-                    onChanged: (archived) => {
-                      mutationVersion.current++;
-                      const current = roomRef.current;
-                      if (current) {
-                        const next = { ...current, archived };
-                        roomRef.current = next;
-                        setRoom(next);
-                      }
-                    },
-                  }
-                : undefined
-            }
-            onSubmission={(id) => openDetail("submission", id)}
-            onJump={(messages, id, hasOlder) => {
-              nearBottomRef.current = false;
-              const current = roomRef.current;
-              if (!current) return;
-              const window = mergeMessageWindow(current.messages, messages, historyGap);
-              setHistoryGap(window.gapAfter);
-              const next = {
-                ...current,
-                messages: window.messages,
-                has_more: hasOlder || current.has_more,
-              };
-              roomRef.current = next;
-              setRoom(next);
-              requestAnimationFrame(() => {
-                const node = scrollRef.current?.querySelector<HTMLElement>(
-                  `[data-message-id="${id}"]`,
-                );
-                node?.scrollIntoView({ block: "center" });
-                node?.focus({ preventScroll: true });
-              });
-            }}
-          />
-        ) : null}
+
         {room.followup_at ? (
           <div className="notice">
             <p role="status">협업 완료 · 후속 대화 가능. 확정한 협업 기록은 유지됩니다.</p>
@@ -970,9 +976,7 @@ export function CollabRoom({
             >
               이전 메시지 더 보기
             </button>
-          ) : (
-            intro
-          )}
+          ) : null}
           {room.messages.map((message, index) => (
             <div className="chat-entry" tabIndex={-1} data-message-id={message.id} key={message.id}>
               {!index ||
@@ -1017,7 +1021,7 @@ export function CollabRoom({
               />
             </div>
           ))}
-          {!room.messages.length && !showIntro ? (
+          {!room.messages.length ? (
             <EmptyState
               title="여기서 대화를 시작하세요"
               description="궁금한 점을 묻고, 협업 내용을 함께 조율해 보세요."
@@ -1037,6 +1041,9 @@ export function CollabRoom({
             <ChatIcon name="down" />새 메시지
           </button>
         ) : null}
+        <span className="sr-only" role="status">
+          {hasNew ? "새 메시지가 도착했습니다. 새 메시지 버튼으로 이동할 수 있습니다." : ""}
+        </span>
         {reply ? (
           <div className="chat-reply-preview">
             <small>{SIDE_LABELS[reply.side]}에게 답장</small>
@@ -1072,40 +1079,36 @@ export function CollabRoom({
           onRemove={(id) => setFiles((previous) => previous.filter((file) => file.id !== id))}
         />
       </div>
-      {form || contextPanel ? (
+      {!recordsOpen && (form || contextPanel) ? (
         <ChatDetailPanel
+          className="chat-detail-panel--workspace"
           presentation={form ? "task" : "summary"}
+          backLabel={
+            form
+              ? returnToMaterials.current || externalRecord
+                ? "자료로 돌아가기"
+                : "협업 정보로 돌아가기"
+              : undefined
+          }
           returnFocus={form ? detailOrigin.current : undefined}
           open={!!form || contextOpen}
           busy={busy || reconciling}
-          title="협업 관리"
+          title={form ? ACTION_LABELS[form] || "협업 상세" : "협업 관리"}
           formKey={`${offer.id}:${form}:${target ?? ""}`}
           onClose={() => {
             if (!busy) {
               setForm("");
               setError("");
-              onCloseContext?.();
+              if (form && externalRecord) {
+                setExternalRecord(false);
+                onExternalRecordClose?.();
+              } else if (form && returnToMaterials.current) {
+                returnToMaterials.current = false;
+                records.current?.resume();
+              } else if (!form) onCloseContext?.();
             }
           }}
         >
-          {form ? (
-            <div className="management-subheading">
-              <button
-                className="button quiet"
-                type="button"
-                disabled={busy || reconciling}
-                onClick={() =>
-                  guardNavigation(() => {
-                    setForm("");
-                    setError("");
-                  })
-                }
-              >
-                ← 협업 정보
-              </button>
-              <h3>{ACTION_LABELS[form] || "협업 상세"}</h3>
-            </div>
-          ) : null}
           {error ? (
             <div role="alert" className="notice">
               {error}
@@ -1113,54 +1116,38 @@ export function CollabRoom({
           ) : null}
           {form === "submit_work" ? (
             <section className="management-section">
-              <p className="small-muted">상대와 이야기한 내용에 맞춰 제출할 자료를 선택하세요.</p>
-              <div className="chat-tool-actions">
-                {["submit_plan", "submit_draft"]
-                  .filter((action) => room.actions.includes(action))
-                  .map((action) => (
-                    <button
-                      type="button"
-                      className="button quiet"
-                      key={action}
-                      disabled={busy || reconciling}
-                      onClick={() =>
-                        guardNavigation(() =>
-                          openDetailUnchecked(action, null, detailOrigin.current),
-                        )
-                      }
-                    >
-                      {ACTION_LABELS[action]}
-                    </button>
-                  ))}
-              </div>
+              {room.actions.includes("submit_draft") ? (
+                <SubmitForm
+                  kind="DRAFT"
+                  busy={busy || reconciling}
+                  onSubmit={(data) => void act("submit_work", { kind: "DRAFT", ...data })}
+                />
+              ) : null}
+              {room.actions.includes("submit_plan") ? (
+                <details className="room-optional-fields">
+                  <DisclosureSummary>기획안을 먼저 공유할까요? (선택)</DisclosureSummary>
+                  <p className="small-muted">상대와 기획안을 먼저 검토하기로 했다면 이용하세요.</p>
+                  <button
+                    type="button"
+                    className="button quiet"
+                    disabled={busy || reconciling}
+                    onClick={() => openDetail("submit_plan")}
+                  >
+                    기획안 제출
+                  </button>
+                </details>
+              ) : null}
             </section>
           ) : null}
           {form === "share_brief" ? (
             <BriefForm
+              initial={room.brief}
               busy={busy || reconciling}
               onSubmit={(data) => void act("share_brief", data)}
             />
           ) : null}
           {form === "submit_plan" || form === "submit_draft" ? (
             <>
-              {room.brief ? <h4>제작 가이드</h4> : null}
-              <RoomState
-                room={{
-                  ...room,
-                  submissions: room.submissions.filter(
-                    (row) => row.kind === (form === "submit_plan" ? "PLAN" : "DRAFT"),
-                  ),
-                  publication: null,
-                  settlement: null,
-                  actions: [],
-                }}
-                side={side}
-                busy={busy || reconciling}
-                onAct={act}
-                expanded
-                showChecks={false}
-              />
-              {historyButton}
               <SubmitForm
                 key={form}
                 kind={form === "submit_plan" ? "PLAN" : "DRAFT"}
@@ -1172,10 +1159,40 @@ export function CollabRoom({
                   })
                 }
               />
+              <details className="room-optional-fields">
+                <DisclosureSummary>제작 가이드·이전 제출물</DisclosureSummary>
+                <RoomState
+                  room={{
+                    ...room,
+                    submissions: room.submissions.filter(
+                      (row) => row.kind === (form === "submit_plan" ? "PLAN" : "DRAFT"),
+                    ),
+                    publication: null,
+                    settlement: null,
+                    actions: [],
+                  }}
+                  side={side}
+                  busy={busy || reconciling}
+                  onAct={act}
+                  expanded
+                  showChecks={false}
+                />
+                {historyButton}
+              </details>
+              {form === "submit_draft" && room.actions.includes("submit_plan") ? (
+                <button
+                  type="button"
+                  className="management-footer-link"
+                  onClick={() => openDetail("submit_plan")}
+                >
+                  기획안으로 제출
+                </button>
+              ) : null}
             </>
           ) : null}
           {form === "report_live" ? (
             <LiveForm
+              initial={room.publication}
               busy={busy || reconciling}
               onSubmit={(data) => void act("report_live", data)}
             />
@@ -1213,9 +1230,12 @@ export function CollabRoom({
             <>
               <RoomState
                 room={displayedRoom}
+                showReviewActions={form !== "overview"}
                 side={side}
                 busy={busy || reconciling}
                 onAct={act}
+                onOpen={openDetail}
+                currentBriefId={room.brief?.id}
                 expanded
               />
               {!target ? historyButton : null}
@@ -1245,28 +1265,6 @@ export function CollabRoom({
                   이 가이드 확인
                 </button>
               ) : null}
-              {form === "overview" ? (
-                <div className="chat-tool-actions">
-                  {room.actions
-                    .filter((action) => ACTION_LABELS[action])
-                    .map((action) => (
-                      <button
-                        type="button"
-                        className="button quiet"
-                        key={action}
-                        disabled={busy || reconciling}
-                        onClick={() =>
-                          openDetail(
-                            action,
-                            action === "review" ? (reviewTarget(room)?.id ?? null) : null,
-                          )
-                        }
-                      >
-                        {ACTION_LABELS[action]}
-                      </button>
-                    ))}
-                </div>
-              ) : null}
               {form === "overview" &&
               !room.brief &&
               !room.submissions.length &&
@@ -1284,60 +1282,6 @@ export function CollabRoom({
               {typeof contextPanel?.content === "function"
                 ? contextPanel.content(room)
                 : contextPanel?.content}
-              <details className="management-section">
-                <DisclosureSummary>작업 도구·상세 기록</DisclosureSummary>
-                <ol className="stepper" aria-label="진행 단계">
-                  {STEPS.map((step, index) => (
-                    <li
-                      key={step.key}
-                      className={index < stepIndex ? "done" : index === stepIndex ? "current" : ""}
-                      aria-current={index === stepIndex ? "step" : undefined}
-                    >
-                      {step.label}
-                    </li>
-                  ))}
-                </ol>
-                <div className="chat-tool-actions">
-                  {room.actions
-                    .filter((action) => ACTION_LABELS[action])
-                    .map((action) => (
-                      <button
-                        type="button"
-                        className="button quiet"
-                        key={action}
-                        disabled={busy || reconciling}
-                        onClick={() =>
-                          openDetail(
-                            action,
-                            action === "review" ? (reviewTarget(room)?.id ?? null) : null,
-                          )
-                        }
-                      >
-                        {ACTION_LABELS[action]}
-                      </button>
-                    ))}
-                </div>
-                <RoomState
-                  room={room}
-                  side={side}
-                  busy={busy || reconciling}
-                  onAct={act}
-                  expanded
-                />
-                {historyButton}
-                {!room.brief &&
-                !room.submissions.length &&
-                !room.publication &&
-                !room.settlement ? (
-                  <p className="small-muted">
-                    제작이 시작되면 가이드와 제출·검수 기록이 여기에 표시됩니다.
-                  </p>
-                ) : null}
-              </details>
-              <details className="management-section">
-                <DisclosureSummary>문의·신고</DisclosureSummary>
-                <ReportButton offerId={offer.id} side={side} csrf={csrf} />
-              </details>
             </>
           ) : null}
         </ChatDetailPanel>
@@ -1407,7 +1351,7 @@ function CardMessage({
   onOpen: (key: string, id?: number | null) => void;
 }) {
   const card = typeof message.payload.card === "string" ? message.payload.card : "";
-  const url = typeof message.payload.url === "string" ? message.payload.url : "";
+  const url = typeof message.payload.url === "string" ? safeExternalUrl(message.payload.url) : null;
   const submission = room.submissions.find((item) => item.id === message.payload.submission_id);
   const brief = briefById(room, message.payload.brief_id);
   const required = submission?.comments.filter((item) => item.kind === "REQUIRED").length || 0;
@@ -1485,7 +1429,11 @@ function CardMessage({
           링크 열기 ↗
         </a>
       ) : null}
-      {!submission && !brief ? (
+      {!submission &&
+      !brief &&
+      !url &&
+      typeof message.payload.submission_id !== "number" &&
+      typeof message.payload.brief_id !== "number" ? (
         <button type="button" className="button quiet" onClick={() => onOpen("overview")}>
           진행 기록 보기
         </button>
@@ -1499,15 +1447,21 @@ function RoomState({
   side,
   busy,
   onAct,
+  onOpen,
+  currentBriefId,
   expanded = false,
   showChecks = true,
+  showReviewActions = true,
 }: {
   room: Room;
   side: "business" | "creator";
   busy: boolean;
   onAct: (action: string, data?: Record<string, unknown>) => void;
+  onOpen?: (action: string) => void;
+  currentBriefId?: number;
   expanded?: boolean;
   showChecks?: boolean;
+  showReviewActions?: boolean;
 }) {
   const { brief, submissions, publication, settlement } = room;
   if (!brief && !submissions.length && !publication && !settlement) return null;
@@ -1519,11 +1473,12 @@ function RoomState({
   const olderSubmissions = orderedSubmissions.filter(
     (submission) => !latestSubmissions.includes(submission),
   );
-  const canResolve = side === "creator" && room.actions.includes("resolve_comment");
-  const canReview = side === "business" && room.actions.includes("review");
+  const canResolve =
+    showReviewActions && side === "creator" && room.actions.includes("resolve_comment");
+  const canReview = showReviewActions && side === "business" && room.actions.includes("review");
   return (
-    <details className="room-state" open={expanded || undefined}>
-      <DisclosureSummary>진행 현황 · {room.progress_label}</DisclosureSummary>
+    <div className="room-state">
+      {!expanded ? <h3>진행 현황 · {room.progress_label}</h3> : null}
       {brief ? (
         <section className="state-block">
           <h4>
@@ -1558,6 +1513,16 @@ function RoomState({
               </div>
             ) : null}
           </dl>
+          {onOpen && brief.id === currentBriefId && room.actions.includes("share_brief") ? (
+            <button
+              type="button"
+              className="button quiet"
+              disabled={busy}
+              onClick={() => onOpen("share_brief")}
+            >
+              가이드 수정
+            </button>
+          ) : null}
         </section>
       ) : null}
       {submissions.length ? (
@@ -1601,6 +1566,16 @@ function RoomState({
             )}
           </h4>
           <ExternalResourceLink url={publication.url} label="공개 영상 열기" />
+          {onOpen && !publication.confirmed_at && room.actions.includes("report_live") ? (
+            <button
+              type="button"
+              className="button quiet"
+              disabled={busy}
+              onClick={() => onOpen("report_live")}
+            >
+              공개 링크 수정
+            </button>
+          ) : null}
           {publication.published_at ? (
             <p className="small-muted">게시 {timestamp(publication.published_at)} (KST)</p>
           ) : null}
@@ -1648,7 +1623,7 @@ function RoomState({
           ) : null}
         </section>
       ) : null}
-    </details>
+    </div>
   );
 }
 
@@ -1667,6 +1642,7 @@ function SubmissionRow({
 }) {
   const [note, setNote] = useState("");
   const [rows, setRows] = useState<{ seconds: string; kind: string; text: string }[]>([]);
+  const commentFields = useRef<HTMLDetailsElement>(null);
   const [reviewing, setReviewing] = useState(canReview && submission.status === "SUBMITTED");
   const pending = submission.status === "SUBMITTED";
 
@@ -1679,7 +1655,19 @@ function SubmissionRow({
       }))
       .filter((row) => row.text);
     if (decision === "changes" && !note.trim() && !comments.length) return;
-    if (rows.some((row) => row.seconds.trim() && parseTimecode(row.seconds) == null)) return;
+    const invalidTime = rows.findIndex(
+      (row) => row.seconds.trim() && parseTimecode(row.seconds) == null,
+    );
+    if (invalidTime >= 0) {
+      const fields = commentFields.current;
+      if (fields) {
+        fields.open = true;
+        fields
+          .querySelectorAll<HTMLInputElement>('input[aria-label="타임코드"]')
+          [invalidTime]?.focus();
+      }
+      return;
+    }
     onAct("review", { submission_id: submission.id, decision, note: note.trim(), comments });
   }
 
@@ -1710,20 +1698,21 @@ function SubmissionRow({
         <p className="preserve-text review-note">검수 의견: {submission.review_note}</p>
       ) : null}
       {submission.comments.length ? (
-        <p className="small-muted">반영 표시는 작업 기록이며, 광고주의 검수 승인과 별개입니다.</p>
-      ) : null}
-      {submission.comments.length ? (
-        <ul className="comment-list">
-          {submission.comments.map((comment) => (
-            <CommentRow
-              key={comment.id}
-              comment={comment}
-              canResolve={canResolve}
-              busy={busy}
-              onAct={onAct}
-            />
-          ))}
-        </ul>
+        <details className="room-optional-fields">
+          <DisclosureSummary>구간별 검수 의견 {submission.comments.length}개</DisclosureSummary>
+          <p className="small-muted">반영 표시는 작업 기록이며, 광고주의 검수 승인과 별개입니다.</p>
+          <ul className="comment-list">
+            {submission.comments.map((comment) => (
+              <CommentRow
+                key={comment.id}
+                comment={comment}
+                canResolve={canResolve}
+                busy={busy}
+                onAct={onAct}
+              />
+            ))}
+          </ul>
+        </details>
       ) : null}
       {pending && canReview ? (
         <div className="submission-review">
@@ -1739,76 +1728,78 @@ function SubmissionRow({
                   placeholder="전체적인 의견을 남겨 주세요"
                 />
               </label>
-              {rows.map((row, index) => (
-                <div className="comment-row" key={index}>
-                  {row.seconds.trim() && parseTimecode(row.seconds) == null ? (
-                    <p className="small-muted" role="alert">
-                      타임코드 형식을 확인해 주세요. 예: 1:23 또는 83
-                    </p>
-                  ) : null}
-                  <input
-                    aria-label="타임코드"
-                    placeholder="1:23"
-                    value={row.seconds}
-                    onChange={(e) =>
-                      setRows((prev) =>
-                        prev.map((item, i) =>
-                          i === index ? { ...item, seconds: e.target.value } : item,
-                        ),
-                      )
-                    }
-                  />
-                  <select
-                    aria-label="유형"
-                    value={row.kind}
-                    onChange={(e) =>
-                      setRows((prev) =>
-                        prev.map((item, i) =>
-                          i === index ? { ...item, kind: e.target.value } : item,
-                        ),
-                      )
-                    }
-                  >
-                    {COMMENT_KINDS.map((kind) => (
-                      <option key={kind.value} value={kind.value}>
-                        {kind.label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    aria-label="코멘트"
-                    placeholder="코멘트 내용"
-                    value={row.text}
-                    onChange={(e) =>
-                      setRows((prev) =>
-                        prev.map((item, i) =>
-                          i === index ? { ...item, text: e.target.value } : item,
-                        ),
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="button quiet"
-                    aria-label="코멘트 삭제"
-                    onClick={() => setRows((prev) => prev.filter((_, i) => i !== index))}
-                  >
-                    삭제
-                  </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                className="button quiet"
-                onClick={() =>
-                  setRows((prev) => [...prev, { seconds: "", kind: "REQUIRED", text: "" }])
-                }
-              >
-                + 타임코드 코멘트
-              </button>
-              <p className="small-muted">
-                수정을 요청하려면 검수 의견이나 타임코드 코멘트를 입력해 주세요.
-              </p>
+              <details className="room-optional-fields" ref={commentFields}>
+                <DisclosureSummary>구간별 의견 추가 (선택)</DisclosureSummary>
+                {rows.map((row, index) => (
+                  <div className="comment-row" key={index}>
+                    {row.seconds.trim() && parseTimecode(row.seconds) == null ? (
+                      <p className="small-muted" role="alert">
+                        타임코드 형식을 확인해 주세요. 예: 1:23 또는 83
+                      </p>
+                    ) : null}
+                    <input
+                      aria-label="타임코드"
+                      aria-invalid={!!row.seconds.trim() && parseTimecode(row.seconds) == null}
+                      placeholder="1:23"
+                      value={row.seconds}
+                      onChange={(e) =>
+                        setRows((prev) =>
+                          prev.map((item, i) =>
+                            i === index ? { ...item, seconds: e.target.value } : item,
+                          ),
+                        )
+                      }
+                    />
+                    <select
+                      aria-label="유형"
+                      value={row.kind}
+                      onChange={(e) =>
+                        setRows((prev) =>
+                          prev.map((item, i) =>
+                            i === index ? { ...item, kind: e.target.value } : item,
+                          ),
+                        )
+                      }
+                    >
+                      {COMMENT_KINDS.map((kind) => (
+                        <option key={kind.value} value={kind.value}>
+                          {kind.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      aria-label="코멘트"
+                      placeholder="코멘트 내용"
+                      value={row.text}
+                      onChange={(e) =>
+                        setRows((prev) =>
+                          prev.map((item, i) =>
+                            i === index ? { ...item, text: e.target.value } : item,
+                          ),
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="button quiet"
+                      aria-label="코멘트 삭제"
+                      onClick={() => setRows((prev) => prev.filter((_, i) => i !== index))}
+                    >
+                      삭제
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="button quiet"
+                  onClick={() =>
+                    setRows((prev) => [...prev, { seconds: "", kind: "REQUIRED", text: "" }])
+                  }
+                >
+                  + 타임코드 코멘트
+                </button>
+              </details>
+              <p className="small-muted">수정이 필요하다면 바꿀 내용을 검수 의견에 적어 주세요.</p>
               <div className="form-actions sticky-form-actions">
                 <button
                   type="button"

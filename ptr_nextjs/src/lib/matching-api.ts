@@ -63,8 +63,12 @@ export type NextAction = {
   submission_kind?: "PLAN" | "DRAFT";
 };
 export type ThreadSummary = {
+  session_id?: string | null;
+  context_count?: number;
+  task_count?: number;
+  archived?: boolean;
   id: string;
-  kind: "offer" | "inquiry";
+  kind: "offer" | "inquiry" | "session";
   section: "active" | "before" | "history";
   title: string;
   subtitle: string;
@@ -85,6 +89,9 @@ export type ThreadSummary = {
 export type RoomFile = { id: string; filename: string; size: number };
 export type ReplyQuote = { id: number; side: string; text: string };
 export type RoomMessage = {
+  context_thread?: string | null;
+  peer_read?: boolean;
+  unread?: boolean;
   reply_to?: ReplyQuote | null;
   id: number;
   kind: "TEXT" | "SYSTEM" | "CARD";
@@ -414,7 +421,7 @@ export async function matchingApi<T>(
   return payload as T;
 }
 
-export type ContactThread = { kind: "offer" | "inquiry"; id: string };
+export type ContactThread = { kind: "offer" | "inquiry" | "session"; id: string };
 export type DiscoveryTarget = {
   channel_id: string;
   advertiser_id?: string;

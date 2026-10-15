@@ -1,12 +1,29 @@
 from django.urls import path
 
-from . import advertisers, home, inquiries, logos, views
+from . import advertisers, chat_sessions, home, inquiries, logos, views
 from .chat_archive import archive_view
 from .chat_records import records_view
 from .discovery_summary import summary_view
 from .workspace_api import offer_detail_view, workspace_view
 
 urlpatterns = [
+    path("chat-sessions/resolve/", chat_sessions.resolve_view("creator")),
+    path("chat-sessions/<uuid:session_id>/room/", chat_sessions.room_view("creator")),
+    path(
+        "chat-sessions/<uuid:session_id>/room/messages/",
+        chat_sessions.mutation_view("creator", "messages"),
+    ),
+    path(
+        "chat-sessions/<uuid:session_id>/room/read/", chat_sessions.mutation_view("creator", "read")
+    ),
+    path(
+        "chat-sessions/<uuid:session_id>/room/files/",
+        chat_sessions.mutation_view("creator", "files"),
+    ),
+    path(
+        "chat-sessions/<uuid:session_id>/room/files/<uuid:file_id>/",
+        chat_sessions.file_view("creator"),
+    ),
     path("summary/", summary_view),
     path("chat-archive/", archive_view("creator")),
     path("chat-records/", records_view("creator")),

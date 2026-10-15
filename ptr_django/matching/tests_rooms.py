@@ -18,6 +18,7 @@ from django.test import (
     override_settings,
 )
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from accounts.services import invalidate_sessions
 from compliance.test_factories import member
@@ -303,7 +304,15 @@ class RoomTests(TestCase):
         )
         self.offer.progress = "NONE"
         self.offer.save(update_fields=["progress"])
-        self.assertEqual(self.post(self.brand, path, archive).status_code, 400)
+        self.assertEqual(self.post(self.brand, path, archive).status_code, 200)
+        self.assertNotIn(thread, listed(self.brand, "business"))
+        self.assertIn(thread, listed(self.creator, "matching"))
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "NONE")
+        self.assertEqual(
+            self.message(self.creator, "진행 중 후속 수신", business=False).status_code, 201
+        )
+        self.assertIn(thread, listed(self.brand, "business"))
 
     def test_history_queries_and_reply_are_room_scoped(self):
         old = Message.objects.create(
@@ -783,6 +792,28 @@ class RoomTests(TestCase):
         other_id = others.json()["file"]["id"]
         self.assertEqual(self.message(self.brand, "가로채기", file_ids=[other_id]).status_code, 400)
 
+    def test_draft_file_is_private_until_its_message_is_sent(self):
+        for uploader, peer, business, own_side, peer_side in [
+            (self.brand, self.creator, True, "business", "matching"),
+            (self.creator, self.brand, False, "matching", "business"),
+        ]:
+            with self.subTest(side=own_side):
+                upload = self.upload(uploader, "작성중.txt", b"private draft", business=business)
+                self.assertEqual(upload.status_code, 201, upload.content)
+                file_id = upload.json()["file"]["id"]
+                file_path = f"offers/{self.offer.pk}/room/files/{file_id}/"
+                own_path = f"/api/{own_side}/{file_path}"
+                peer_path = f"/api/{peer_side}/{file_path}"
+                self.assertEqual(uploader.get(own_path).content, b"private draft")
+                self.assertEqual(peer.get(peer_path).status_code, 404)
+
+                sent = self.message(uploader, "", business=business, file_ids=[file_id])
+                self.assertEqual(sent.status_code, 201, sent.content)
+                shared = peer.get(peer_path)
+                self.assertEqual(shared.status_code, 200)
+                self.assertEqual(shared.content, b"private draft")
+                self.assertEqual(uploader.get(own_path).status_code, 200)
+
     @patch("matching.views.capture_event")
     def test_attachment_retry_returns_same_message_and_captures_once(self, capture):
         file_id = self.upload(self.brand, "초안.pdf", b"%PDF-1.4 retry").json()["file"]["id"]
@@ -917,6 +948,36 @@ class RoomTests(TestCase):
             "javascript:alert(1)",
         ]:
             self.assertEqual(rooms.youtube_video_id(url), "")
+
+    def test_publication_edit_returns_saved_link_without_reloading(self):
+        self.offer.progress = "SCHEDULED"
+        self.offer.save(update_fields=["progress"])
+        first = self.progress(
+            self.creator,
+            "report_live",
+            business=False,
+            url="https://youtu.be/abcdefghijk",
+            published_at="2026-10-01T12:30:00+09:00",
+        )
+        self.assertEqual(first.status_code, 200)
+        edited = self.progress(
+            self.creator,
+            "report_live",
+            business=False,
+            url="https://youtu.be/lmnopqrstuv",
+            published_at="2026-10-01T12:30:00+09:00",
+        )
+        self.assertEqual(edited.status_code, 200)
+        publication = edited.json()["room"]["publication"]
+        self.assertEqual(publication["url"], "https://youtu.be/lmnopqrstuv")
+        self.assertEqual(publication["video_id"], "lmnopqrstuv")
+        self.assertIsNone(publication["confirmed_at"])
+        reloaded = self.room(self.creator, business=False).json()["room"]["publication"]
+        self.assertEqual(
+            parse_datetime(reloaded.pop("published_at")),
+            parse_datetime(publication.pop("published_at")),
+        )
+        self.assertEqual(reloaded, publication)
 
     def test_publication_metrics_from_synced_video(self):
         self.offer.progress = "LIVE"

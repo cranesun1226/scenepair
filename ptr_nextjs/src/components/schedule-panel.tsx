@@ -6,11 +6,8 @@ import { matchingApi, type Offer, type Room, type SchedulePlan } from "@/lib/mat
 import {
   SCHEDULE_ROWS,
   SCHEDULE_ACTORS,
-  monthDays,
-  moveMonth,
   planVersion,
   scheduleDateLabel,
-  scheduleDay,
   scheduleStatus,
 } from "@/lib/schedule-display";
 import { validateScheduleInput } from "@/lib/safety";
@@ -35,7 +32,11 @@ function ScheduleAgenda({
 }) {
   return (
     <ol className="schedule-agenda">
-      {SCHEDULE_ROWS.map((row) => {
+      {SCHEDULE_ROWS.filter((row) =>
+        pending
+          ? plan[row.key] || previous?.[row.key]
+          : plan[row.key] || scheduleStatus(row.key, plan[row.key], room) === "completed",
+      ).map((row) => {
         const value = plan[row.key];
         const status = pending ? "pending" : scheduleStatus(row.key, value, room);
         const changed = Boolean(previous && value !== previous[row.key]);
@@ -62,126 +63,6 @@ function ScheduleAgenda({
     </ol>
   );
 }
-function ScheduleCalendar({
-  effective,
-  pending,
-  room,
-}: {
-  effective: SchedulePlan | null;
-  pending: SchedulePlan | null;
-  room?: Room;
-}) {
-  const today = scheduleDay(new Date().toISOString());
-  const [month, setMonth] = useState(today.slice(0, 7));
-  const [selected, setSelected] = useState(today);
-  const entries = [effective, pending].flatMap((plan) =>
-    plan
-      ? SCHEDULE_ROWS.filter((row) => plan[row.key]).map((row) => ({
-          ...row,
-          value: plan[row.key]!,
-          pending: plan === pending,
-        }))
-      : [],
-  );
-  const selectedEntries = entries.filter((entry) => scheduleDay(entry.value) === selected);
-  function change(delta: number) {
-    const next = moveMonth(month, delta);
-    setMonth(next);
-    setSelected(`${next}-01`);
-  }
-  return (
-    <div className="schedule-calendar" data-form-navigation>
-      <div className="schedule-month">
-        <button
-          type="button"
-          className="chat-icon-button"
-          aria-label="이전 달"
-          onClick={() => change(-1)}
-        >
-          ‹
-        </button>
-        <strong aria-live="polite">{month.replace("-", "년 ")}월</strong>
-        <button
-          type="button"
-          className="chat-icon-button"
-          aria-label="다음 달"
-          onClick={() => change(1)}
-        >
-          ›
-        </button>
-        <button
-          type="button"
-          className="inline-action"
-          onClick={() => {
-            setMonth(today.slice(0, 7));
-            setSelected(today);
-          }}
-        >
-          오늘
-        </button>
-      </div>
-      <div className="schedule-month-grid">
-        {["일", "월", "화", "수", "목", "금", "토"].map((day) => (
-          <span key={day} className="schedule-weekday">
-            {day}
-          </span>
-        ))}
-        {monthDays(month).map((day) => {
-          const dayEntries = entries.filter((entry) => scheduleDay(entry.value) === day);
-          return (
-            <button
-              type="button"
-              key={day}
-              className={`schedule-day${day.slice(0, 7) === month ? "" : " outside"}`}
-              aria-label={`${day} · 확정 ${dayEntries.filter((e) => !e.pending).length}건 · 확인 대기 ${dayEntries.filter((e) => e.pending).length}건`}
-              aria-pressed={selected === day}
-              aria-current={day === today ? "date" : undefined}
-              onClick={() => {
-                setSelected(day);
-                setMonth(day.slice(0, 7));
-              }}
-            >
-              <span>{Number(day.slice(8))}</span>
-              <span className="schedule-day-markers">
-                {dayEntries.some((e) => !e.pending) ? <i className="effective" /> : null}
-                {dayEntries.some((e) => e.pending) ? <i className="pending" /> : null}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <p className="schedule-legend">
-        <span>
-          <i className="effective" />
-          확정 일정
-        </span>
-        <span>
-          <i className="pending" />
-          확인 대기안
-        </span>
-      </p>
-      <div className="schedule-selected" aria-live="polite">
-        <strong>{selected.replaceAll("-", ".")}</strong>
-        {selectedEntries.length ? (
-          selectedEntries.map((entry) => (
-            <p key={`${entry.key}:${entry.pending}`}>
-              <b>{entry.label}</b>
-              <span>
-                {entry.pending
-                  ? "확인 대기"
-                  : STATUS_LABELS[scheduleStatus(entry.key, entry.value, room)]}
-              </span>
-              <small>{scheduleDateLabel(entry.value)}</small>
-            </p>
-          ))
-        ) : (
-          <p className="small-muted">등록된 일정이 없습니다.</p>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export function SchedulePanel({
   offer,
   side,
@@ -203,7 +84,6 @@ export function SchedulePanel({
   const inFlight = useRef(false);
   const [proposing, setProposing] = useState(false);
   const [baseVersion, setBaseVersion] = useState(0);
-  const [view, setView] = useState({ mode: "agenda", request: revealRequest });
   const [formError, setFormError] = useState("");
   const [ackError, setAckError] = useState("");
   const [dateError, setDateError] = useState("");
@@ -238,8 +118,6 @@ export function SchedulePanel({
   const needsApproval = Boolean(pending && !pending.mine_approved && canPropose);
   const pendingKey = pending ? `${offer.id}:${pending.version}` : "";
   const reviewing = needsApproval || Boolean(pendingKey && reviewedPlan === pendingKey);
-  const mode = reviewing && view.request !== revealRequest ? "agenda" : view.mode;
-  const setMode = (mode: string) => setView({ mode, request: revealRequest });
   useEffect(() => {
     if (!revealRequest || revealedRequest.current === revealRequest) return;
     if (!needsApproval) return;
@@ -257,7 +135,7 @@ export function SchedulePanel({
         host.scrollTop += target.bottom - bounds.bottom + 16;
     });
     return () => cancelAnimationFrame(frame);
-  }, [revealRequest, needsApproval, mode]);
+  }, [revealRequest, needsApproval]);
   useEffect(() => {
     if (!pending?.mine_approved || !reviewing || !approvalOrigin.current) return;
     const frame = requestAnimationFrame(() => {
@@ -391,7 +269,7 @@ export function SchedulePanel({
         광고주 {pending.business_approved ? "확인 완료" : "확인 대기"} · 인플루언서{" "}
         {pending.creator_approved ? "확인 완료" : "확인 대기"}
       </p>
-      {mode === "agenda" ? <ScheduleAgenda plan={pending} previous={effective} pending /> : null}
+      <ScheduleAgenda plan={pending} previous={effective} pending />
       {ackError ? (
         <p className="notice" role="alert">
           {ackError}
@@ -416,23 +294,9 @@ export function SchedulePanel({
   ) : null;
   return (
     <section className="workspace-context-section collaboration-schedule">
-      <p className="small-muted">한국 시간(KST) · 양측 확인 후 기한이 확정됩니다.</p>
+      <p className="small-muted">한국 시간 · 양측 확인 후 확정</p>
       {reviewing ? pendingPanel : null}
-      <div className="schedule-view-toggle" data-form-navigation aria-label="일정 보기">
-        <button type="button" aria-pressed={mode === "agenda"} onClick={() => setMode("agenda")}>
-          타임라인
-        </button>
-        <button
-          type="button"
-          aria-pressed={mode === "calendar"}
-          onClick={() => setMode("calendar")}
-        >
-          월 달력
-        </button>
-      </div>
-      {mode === "calendar" ? (
-        <ScheduleCalendar effective={effective} pending={pending} room={room} />
-      ) : effective ? (
+      {effective ? (
         <div className="schedule-effective">
           <h4>확정 일정 v{effective.version}</h4>
           <ScheduleAgenda plan={effective} room={room} />
@@ -441,18 +305,15 @@ export function SchedulePanel({
         <p className="small-muted">아직 확정된 일정이 없습니다.</p>
       )}
       {!reviewing ? pendingPanel : null}
-      {!effective && !pending ? (
-        <p className="small-muted">단계별 기한을 제안해 함께 확인하세요.</p>
-      ) : null}
       {canPropose ? (
         <button type="button" className="button quiet" disabled={busy} onClick={openProposal}>
-          새 일정안 제안
+          일정 제안
         </button>
       ) : null}
       {proposing ? (
         <Modal
           busy={busy}
-          title="새 일정안 제안"
+          title="일정 제안"
           onClose={() => {
             setProposing(false);
             setFormError("");

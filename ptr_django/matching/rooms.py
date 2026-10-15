@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -17,6 +18,8 @@ from .constants import MAX_MESSAGES_PER_MINUTE
 from .models import (
     Brief,
     ChatArchive,
+    ChatSession,
+    ChatSessionMember,
     InquiryThread,
     MatchOffer,
     Message,
@@ -80,7 +83,17 @@ def contains_off_platform_contact(text):
 
 
 def room_parent(offer):
+    if isinstance(offer, ChatSession):
+        return {"session": offer}
     return {"inquiry" if isinstance(offer, InquiryThread) else "offer": offer}
+
+
+def message_parent(parent):
+    if isinstance(parent, ChatSession):
+        return {"session": parent}
+    from .chat_sessions import attach
+
+    return {**room_parent(parent), "session": attach(parent)}
 
 
 def room_open(offer):
@@ -95,6 +108,8 @@ def room_open(offer):
 
 def conversation_open(offer):
     """업무 종료는 유지하고, 명시적 중단 없는 정상 지급 완료에만 후속 대화를 허용한다."""
+    if isinstance(offer, ChatSession):
+        return offer.first.is_active and offer.second.is_active
     if room_open(offer):
         return True
     if isinstance(offer, InquiryThread):
@@ -115,6 +130,8 @@ def conversation_open(offer):
 
 def send_block_reason(offer, side):
     """입력창 안내와 실제 발신 검증이 같은 규칙을 사용한다."""
+    if isinstance(offer, ChatSession):
+        return "" if conversation_open(offer) else "현재 대화를 보낼 수 없습니다."
     if not conversation_open(offer):
         return "종료된 협업입니다. 대화 내용은 기록으로 보관됩니다."
     if isinstance(offer, InquiryThread):
@@ -135,6 +152,16 @@ def send_block_reason(offer, side):
 
 
 def counterparts(offer):
+    if isinstance(offer, ChatSession):
+        from .models import BusinessAccount
+
+        return [
+            (
+                member,
+                "business" if BusinessAccount.objects.filter(user=member).exists() else "creator",
+            )
+            for member in (offer.first, offer.second)
+        ]
     business = offer.advertiser.linked_business
     result = [(offer.channel.user, "creator")]
     if business and business.verified and business.user.is_active:
@@ -150,7 +177,7 @@ def notify_room(offer, exclude=None, text="협업 대화에 새 소식이 있습
             user,
             surface,
             text,
-            target=f"{'inquiry' if isinstance(offer, InquiryThread) else 'offer'}:{offer.pk}",
+            target=f"{'session' if isinstance(offer, ChatSession) else 'inquiry' if isinstance(offer, InquiryThread) else 'offer'}:{offer.pk}",
         )
 
 
@@ -193,7 +220,7 @@ def post_message(offer, author, side, text, client_key="", files=None, reply_to=
         # 세이브포인트로 제한해 상위 원자 블록 안에서도 중복 재시도를 안전하게 되돌린다.
         with transaction.atomic():
             message = Message.objects.create(
-                **room_parent(offer),
+                **message_parent(offer),
                 author=author,
                 side=side,
                 kind=Message.Kind.TEXT,
@@ -220,10 +247,15 @@ def post_message(offer, author, side, text, client_key="", files=None, reply_to=
         if author.pk != offer.started_by_id and offer.replied_at is None:
             offer.replied_at = timezone.now()
         offer.save(update_fields=["replied_at", "updated_at"])
-    elif side == "business" and offer.responded_at is None:
+    elif not isinstance(offer, ChatSession) and side == "business" and offer.responded_at is None:
         offer.responded_at = timezone.now()
         offer.save(update_fields=["responded_at", "updated_at"])
-    ChatArchive.objects.filter(**room_parent(offer)).exclude(user=author, surface=side).delete()
+    if message.session_id:
+        ChatSessionMember.objects.filter(session_id=message.session_id).exclude(user=author).update(
+            archived=False
+        )
+    if not isinstance(offer, ChatSession):
+        ChatArchive.objects.filter(**room_parent(offer)).exclude(user=author, surface=side).delete()
     notify_room(offer, exclude=author, text="협업 대화에 새 메시지가 도착했습니다.")
     return message, True
 
@@ -279,7 +311,7 @@ def store_prepared_file(offer, user, prepared):
     if offer.files.count() >= 100:
         raise ValidationError("협업방당 첨부 자료는 100개까지 보관합니다.")
     return RoomFile.objects.create(
-        **room_parent(offer),
+        **message_parent(offer),
         uploader=user,
         **prepared,
     )
@@ -287,6 +319,11 @@ def store_prepared_file(offer, user, prepared):
 
 def file_data(item):
     return {"id": str(item.pk), "filename": item.filename, "size": item.size}
+
+
+def downloadable_file(offer, user, file_id):
+    """참여 권한을 확인한 방에서 전송 전 첨부는 작성자에게만 공개한다."""
+    return offer.files.filter(Q(uploader=user) | Q(message__isnull=False)).get(pk=file_id)
 
 
 def attach_files(offer, user, file_ids):
@@ -312,7 +349,7 @@ def attach_files(offer, user, file_ids):
 def record(offer, text, payload=None):
     """수정·확인 같은 진행 이력을 시스템 메시지로 남긴다."""
     message = Message.objects.create(
-        offer=offer,
+        **message_parent(offer),
         side="operator",
         kind=Message.Kind.SYSTEM,
         text=text,
@@ -325,7 +362,7 @@ def record(offer, text, payload=None):
 def card(offer, author, side, card_type, text, payload=None):
     """가이드·제출물·승인처럼 액션이 붙는 카드를 대화에 남긴다."""
     message = Message.objects.create(
-        offer=offer,
+        **message_parent(offer),
         author=author,
         side=side,
         kind=Message.Kind.CARD,
@@ -662,6 +699,8 @@ def report_live(offer, user, side, data):
             "video_id": video_id,
         },
     )
+    # get_offer()가 미리 읽은 역방향 관계도 새 저장 결과로 갱신한다.
+    offer.publication = publication
     if previous is not None and previous != video_id:
         # 다른 영상으로 교체되면 이전 집계를 폐기한다.
         publication.metrics, publication.metrics_at = {}, None
@@ -869,6 +908,11 @@ def unread_count(offer, user):
 def message_data(message, user):
     return {
         "id": message.pk,
+        "context_thread": f"offer:{message.offer_id}"
+        if message.offer_id
+        else f"inquiry:{message.inquiry_id}"
+        if message.inquiry_id
+        else None,
         "reply_to": (
             {
                 "id": message.reply_to_id,
@@ -876,8 +920,14 @@ def message_data(message, user):
                 "text": message.reply_to.text[:160] or "첨부 자료",
             }
             if message.reply_to_id
-            and message.reply_to.offer_id == message.offer_id
-            and message.reply_to.inquiry_id == message.inquiry_id
+            and (
+                (message.session_id and message.reply_to.session_id == message.session_id)
+                or (
+                    (message.offer_id is not None or message.inquiry_id is not None)
+                    and message.reply_to.offer_id == message.offer_id
+                    and message.reply_to.inquiry_id == message.inquiry_id
+                )
+            )
             and message.reply_to.kind == "TEXT"
             else None
         ),

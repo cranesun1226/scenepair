@@ -10,6 +10,8 @@ const paths = {
       <path d="m10 14 5-5" />
     </>
   ),
+  trash: <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />,
+  restore: <path d="M3 10a9 9 0 1 1 2 9M3 4v6h6M12 7v5l3 2" />,
   close: <path d="m6 6 12 12M6 18 18 6" />,
   back: <path d="m14 5-7 7 7 7M7 12h14" />,
   down: <path d="M12 4v16m-6-6 6 6 6-6" />,

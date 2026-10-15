@@ -270,15 +270,6 @@ export function ChatComposer({
               {pasteError}
             </p>
           ) : null}
-          {text || files.length || pending ? (
-            <details className="chat-draft-help">
-              <summary>미전송 초안 안내</summary>
-              <p>
-                방을 옮겨도 이 콘솔에서 초안을 유지합니다. 새로고침하거나 콘솔을 떠나면 사라집니다.
-                모바일에서 앱이나 브라우저를 강제 종료하면 안내 없이 사라질 수 있습니다.
-              </p>
-            </details>
-          ) : null}
         </>
       )}
     </div>

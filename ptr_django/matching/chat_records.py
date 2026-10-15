@@ -25,6 +25,10 @@ def parent_for(request, side, thread, *, lock=False):
     from .views import get_offer
 
     kind, key = str(thread).split(":", 1)
+    if kind == "session":
+        from .chat_sessions import get_session
+
+        return get_session(request.user, key, lock=lock)
     if kind == "offer":
         return get_offer(request, key, side, lock=lock)
     if kind == "inquiry":
@@ -166,6 +170,7 @@ def records_view(side):
                         "url": url,
                         "message_id": key if source == "message" else None,
                         "submission_id": key if source == "submission" else None,
+                        "thread": f"offer:{row.offer_id}" if source == "submission" else None,
                         "side": row.side if source == "message" else "creator",
                         "created_at": date,
                         "source": source,

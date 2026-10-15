@@ -121,7 +121,7 @@ for (const side of ["creator", "business"] as const) {
     await trigger.click();
     await expect(panel).toBeVisible();
     await expect(panel.getByRole("heading", { name: "협업 요약" })).toBeVisible();
-    await expect(panel.locator("summary").filter({ hasText: "작업 도구·상세 기록" })).toBeVisible();
+    await expect(panel.locator("summary").filter({ hasText: "진행 기록" })).toBeVisible();
     await expect(panel.locator(".stepper")).not.toBeVisible();
     await expect(page.locator(".chat-detail-panel[open]")).toHaveCount(1);
     await expect(page.getByRole("menuitem", { name: "제작물·진행 기록" })).toHaveCount(0);

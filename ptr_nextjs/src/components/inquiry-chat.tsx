@@ -4,7 +4,7 @@ import { startVisibleRefresh } from "@/lib/refresh-loop";
 import { ChatRoomLoading } from "./console-loading";
 import { createResizeObserver } from "./resize-observer";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, channelTitle, type Channel } from "@/lib/creator-api";
 import {
   matchingApi,
@@ -29,12 +29,14 @@ import { ChatDetailPanel } from "./chat-detail-panel";
 import { EndingConfirmation } from "./ending-confirmation";
 import { ChatIcon } from "./chat-icon";
 import { DiscoveryAvatar } from "./discovery-shared";
-import { ReportButton } from "./safety-report";
-import { DisclosureSummary, Select } from "./ui";
+import { Select } from "./ui";
 import { ProposalForm } from "./proposal-form";
 import type { RoomDraft } from "./collab-room";
 
 type Props = {
+  contextHeader?: ReactNode;
+  externalContextOpen?: boolean;
+  onContextClose?: () => void;
   side: "business" | "creator";
   csrf: string;
   inquiryId?: string;
@@ -48,6 +50,9 @@ type Props = {
 };
 
 export function InquiryChat({
+  contextHeader,
+  externalContextOpen,
+  onContextClose,
   side,
   csrf,
   inquiryId,
@@ -68,6 +73,8 @@ export function InquiryChat({
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
   const [reply, setReply] = useState<ReplyQuote | null>(draft?.reply || null);
   const records = useRef<RecordActions | null>(null);
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyGap, setHistoryGap] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -81,7 +88,7 @@ export function InquiryChat({
   const [confirmClose, setConfirmClose] = useState(false);
   const closing = useRef(false);
   const [closeLocked, setCloseLocked] = useState(false);
-  const [termsOpen, setTermsOpen] = useState(true);
+  const [panelView, setPanelView] = useState<"" | "terms">("");
   const [askFirst, setAskFirst] = useState(false);
   const [hasNew, setHasNew] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
@@ -196,6 +203,13 @@ export function InquiryChat({
           }
           const nextRoom = result.room!;
           const previous = roomRef.current;
+          if (
+            !before &&
+            previous &&
+            !nearBottom.current &&
+            nextRoom.messages.some((message) => !message.mine && message.id > previous.last_id)
+          )
+            setHasNew(true);
           if (!previous) {
             initialRead.current = nextRoom.last_read;
             marked.current = nextRoom.last_read;
@@ -262,13 +276,17 @@ export function InquiryChat({
     };
   }, [inquiryId, load, retry]);
   async function loadOlder(before: number) {
-    olderRequest.current?.abort();
+    if (olderRequest.current || loading.current) return;
     const controller = new AbortController();
     olderRequest.current = controller;
+    setLoadingOlder(true);
     try {
       await load(before, controller.signal);
     } catch (error) {
       if (!controller.signal.aborted && active.current) setError((error as Error).message);
+    } finally {
+      if (olderRequest.current === controller) olderRequest.current = undefined;
+      if (active.current) setLoadingOlder(false);
     }
   }
 
@@ -312,7 +330,7 @@ export function InquiryChat({
     } else if (nearBottom.current) {
       node.scrollTop = node.scrollHeight;
       setHasNew(false);
-    } else setHasNew(true);
+    }
     markRead();
   }, [room?.messages.length, markRead]);
   useEffect(() => {
@@ -501,7 +519,13 @@ export function InquiryChat({
   if (!context)
     return (
       <>
-        <ChatDetailPanel open={false} title="협업 관리" onClose={() => setPanel(false)} autosave>
+        <ChatDetailPanel
+          className="chat-detail-panel--workspace"
+          open={false}
+          title="협업 관리"
+          onClose={() => setPanel(false)}
+          autosave
+        >
           <section className="management-section">
             <h3>{error ? "협업 정보를 불러오지 못했습니다" : "협업 정보 확인 중"}</h3>
             <p className="small-muted">
@@ -537,7 +561,13 @@ export function InquiryChat({
     (item) => !item.mine && item.id > initialRead.current,
   )?.id;
   const preparingPanel = (
-    <ChatDetailPanel open={panel} title="협업 관리" onClose={() => setPanel(false)} autosave>
+    <ChatDetailPanel
+      className="chat-detail-panel--workspace"
+      open={panel}
+      title="협업 관리"
+      onClose={() => setPanel(false)}
+      autosave
+    >
       <section className="management-section">
         <h3>{askFirst ? "새 문의" : "제안 준비"}</h3>
         <dl className="detail-list">
@@ -604,6 +634,38 @@ export function InquiryChat({
         </section>
       </>
     );
+  const conversationTools =
+    inquiryId && room?.record_tools ? (
+      <ChatRecords
+        thread={"inquiry:" + inquiryId}
+        prefix={prefix}
+        csrf={csrf}
+        fileHref={(id) => `/api/${endpoint}files/${id}/`}
+        actionRef={records}
+        onOpenChange={setRecordsOpen}
+        onJump={(messages, id, hasOlder) => {
+          const current = roomRef.current;
+          if (!current) return;
+          nearBottom.current = false;
+          const window = mergeMessageWindow(current.messages, messages, historyGap);
+          setHistoryGap(window.gapAfter);
+          const next = {
+            ...current,
+            messages: window.messages,
+            has_more: hasOlder || current.has_more,
+          };
+          roomRef.current = next;
+          setRoom(next);
+          requestAnimationFrame(() => {
+            // A newly opened task owns focus; a completed quote jump must not steal it.
+            if (document.querySelector(".chat-detail-panel--task[open]")) return;
+            const node = scroll.current?.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+            node?.scrollIntoView({ block: "center" });
+            node?.focus({ preventScroll: true });
+          });
+        }}
+      />
+    ) : null;
   return (
     <>
       <div className="chat-main-header inquiry-header">
@@ -629,23 +691,20 @@ export function InquiryChat({
             <strong>
               {name} {external ? "↗" : ""}
             </strong>
-            <small>
-              {[
-                context.ppl_type_label || "협업 문의",
-                side === "creator" ? context.channel_title : "",
-                inquiryId ? (inquiry?.open ? "문의 중" : "문의 종료") : "새 문의",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </small>
           </span>
         </a>
+        {conversationTools}
         {
           <button
             className="button quiet chat-info-button context-panel-trigger context-mobile-only"
             aria-label="협업 관리"
             aria-expanded={panel}
-            onClick={() => guardNavigation(() => setPanel((previous) => !previous))}
+            onClick={() =>
+              guardNavigation(() => {
+                records.current?.close();
+                setPanel((previous) => !previous);
+              })
+            }
           >
             <ChatIcon name="info" />
             <span>협업 관리</span>
@@ -654,53 +713,6 @@ export function InquiryChat({
       </div>
       <section className="collab-room chat-room inquiry-room" aria-label="채팅방">
         <div className="chat-conversation">
-          {inquiryId && room?.record_tools ? (
-            <ChatRecords
-              thread={"inquiry:" + inquiryId}
-              prefix={prefix}
-              csrf={csrf}
-              fileHref={(id) => `/api/${endpoint}files/${id}/`}
-              actionRef={records}
-              archive={
-                room.personal_archive
-                  ? {
-                      archived: !!room.archived,
-                      canArchive: !room.open,
-                      onChanged: (archived) => {
-                        accessEpoch.current++;
-                        const current = roomRef.current;
-                        if (current) {
-                          const next = { ...current, archived };
-                          roomRef.current = next;
-                          setRoom(next);
-                        }
-                      },
-                    }
-                  : undefined
-              }
-              onJump={(messages, id, hasOlder) => {
-                const current = roomRef.current;
-                if (!current) return;
-                nearBottom.current = false;
-                const window = mergeMessageWindow(current.messages, messages, historyGap);
-                setHistoryGap(window.gapAfter);
-                const next = {
-                  ...current,
-                  messages: window.messages,
-                  has_more: hasOlder || current.has_more,
-                };
-                roomRef.current = next;
-                setRoom(next);
-                requestAnimationFrame(() => {
-                  const node = scroll.current?.querySelector<HTMLElement>(
-                    `[data-message-id="${id}"]`,
-                  );
-                  node?.scrollIntoView({ block: "center" });
-                  node?.focus({ preventScroll: true });
-                });
-              }}
-            />
-          ) : null}
           {error ? (
             <p className="notice chat-error" role="alert">
               {error}
@@ -726,11 +738,12 @@ export function InquiryChat({
               <button
                 className="room-older"
                 type="button"
+                disabled={loadingOlder}
                 onClick={() => void loadOlder(room.messages[0].id)}
               >
-                이전 메시지 더 보기
+                {loadingOlder ? "이전 메시지를 불러오는 중…" : "이전 메시지 더 보기"}
               </button>
-            ) : (
+            ) : !room?.messages.length ? (
               <section className="inquiry-context">
                 <span className="discovery-type">{context.ppl_type_label || "협업 문의"}</span>
                 <h3>{"가볍게 대화를 시작하세요"}</h3>
@@ -755,7 +768,7 @@ export function InquiryChat({
                   />
                 ) : null}
               </section>
-            )}
+            ) : null}
             {room?.messages.map((message, index) => (
               <div
                 className="chat-entry"
@@ -814,14 +827,18 @@ export function InquiryChat({
               <ChatIcon name="down" />새 메시지
             </button>
           ) : null}
+          <span className="sr-only" role="status">
+            {hasNew ? "새 메시지가 도착했습니다. 새 메시지 버튼으로 이동할 수 있습니다." : ""}
+          </span>
           {inquiry?.open ? (
             <div className="inquiry-terms-action context-mobile-only">
               <button
                 className="inline-action"
                 onClick={() =>
                   guardNavigation(() => {
+                    records.current?.close();
                     setPanel(true);
-                    setTermsOpen(true);
+                    setPanelView("terms");
                   })
                 }
               >
@@ -865,57 +882,73 @@ export function InquiryChat({
         </div>
         {!inquiryId ? (
           preparingPanel
-        ) : (
-          <ChatDetailPanel open={panel} title="협업 관리" onClose={() => setPanel(false)}>
-            <section className="management-section">
-              <h3>문의 요약</h3>
-              <dl className="detail-list">
-                <div>
-                  <dt>상대</dt>
-                  <dd>{name}</dd>
-                </div>
-                <div>
-                  <dt>진행 단계</dt>
-                  <dd>{inquiry?.open ? "문의·조건 협의" : "종료"}</dd>
-                </div>
-              </dl>
-            </section>
-            {inquiry?.open ? (
-              <details
-                className="management-section"
-                open={termsOpen}
-                onToggle={(event) => setTermsOpen(event.currentTarget.open)}
-              >
-                <DisclosureSummary>협업 조건 정리</DisclosureSummary>
-                <InquiryTerms
-                  inquiry={inquiry}
-                  side={side}
-                  csrf={csrf}
-                  onChanged={onChanged}
-                  onOpenThread={onOpenThread}
-                />
-              </details>
+        ) : !recordsOpen ? (
+          <ChatDetailPanel
+            className="chat-detail-panel--workspace"
+            open={panel || !!panelView || externalContextOpen}
+            title={panelView === "terms" ? "협업 조건 제안" : "협업 관리"}
+            presentation={panelView ? "task" : "summary"}
+            backLabel={panelView ? "협업 정보로 돌아가기" : undefined}
+            formKey={`${inquiryId}:${panelView}`}
+            protectForm={panelView !== "terms"}
+            onClose={() => {
+              if (!panelView) {
+                setPanel(false);
+                onContextClose?.();
+              }
+              setPanelView("");
+            }}
+          >
+            {contextHeader}
+            {!panelView ? (
+              <>
+                <section className="management-section">
+                  <h3>{inquiry?.open ? "문의·조건 협의" : "종료된 문의"}</h3>
+                  {inquiry?.open ? (
+                    <>
+                      <p className="small-muted">
+                        보수와 제작 조건을 정했다면 상대에게 제안하세요.
+                      </p>
+                      <button
+                        type="button"
+                        className="button primary"
+                        onClick={() => setPanelView("terms")}
+                      >
+                        협업 조건 제안
+                      </button>
+                      {!closeLocked ? (
+                        <button
+                          type="button"
+                          className="button quiet inquiry-end-action"
+                          disabled={sending}
+                          onClick={() =>
+                            guardNavigation(() => {
+                              setError("");
+                              setConfirmClose(true);
+                            })
+                          }
+                        >
+                          문의 종료
+                        </button>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="small-muted">대화와 공유한 자료는 계속 확인할 수 있습니다.</p>
+                  )}
+                </section>
+              </>
             ) : null}
-            {inquiryId ? (
-              <section className="management-section">
-                <h3>문의·신고</h3>
-                <ReportButton inquiryId={inquiryId} side={side} csrf={csrf} />
-                {inquiry?.open ? (
-                  <button
-                    className="button quiet"
-                    disabled={sending || closeLocked}
-                    onClick={() => {
-                      setError("");
-                      setConfirmClose(true);
-                    }}
-                  >
-                    문의 종료
-                  </button>
-                ) : null}
-              </section>
+            {panelView === "terms" && inquiry?.open ? (
+              <InquiryTerms
+                inquiry={inquiry}
+                side={side}
+                csrf={csrf}
+                onChanged={onChanged}
+                onOpenThread={onOpenThread}
+              />
             ) : null}
           </ChatDetailPanel>
-        )}
+        ) : null}
       </section>
       {confirmClose ? (
         <EndingConfirmation

@@ -1,10 +1,6 @@
 "use client";
 
-import { SidebarSectionHeading } from "./sidebar-section-heading";
-import { ChatHomeTabs } from "./chat-home-tabs";
-import { ConsolePageHeader } from "./console-page-header";
-
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { type Channel } from "@/lib/creator-api";
 import {
@@ -14,38 +10,45 @@ import {
   type Offer,
   type Room,
 } from "@/lib/matching-api";
-import { timeAgo, type ChatSectionKey } from "@/lib/thread-format";
+import { timeAgo } from "@/lib/thread-format";
 import type { CollabRoomActions } from "./collab-room";
 const OfferContextPanel = dynamic(
   () => import("./offer-context-panel").then((m) => m.OfferContextPanel),
   { loading: OfferContextLoading },
 );
 const CollabRoom = dynamic(() => import("./collab-room").then((m) => m.CollabRoom), {
-  loading: ChatRoomLoading,
+  loading: () => <ChatRoomLoading />,
 });
 import type { RoomItem } from "@/lib/chat-summary";
-import { useWorkspaceView, type ChatWorkspace, type WorkspaceGroup } from "./use-chat-workspace";
+import { useWorkspaceView, type ChatWorkspace } from "./use-chat-workspace";
 export { useChatWorkspace } from "./use-chat-workspace";
-import { SectionHeader } from "./ui";
 import { IdentityAvatar } from "./identity-avatar";
 import { guardChatNavigation as guardNavigation } from "./use-unsaved-changes";
 import { submissionAction, threadIdentity } from "@/lib/chat-presentation";
-import { OfferFeeSummary } from "./offer-fee-summary";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
 import {
   ChatRoomLoading,
+  ChatSessionLoading,
   ChatSidebarRowsLoading,
   ChatTaskRowsLoading,
   OfferContextLoading,
 } from "./console-loading";
 import { ContextPanel } from "./chat-detail-panel";
+import { ChatInboxPanel } from "./chat-inbox-panel";
+import { LoadingCount } from "./loading-state";
+import { ChatDirectTabs } from "./chat-direct-tabs";
 import { ChatIcon } from "./chat-icon";
+import { ChatListArchive, ChatArchiveFeedback } from "./chat-list-archive";
 import { ChatMenu } from "./chat-menu";
 import { usePanelPerformance } from "./use-panel-performance";
 import { THREAD_EVENT, notifyThreadChange, useThreadId } from "./use-url-tab";
 
 const InquiryChat = dynamic(() => import("./inquiry-chat").then((module) => module.InquiryChat), {
-  loading: ChatRoomLoading,
+  loading: () => <ChatRoomLoading />,
+});
+
+const SessionChat = dynamic(() => import("./session-chat").then((module) => module.SessionChat), {
+  loading: () => <ChatSessionLoading />,
 });
 
 type Side = "business" | "creator";
@@ -67,24 +70,25 @@ function NextActionCard({
   disabled?: boolean;
 }) {
   const mine = action.actor === side;
+  if (action.actor === "none") return null;
   return (
-    <div className={`workspace-next-action${mine ? " mine" : ""}`}>
+    <div className={`workspace-next-action${mine ? " mine" : " waiting"}`}>
       <div>
         <span className="workspace-next-caption">
-          {action.actor === "none" ? "협업 기록" : mine ? "다음 할 일" : "진행 대기"}
+          {mine ? "다음 할 일" : `${ACTORS[action.actor]} 응답 대기`}
         </span>
         {mine ? null : <strong>{action.label}</strong>}
-        <small>
-          {action.actor === "none"
-            ? "종료된 협업의 기록을 확인할 수 있어요"
-            : ACTORS[action.actor] + " 담당"}
-          {action.due_at
-            ? " · " +
-              (action.due_label || "기한") +
-              " · " +
-              new Date(action.due_at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })
-            : ""}
-        </small>
+        {action.due_at ? (
+          <small>
+            {action.due_label || "기한"} ·{" "}
+            <time dateTime={action.due_at}>
+              {new Date(action.due_at).toLocaleDateString("ko-KR", {
+                month: "long",
+                day: "numeric",
+              })}
+            </time>
+          </small>
+        ) : null}
       </div>
       {mine ? (
         <button
@@ -103,22 +107,32 @@ function NextActionCard({
   );
 }
 
-/** 패널 행. 본문 버튼과 핀 버튼을 형제로 둬 중첩 버튼을 피한다. */
+function roomSubtitle(item: RoomItem) {
+  const parts = (item.subtitle || "").split(" · ");
+  const half = parts.length / 2;
+  const subtitle =
+    Number.isInteger(half) && parts.slice(0, half).join(" · ") === parts.slice(half).join(" · ")
+      ? parts.slice(0, half).join(" · ")
+      : item.subtitle;
+  return subtitle === item.title ? "" : subtitle;
+}
+
 function RoomRow({
   item,
   selected,
-  pinned,
   onOpen,
-  onTogglePin,
+  onArchive,
+  showSubtitle,
 }: {
+  showSubtitle: boolean;
   item: RoomItem;
   selected: boolean;
-  pinned: boolean;
   onOpen: (item: RoomItem) => void;
-  onTogglePin: (id: string) => void;
+  onArchive: (id: string, archived: boolean) => Promise<void>;
 }) {
+  const subtitle = showSubtitle ? roomSubtitle(item) : "";
   return (
-    <div className={`workspace-room-row${selected ? " selected" : ""}`}>
+    <div className={`workspace-room-row chat-direct-row${selected ? " selected" : ""}`}>
       <button
         type="button"
         className="workspace-room-item"
@@ -134,135 +148,22 @@ function RoomRow({
           company={item.company}
         />
         <span className="workspace-room-copy">
-          <strong className="workspace-room-title">{item.title}</strong>
-          <span className="workspace-room-partner">
-            <span>{item.subtitle}</span>
+          <span className="chat-direct-title">
+            <strong className="workspace-room-title">{item.title}</strong>
             <time dateTime={item.lastAt || undefined}>{timeAgo(item.lastAt)}</time>
           </span>
-          <small className="workspace-room-preview">{item.lastText}</small>
-          <span className="workspace-room-detail">
-            <span className="workspace-room-stage">
-              {item.section === "history" ? item.result || "종료" : item.stage}
-            </span>
-            {item.dDayLabel ? (
-              <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>
-                {item.action.due_label || "기한"} · {item.dDayLabel}
-              </span>
-            ) : null}
-            {item.mine ? (
-              <span className="workspace-room-action" title={item.action.label}>
-                내 할 일
-              </span>
-            ) : null}
+          {subtitle ? <span className="chat-direct-subtitle">{subtitle}</span> : null}
+          <span className="chat-direct-preview">
+            <span>{item.lastText || "대화를 시작해 보세요."}</span>
             {item.unread ? (
               <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>
-                {item.unread > 9 ? "9+" : item.unread}
+                {item.unread > 99 ? "99+" : item.unread}
               </b>
             ) : null}
           </span>
         </span>
       </button>
-      <button
-        type="button"
-        className="chat-pin"
-        aria-pressed={pinned}
-        aria-label={`${pinned ? "고정 해제" : "고정하기"}: ${threadIdentity(item)}`}
-        onClick={() => onTogglePin(item.id)}
-      >
-        <PinIcon />
-      </button>
-    </div>
-  );
-}
-
-function PinIcon() {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M9 4h6l1 7 3 3v2H5v-2l3-3Z" />
-      <path d="M12 16v5" />
-    </svg>
-  );
-}
-
-/** 버튼식 접힘 섹션. 네이티브 details 마커의 엔진별 편차를 피한다. */
-function RoomSection({
-  title,
-  items,
-  count = items.length,
-  hasMore = false,
-  loading = false,
-  currentId,
-  limit,
-  open,
-  emptyText,
-  separator = false,
-  history = false,
-  keepEmpty = false,
-  pinnedIds,
-  onOpen,
-  onTogglePin,
-  onToggle,
-  onMore,
-}: {
-  title: string;
-  items: RoomItem[];
-  count?: number;
-  hasMore?: boolean;
-  loading?: boolean;
-  currentId: string;
-  limit: number;
-  open: boolean;
-  emptyText?: string;
-  separator?: boolean;
-  history?: boolean;
-  keepEmpty?: boolean;
-  pinnedIds: string[];
-  onOpen: (item: RoomItem) => void;
-  onTogglePin: (id: string) => void;
-  onToggle: () => void;
-  onMore: () => void;
-}) {
-  if (!count && !emptyText && !keepEmpty) return null;
-  const visible = items.slice(0, limit);
-  return (
-    <div
-      className={`workspace-section${separator ? " workspace-section-separated" : ""}${history ? " workspace-history" : ""}`}
-    >
-      <SidebarSectionHeading title={title} count={count} open={open} onToggle={onToggle} />
-      {count ? (
-        open ? (
-          <>
-            {loading && !items.length ? <p role="status">대화를 불러오고 있습니다…</p> : null}
-            {visible.map((item) => (
-              <RoomRow
-                key={item.id}
-                item={item}
-                selected={currentId === item.id}
-                pinned={pinnedIds.includes(item.id)}
-                onOpen={onOpen}
-                onTogglePin={onTogglePin}
-              />
-            ))}
-            {visible.length < items.length || hasMore ? (
-              <button type="button" disabled={loading} className="button quiet" onClick={onMore}>
-                더 보기 ({visible.length}/{count})
-              </button>
-            ) : null}
-          </>
-        ) : null
-      ) : (
-        <p className="workspace-list-empty">{emptyText}</p>
-      )}
+      <ChatListArchive item={item} onChange={onArchive} />
     </div>
   );
 }
@@ -270,13 +171,11 @@ function RoomSection({
 function OfferRoomHeader({
   offer,
   side,
-  stage,
   contextOpen,
   onToggleContext,
 }: {
   offer: Offer;
   side: Side;
-  stage: string;
   contextOpen: boolean;
   onToggleContext: () => void;
 }) {
@@ -302,10 +201,6 @@ function OfferRoomHeader({
             name
           )}
         </strong>
-        <small>
-          {side === "creator" ? `${offer.channel_title} · ` : ""}
-          {offer.collaboration.product_name || offer.ppl_type_label || "협업 제안"} · {stage}
-        </small>
       </span>
       <button
         type="button"
@@ -326,15 +221,6 @@ function OfferRoomHeader({
 
 export { useThreadId } from "./use-url-tab";
 
-const SECTION_TITLES: Record<ChatSectionKey, string> = {
-  active: "진행 중",
-  before: "진행 전",
-  history: "완료·종료",
-};
-const PINNED_TITLE = "고정됨";
-const SECTION_PAGE_SIZE = 20;
-const BOARD_SECTIONS: ChatSectionKey[] = ["before", "active", "history"];
-
 function useInteractive() {
   const [interactive, setInteractive] = useState(false);
   useEffect(() => {
@@ -353,103 +239,37 @@ export function ChatPanelList({
   onOpenThread: (id: string) => void;
 }) {
   const interactive = useInteractive();
-  const [query, setQuery] = workspace.overviewControls.query;
-  const [limits, setLimits] = useState<Record<string, number>>({
-    pinned: SECTION_PAGE_SIZE,
-    active: SECTION_PAGE_SIZE,
-    before: SECTION_PAGE_SIZE,
-    history: SECTION_PAGE_SIZE,
-  });
-  const { pinnedIds, pinError, togglePin } = workspace;
-  const searchRef = useRef<HTMLInputElement>(null);
-  /** Escape 판정용 검색어. 신뢰할 수 있는 Escape는 DOM 값을 먼저 비우므로 상태 대신 본다. */
-  const queryRef = useRef("");
-  const normalized = query.trim().toLowerCase();
-  const view = useWorkspaceView(workspace, "sidebar", normalized);
-  const sections = useMemo(
-    () => ({
-      pinned: view.groups.pinned?.items || [],
-      active: view.groups.active?.items || [],
-      before: view.groups.before?.items || [],
-      history: view.groups.history?.items || [],
-    }),
-    [view.groups],
-  );
-  const [fold, setFold] = useState<Record<string, boolean>>({
-    pinned: true,
-    active: true,
-    before: true,
-    history: false,
-  });
-
-  function toggleFold(section: string) {
-    if (!fold[section] && !view.groups[section as WorkspaceGroup])
-      void workspace.load("sidebar", section as WorkspaceGroup).catch(() => {});
-    setFold((previous) => ({ ...previous, [section]: !previous[section] }));
-  }
-
-  useEffect(() => {
-    function onEscapeCapture(event: KeyboardEvent) {
-      // 검색어 삭제가 드로어 닫기보다 우선이다. 같은 문서의 드로어 트랩이
-      // 버블 단계에 있어 캡처에서 먼저 가로채고 쿼리도 여기서 지운다.
-      if (event.key === "Escape" && event.target === searchRef.current && queryRef.current) {
-        event.stopPropagation();
-        queryRef.current = "";
-        setQuery("");
-      }
-    }
-    document.addEventListener("keydown", onEscapeCapture, true);
-    return () => document.removeEventListener("keydown", onEscapeCapture, true);
-  }, [setQuery]);
-
-  function more(section: string) {
-    if (limits[section] >= sections[section as keyof typeof sections].length)
-      void workspace.load("sidebar", section as WorkspaceGroup, true).catch(() => {});
-    setLimits((previous) => ({
-      ...previous,
-      [section]: (previous[section] || SECTION_PAGE_SIZE) + SECTION_PAGE_SIZE,
-    }));
-  }
-  // 딥링크 등으로 제한 밖 방이 선택되면 해당 섹션을 펼쳐 선택을 보이게 한다.
-  useEffect(() => {
-    if (!currentId) return;
-    for (const [section, rows] of Object.entries(sections)) {
-      const index = rows.findIndex((item) => item.id === currentId);
-      if (index < 0) continue;
-      if (index >= (limits[section] || SECTION_PAGE_SIZE)) {
-        setLimits((previous) => ({ ...previous, [section]: index + 1 }));
-      }
-      setFold((previous) => (previous[section] ? previous : { ...previous, [section]: true }));
-    }
-  }, [currentId, sections, limits]);
-  const open = (item: RoomItem) => onOpenThread(item.id);
-  const searching = normalized !== "";
+  const [query, setQuery] = useState("");
+  const view = useWorkspaceView(workspace, "sidebar", query.trim());
+  const page = view.groups.queue;
+  const rows = page?.items || [];
   return (
-    <section className="chat-panel ph-no-capture" aria-label="채팅 목록">
+    <section className="chat-panel ph-no-capture chat-direct-list" aria-label="채팅 목록">
       {workspace.draftDialog}
+      <h2 className="chat-direct-list-title">
+        최근 대화{" "}
+        <span>
+          {view.countsReady || view.ready ? (view.counts.queue ?? rows.length) : <LoadingCount />}
+        </span>
+      </h2>
       <div className="chat-search">
         <ChatIcon name="search" />
         <input
           disabled={!interactive}
-          ref={searchRef}
           type="search"
-          role="searchbox"
           aria-label="상대·협업 찾기"
-          aria-keyshortcuts="Control+k Meta+k"
           placeholder="상대·협업 찾기"
-          autoComplete="off"
           value={query}
-          onChange={(event) => {
-            queryRef.current = event.target.value;
-            setQuery(event.target.value);
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && query) {
+              event.stopPropagation();
+              setQuery("");
+            }
           }}
         />
       </div>
-      {pinError ? (
-        <p className="workspace-list-error" role="alert">
-          {pinError}
-        </p>
-      ) : null}
+      <ChatArchiveFeedback workspace={workspace} />
       {view.error ? (
         <p role="alert">
           {view.error}{" "}
@@ -461,171 +281,105 @@ export function ChatPanelList({
           </button>
         </p>
       ) : null}
-      {!view.ready && !view.error ? (
-        <ChatSidebarRowsLoading pinned={pinnedIds.length > 0} fold={fold} />
-      ) : null}
-      {view.ready ? (
-        <>
-          <RoomSection
-            title={PINNED_TITLE}
-            items={sections.pinned}
-            count={view.counts.pinned || 0}
-            hasMore={!!view.groups.pinned?.next_cursor}
-            loading={view.loading}
-            currentId={currentId}
-            limit={limits.pinned}
-            open={fold.pinned || searching}
-            pinnedIds={pinnedIds}
-            onOpen={open}
-            onTogglePin={togglePin}
-            onToggle={() => toggleFold("pinned")}
-            onMore={() => more("pinned")}
-          />
-          <RoomSection
-            keepEmpty
-            title={SECTION_TITLES.active}
-            items={sections.active}
-            count={view.counts.active || 0}
-            hasMore={!!view.groups.active?.next_cursor}
-            loading={view.loading}
-            currentId={currentId}
-            limit={limits.active}
-            open={fold.active || searching}
-            pinnedIds={pinnedIds}
-            onOpen={open}
-            onTogglePin={togglePin}
-            onToggle={() => toggleFold("active")}
-            onMore={() => more("active")}
-          />
-          <RoomSection
-            keepEmpty
-            title={SECTION_TITLES.before}
-            items={sections.before}
-            count={view.counts.before || 0}
-            hasMore={!!view.groups.before?.next_cursor}
-            loading={view.loading}
-            currentId={currentId}
-            limit={limits.before}
-            open={fold.before || searching}
-            separator
-            pinnedIds={pinnedIds}
-            onOpen={open}
-            onTogglePin={togglePin}
-            onToggle={() => toggleFold("before")}
-            onMore={() => more("before")}
-          />
-          <RoomSection
-            keepEmpty
-            title={SECTION_TITLES.history}
-            items={sections.history}
-            count={view.counts.history || 0}
-            hasMore={!!view.groups.history?.next_cursor}
-            loading={view.loading}
-            currentId={currentId}
-            limit={limits.history}
-            open={fold.history || searching}
-            emptyText={searching ? undefined : "종료된 협업이 없습니다."}
-            separator
-            history
-            pinnedIds={pinnedIds}
-            onOpen={open}
-            onTogglePin={togglePin}
-            onToggle={() => toggleFold("history")}
-            onMore={() => more("history")}
-          />
-        </>
-      ) : view.ready ? (
+      {!view.ready && !view.error ? <ChatSidebarRowsLoading /> : null}
+      {rows.map((item) => (
+        <RoomRow
+          key={item.id}
+          item={item}
+          showSubtitle={Boolean(item.contextCount)}
+          selected={currentId === item.id}
+          onOpen={(item) => onOpenThread(item.id)}
+          onArchive={workspace.setArchived}
+        />
+      ))}
+      {view.ready && !rows.length ? (
         <p className="workspace-list-empty">
-          {searching ? "검색 결과가 없습니다." : "아직 협업이 없습니다."}
+          {query ? "검색 결과가 없습니다." : "아직 대화가 없습니다."}
         </p>
       ) : null}
+      {page?.next_cursor ? (
+        <button
+          className="button quiet"
+          disabled={view.loading}
+          onClick={() => void workspace.load("sidebar", "queue", true).catch(() => {})}
+        >
+          대화 더 보기
+        </button>
+      ) : null}
+      <button
+        className="button quiet chat-direct-archive-link"
+        onClick={() =>
+          guardNavigation(() => {
+            workspace.overviewControls.archived[1](true);
+            workspace.overviewControls.attention[1]("all");
+            workspace.overviewControls.section[1]("all");
+            onOpenThread("");
+          })
+        }
+      >
+        <ChatIcon name="restore" /> 보관함
+      </button>
     </section>
   );
 }
 
 function OverviewCard({
   item,
-  pinned,
+  archived,
   onOpen,
-  onTogglePin,
-  onOpenTask,
+  onArchive,
 }: {
   item: RoomItem;
-  pinned: boolean;
+  archived: boolean;
   onOpen: (id: string) => void;
-  onTogglePin: (id: string) => void;
-  onOpenTask: (item: RoomItem) => void;
+  onArchive: (id: string, value: boolean) => Promise<void>;
 }) {
   return (
-    <div className="chat-overview-card">
+    <div className="chat-overview-card chat-direct-task">
       <button
         type="button"
         className="chat-overview-card-main"
         onClick={() => onOpen(item.id)}
         aria-label={`${threadIdentity(item)} 대화 열기`}
       >
-        <span className="chat-overview-card-top">
-          <IdentityAvatar
-            variant="compact"
-            src={item.image}
-            name={item.title}
-            company={item.company}
-          />
+        <IdentityAvatar
+          variant="compact"
+          src={item.image}
+          name={item.title}
+          company={item.company}
+        />
+        <span className="chat-direct-task-copy">
           <strong>{item.title}</strong>
+          <span className="chat-direct-subtitle">
+            {[
+              item.id.startsWith("session:") ? item.lastText : roomSubtitle(item),
+              !archived && item.archived ? "보관 중" : "",
+            ]
+              .filter(Boolean)
+              .join(" · ") || "\u00a0"}
+          </span>
         </span>
-        <span className="chat-overview-card-partner">
+        <span className="chat-direct-task-action">
           <span>
-            {item.subtitle}
-            {item.offer?.source === "CREATOR_PITCHED" ? " · 역제안" : ""}
+            {archived
+              ? item.section === "history"
+                ? item.result || "협업 종료"
+                : "진행 중"
+              : item.taskCount
+                ? `확인할 협업 ${item.taskCount}건`
+                : "대화 이어가기"}
           </span>
-          <time className="chat-overview-card-time" dateTime={item.lastAt || undefined}>
-            {timeAgo(item.lastAt)}
-          </time>
+          <small className={!archived && item.dDayUrgent ? "urgent" : ""}>
+            {!archived && item.dDayLabel
+              ? `${item.action.due_label || "기한"} · ${item.dDayLabel}`
+              : "\u00a0"}
+          </small>
         </span>
-        <span className="chat-overview-card-meta">
-          <span className="chat-overview-stage">
-            {item.section === "history" ? item.result || "종료" : item.stage}
-          </span>
-          {item.dDayLabel ? (
-            <span className={`workspace-dday${item.dDayUrgent ? " urgent" : ""}`}>
-              {item.action.due_label || "기한"} · {item.dDayLabel}
-            </span>
-          ) : null}
-          {item.unread ? (
-            <b aria-label={`읽지 않은 메시지 ${item.unread}개`}>
-              읽지 않음 {item.unread > 99 ? "99+" : item.unread}
-            </b>
-          ) : null}
+        <span className="chat-direct-open" aria-hidden="true">
+          ›
         </span>
-        {item.action.label ? (
-          <span className="chat-overview-action">
-            {item.mine
-              ? "내 할 일"
-              : item.action.actor === "none"
-                ? "협업 기록"
-                : `${ACTORS[item.action.actor]} 담당`}{" "}
-            · {item.action.label}
-          </span>
-        ) : null}
       </button>
-      {item.mine && item.section !== "history" ? (
-        <button
-          type="button"
-          className="button primary chat-overview-task-open"
-          onClick={() => onOpenTask(item)}
-        >
-          {item.action.label || "대화 확인"}
-        </button>
-      ) : null}
-      <button
-        type="button"
-        className="chat-pin"
-        aria-pressed={pinned}
-        aria-label={`${pinned ? "고정 해제" : "고정하기"}: ${threadIdentity(item)}`}
-        onClick={() => onTogglePin(item.id)}
-      >
-        <PinIcon />
-      </button>
+      {archived ? <ChatListArchive item={item} archived onChange={onArchive} /> : null}
     </div>
   );
 }
@@ -634,9 +388,6 @@ function ChatOverview({
   workspace,
   hidden,
   onOpenThread,
-  onOpenTask,
-  onDiscover,
-  onMarket,
   side,
 }: {
   workspace: ChatWorkspace;
@@ -649,129 +400,73 @@ function ChatOverview({
   onMarket?: () => void;
   side: Side;
 }) {
-  const [query, setQuery] = workspace.overviewControls.query;
-  const [selectedAttention, setAttention] = workspace.overviewControls.attention;
-  const legacy = workspace.views.overview.attentionSupported === false;
-  const attention = legacy ? "all" : selectedAttention;
-  const [section, setSection] = workspace.overviewControls.section;
+  const [panelOpen, setPanelOpen] = useState(false);
   const [archived, setArchived] = workspace.overviewControls.archived;
   const view = useWorkspaceView(
     workspace,
     "overview",
-    query.trim(),
+    "",
     false,
     false,
     !hidden,
-    attention === "all" ? undefined : attention,
-    attention === "all" && section !== "all" ? section : undefined,
+    archived ? undefined : "mine",
+    undefined,
     archived,
   );
-  const queue = attention === "all" && section !== "all" ? view.groups[section] : view.groups.queue;
-  const rows = queue?.items || BOARD_SECTIONS.flatMap((key) => view.groups[key]?.items || []);
-  const total =
-    queue?.count ??
-    view.counts[attention === "all" && section !== "all" ? section : "queue"] ??
-    Object.values(view.counts).reduce((sum, n) => sum + n, 0);
-  const discover = side === "business" ? onDiscover : onMarket;
-  const searching = Boolean(query.trim());
-  const filteredStage = attention === "all" && !archived && section !== "all";
-  const hasWaiting = (view.attentionCounts.waiting || 0) > 0;
-  function showAll() {
-    setArchived(false);
-    setAttention("all");
-    setSection("all");
-  }
+  const page = view.groups.queue;
+  const rows = page?.items || [];
+  const total = view.counts.queue ?? rows.length;
   usePanelPerformance(
     side === "business" ? "advertiser" : "influencer",
     "workspace",
     view.ready && !view.loading && !view.error && !hidden,
   );
   return (
-    <section className="chat-overview chat-task-home" aria-label="채팅" hidden={hidden}>
-      {side === "creator" ? (
-        <ConsolePageHeader
-          title="채팅"
-          description="광고주와 나눈 대화와 진행 중인 협업을 확인하세요."
-        />
-      ) : (
-        <SectionHeader title="채팅" />
-      )}
-      <label className="chat-home-search chat-overview-search">
-        <ChatIcon name="search" />
-        <input
-          type="search"
-          aria-label="상대·협업 찾기"
-          placeholder="상대·협업 찾기"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </label>
-      {legacy ? (
-        <p className="small-muted">업무별 분류를 아직 사용할 수 없어 전체 협업을 표시합니다.</p>
-      ) : (
-        <ChatHomeTabs
-          value={attention}
-          counts={view.attentionCounts}
-          pending={!view.ready && !view.countsReady && !view.error}
-          onSelect={(key) => {
-            setArchived(false);
-            setAttention(key);
+    <section
+      className="chat-overview chat-task-home chat-direct-home"
+      aria-label="채팅"
+      hidden={hidden}
+    >
+      {!hidden ? (
+        <ChatInboxPanel
+          rows={rows}
+          ready={view.ready}
+          error={!!view.error}
+          archived={archived}
+          open={panelOpen}
+          onClose={() => setPanelOpen(false)}
+          onOpen={(id) => {
+            setPanelOpen(false);
+            onOpenThread(id);
           }}
         />
-      )}
-      <div className="chat-home-all-actions">
-        <button
-          type="button"
-          className="button quiet"
-          onClick={showAll}
-          aria-pressed={attention === "all" && !archived}
-        >
-          전체 협업 보기
-        </button>
-        {!view.ready || view.archiveSupported ? (
-          <button
-            type="button"
-            className="button quiet"
-            aria-pressed={archived}
-            disabled={!view.ready}
-            onClick={() => {
-              setArchived(true);
-              setAttention("all");
-              setSection("history");
-            }}
-          >
-            보관함
-          </button>
-        ) : null}
-        {searching && (attention !== "all" || filteredStage || archived) ? (
-          <button type="button" className="inline-action" onClick={showAll}>
-            전체 협업에서 찾기
-          </button>
-        ) : null}
-      </div>
-      {attention === "all" && !archived ? (
-        <div className="chat-home-stages" role="group" aria-label="협업 단계">
-          {(["all", "before", "active", "history"] as const).map((key) => (
-            <button
-              type="button"
-              className="button quiet"
-              key={key}
-              aria-pressed={section === key}
-              onClick={() => {
-                setArchived(false);
-                setSection(key);
-              }}
-            >
-              {key === "all" ? "전체" : SECTION_TITLES[key]}
-            </button>
-          ))}
-        </div>
       ) : null}
+      <button
+        type="button"
+        className="button quiet context-panel-trigger context-mobile-only chat-inbox-panel-trigger"
+        aria-expanded={panelOpen}
+        onClick={() => setPanelOpen(true)}
+      >
+        협업 확인
+      </button>
+      <ChatDirectTabs
+        archived={archived}
+        counts={
+          view.tabCounts ||
+          (view.countsReady || view.ready ? { [archived ? "archived" : "mine"]: total } : undefined)
+        }
+        onChange={setArchived}
+      />
+      {archived ? (
+        <p className="small-muted">
+          내 목록에서 삭제한 대화입니다. 진행 중인 협업과 기록은 유지됩니다.
+        </p>
+      ) : null}
+      <ChatArchiveFeedback workspace={workspace} />
       {view.error ? (
         <p role="alert">
           {view.error}{" "}
           <button
-            type="button"
             className="inline-action"
             onClick={() => void workspace.load("overview").catch(() => {})}
           >
@@ -779,111 +474,40 @@ function ChatOverview({
           </button>
         </p>
       ) : null}
-      {workspace.pinError ? <p role="alert">{workspace.pinError}</p> : null}
-      {!view.ready && !view.error ? (
-        <p className="sr-only" role="status">
-          협업 업무를 불러오고 있습니다…
-        </p>
-      ) : null}
       <div
         id="chat-home-results"
-        role={attention === "all" ? "region" : "tabpanel"}
-        aria-labelledby={attention === "all" ? undefined : `chat-home-${attention}`}
-        aria-label={attention === "all" ? (archived ? "보관함" : "전체 협업") : undefined}
+        role="tabpanel"
+        aria-labelledby={archived ? "chat-direct-archive" : "chat-direct-tasks"}
         className="chat-overview-board"
         aria-busy={view.loading}
       >
-        {attention === "all" ? (
-          <h2>
-            {archived ? "보관함" : "전체 협업"}{" "}
-            {view.ready || view.countsReady ? <span>{total}</span> : null}
-          </h2>
-        ) : null}
-        {view.ready && !view.error && rows.length === 0 ? (
-          <div className="chat-overview-no-results">
-            <p>
-              {searching
-                ? "검색 결과가 없습니다."
-                : attention === "mine"
-                  ? "지금 처리할 일이 없어요"
-                  : attention === "unread"
-                    ? "새 소식이 없습니다."
-                    : attention === "waiting"
-                      ? "기다리는 응답이 없습니다."
-                      : archived
-                        ? "보관한 대화가 없습니다."
-                        : filteredStage
-                          ? `${SECTION_TITLES[section]} 단계의 협업이 없습니다.`
-                          : "아직 협업이 없습니다."}
-            </p>
-            {!searching && attention === "mine" && hasWaiting ? (
-              <button
-                type="button"
-                className="button primary"
-                onClick={() => setAttention("waiting")}
-              >
-                응답 대기 보기
-              </button>
-            ) : null}
-            {searching ? (
-              <button type="button" className="button quiet" onClick={() => setQuery("")}>
-                검색어 지우기
-              </button>
-            ) : filteredStage ? (
-              <button type="button" className="button quiet" onClick={showAll}>
-                단계 필터 해제
-              </button>
-            ) : !archived &&
-              discover &&
-              (attention === "all" || (attention === "mine" && !hasWaiting)) ? (
-              <button type="button" className="button primary" onClick={discover}>
-                새 협업 찾기
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        {!view.ready && !view.error && !rows.length ? <ChatTaskRowsLoading /> : null}
+        {!view.ready && !view.error ? <ChatTaskRowsLoading /> : null}
         {rows.map((item) => (
           <OverviewCard
             key={item.id}
             item={item}
-            pinned={item.pinned}
+            archived={archived}
             onOpen={onOpenThread}
-            onOpenTask={onOpenTask}
-            onTogglePin={workspace.togglePin}
+            onArchive={workspace.setArchived}
           />
         ))}
-        {queue?.next_cursor ? (
+        {view.ready && !view.error && !rows.length ? (
+          <p className="chat-direct-empty">
+            {archived
+              ? "보관한 대화가 없습니다."
+              : "아직 대화가 없습니다. 협업을 시작하면 상대와의 대화가 여기에 표시됩니다."}
+          </p>
+        ) : null}
+        {page?.next_cursor ? (
           <button
             type="button"
             className="button quiet"
             disabled={view.loading}
-            onClick={() =>
-              void workspace
-                .load(
-                  "overview",
-                  attention === "all" && section !== "all" ? section : "queue",
-                  true,
-                )
-                .catch(() => {})
-            }
+            onClick={() => void workspace.load("overview", "queue", true).catch(() => {})}
           >
             더 보기 ({rows.length}/{total})
           </button>
         ) : null}
-        {!queue
-          ? BOARD_SECTIONS.filter((key) => view.groups[key]?.next_cursor).map((key) => (
-              <button
-                type="button"
-                key={key}
-                className="button quiet"
-                disabled={view.loading}
-                onClick={() => void workspace.load("overview", key, true).catch(() => {})}
-              >
-                {SECTION_TITLES[key]} 더 보기
-              </button>
-            ))
-          : null}
       </div>
     </section>
   );
@@ -924,6 +548,7 @@ export function ChatMain({
   const offerId = /^offer:[a-f0-9-]{36}$/i.test(threadId) ? threadId.slice(6) : "";
   const [error, setError] = useState("");
   const [offerDetail, setOfferDetail] = useState<Offer>();
+  const [accessReset, setAccessReset] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const selectedId = useRef(offerId);
   useLayoutEffect(() => {
@@ -964,6 +589,7 @@ export function ChatMain({
     const clear = () => {
       detailVersion.current++;
       setOfferDetail(undefined);
+      setAccessReset(true);
     };
     window.addEventListener("porturun:access-reset", clear);
     return () => window.removeEventListener("porturun:access-reset", clear);
@@ -997,6 +623,7 @@ export function ChatMain({
       const url = new URL(window.location.href);
       if (!url.searchParams.has("chatView")) return;
       url.searchParams.delete("chatView");
+      url.searchParams.delete("chatContext");
       window.history.replaceState(null, "", url);
     };
     normalize();
@@ -1086,6 +713,38 @@ export function ChatMain({
     }
   }
   const inquiryId = /^inquiry:[a-f0-9-]{36}$/i.test(threadId) ? threadId.slice(8) : undefined;
+  const sessionId = /^session:[a-f0-9-]{36}$/i.test(threadId) ? threadId.slice(8) : undefined;
+  const [resolvedThread, setResolvedThread] = useState("");
+  const [unpaired, setUnpaired] = useState("");
+  useEffect(() => {
+    if (!offerId && !inquiryId) return;
+    const controller = new AbortController();
+    void matchingApi<{ session_id: string | null; context_thread: string }>(
+      `${side === "business" ? "business" : "matching"}/chat-sessions/resolve/?thread=${encodeURIComponent(threadId)}`,
+      undefined,
+      undefined,
+      controller.signal,
+    )
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (data.session_id) {
+          const url = new URL(window.location.href);
+          url.searchParams.set("chatContext", data.context_thread);
+          window.history.replaceState(window.history.state, "", url);
+          onOpenThread(`session:${data.session_id}`);
+        } else {
+          setUnpaired(threadId);
+          setResolvedThread(threadId);
+        }
+      })
+      .catch((error: Error) => {
+        if (!controller.signal.aborted) {
+          setError(error.message);
+          setResolvedThread(threadId);
+        }
+      });
+    return () => controller.abort();
+  }, [offerId, inquiryId, side, threadId, onOpenThread]);
 
   const overviewView = workspace.views.overview;
   useLayoutEffect(() => {
@@ -1131,7 +790,15 @@ export function ChatMain({
   const hasDraftTarget = !!draftTarget;
   // 존재하지 않거나 권한 없는 값이면 목록으로 돌리고 안내한다. replace 정규화라 알리지 않는다.
   useEffect(() => {
-    if (!threadId || current || offerId || hasDraftTarget || inquiryId || threadId === cleared)
+    if (
+      !threadId ||
+      current ||
+      offerId ||
+      hasDraftTarget ||
+      inquiryId ||
+      sessionId ||
+      threadId === cleared
+    )
       return;
     setCleared(threadId);
     setError("대화를 찾을 수 없습니다. 목록에서 다시 선택해 주세요.");
@@ -1148,10 +815,10 @@ export function ChatMain({
     if (mainRef.current) rememberOverviewScroll(mainRef.current.scrollTop);
     onOpenThread(id);
   }
-  const openContext = useCallback((tab = "summary") => {
+  const openContext = useCallback((tab?: string) => {
     guardNavigation(() => {
       roomActions.current?.closeDetails();
-      setContextTab(tab);
+      if (tab) setContextTab(tab);
       setContextRequest((previous) => previous + 1);
       setContextOpen(true);
     });
@@ -1182,6 +849,7 @@ export function ChatMain({
     const url = new URL(window.location.href);
     url.searchParams.delete("thread");
     url.searchParams.delete("chatView");
+    url.searchParams.delete("chatContext");
     window.history.replaceState(null, "", url);
     notifyThreadChange();
   }
@@ -1240,10 +908,62 @@ export function ChatMain({
         onBack={returnFromInquiry}
       />
     ) : null;
+  if (accessReset)
+    return (
+      <section className="chat-main collaboration-workspace" aria-label="채팅">
+        <div className="notice" role="alert">
+          <p>접근 권한을 다시 확인해야 합니다. 새로고침 후 대화를 열어 주세요.</p>
+          <button type="button" className="button quiet" onClick={() => window.location.reload()}>
+            새로고침
+          </button>
+        </div>
+      </section>
+    );
+  if (offerId || inquiryId)
+    return (
+      <section ref={workspaceRef} className="collaboration-workspace chat-main" aria-label="채팅">
+        <div className="workspace-main">
+          {resolvedThread !== threadId ? (
+            <ChatRoomLoading />
+          ) : (
+            <div className="notice" role={error ? "alert" : "status"}>
+              <p>
+                {error ||
+                  (unpaired === threadId
+                    ? "아직 1대1 대화를 시작할 수 없는 협업입니다. 상대 회원 연결과 협업 공유가 완료되면 같은 대화방에서 이어집니다."
+                    : "대화 정보를 다시 확인해 주세요.")}
+              </p>
+              <button className="button quiet" onClick={showOverview}>
+                채팅 홈으로
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  if (sessionId)
+    return (
+      <section
+        ref={workspaceRef}
+        className="collaboration-workspace chat-main ph-no-capture"
+        aria-label="채팅"
+      >
+        <SessionChat
+          key={sessionId}
+          sessionId={sessionId}
+          side={side}
+          csrf={csrf}
+          onBack={showOverview}
+          workspace={workspace}
+          channels={channels}
+          onChanged={onChanged}
+        />
+      </section>
+    );
   return (
     <section
       ref={workspaceRef}
-      className={`collaboration-workspace chat-main ph-no-capture${current ? "" : " overview-mode"}`}
+      className={`collaboration-workspace chat-main ph-no-capture${threadId ? "" : " overview-mode"}`}
       aria-label="채팅"
     >
       <div
@@ -1272,13 +992,28 @@ export function ChatMain({
         {inquiryContent ? (
           inquiryContent
         ) : offerId && (!current?.offer || detailLoading) ? (
-          <ChatRoomLoading />
+          <ChatRoomLoading
+            name={
+              current?.offer
+                ? side === "business"
+                  ? current.offer.channel_title
+                  : current.offer.company_name
+                : undefined
+            }
+            avatar={
+              current?.offer
+                ? side === "business"
+                  ? current.offer.channel_thumbnail
+                  : current.offer.company_logo_url
+                : undefined
+            }
+          />
         ) : current ? (
           <>
             {current.offer ? (
               <div className="workspace-offer-room">
                 <CollabRoom
-                  header={
+                  header={(actions) => (
                     <div className="chat-main-header">
                       <button
                         type="button"
@@ -1295,17 +1030,12 @@ export function ChatMain({
                         }
                       >
                         <ChatIcon name="back" />
-                        <span>
-                          {window.history.state?.discoveryOrigin ? "탐색으로" : "채팅 홈"}
-                        </span>
+                        <span>{window.history.state?.discoveryOrigin ? "탐색으로" : "목록"}</span>
                       </button>
                       {current.offer ? (
                         <OfferRoomHeader
                           offer={current.offer}
                           side={side}
-                          stage={
-                            current.section === "history" ? current.result || "종료" : current.stage
-                          }
                           contextOpen={contextOpen}
                           onToggleContext={() =>
                             guardNavigation(() =>
@@ -1316,12 +1046,13 @@ export function ChatMain({
                           }
                         />
                       ) : null}
+                      {actions}
                       <ChatMenu key={current.id} onReady={reportRoomMenu} />
                     </div>
-                  }
+                  )}
                   onReady={setReadyThread}
                   actionRef={roomActions}
-                  notice={nextAction}
+                  notice={<div className="chat-mobile-next-action">{nextAction}</div>}
                   key={`${current.offer.id}:${workspace.draftEpoch}`}
                   offer={current.offer}
                   side={side}
@@ -1353,31 +1084,13 @@ export function ChatMain({
                           initialTab={contextTab}
                           request={contextRequest}
                           room={room}
+                          nextAction={nextAction}
+                          onTabChange={setContextTab}
+                          onOpenRecord={(kind, id) => roomActions.current?.openRecord(kind, id)}
                         />
                       </>
                     ),
                   }}
-                  intro={
-                    current.offer.status !== "CONFIRMED" ? (
-                      <section className="chat-offer-summary">
-                        <span className="chat-card-kind">
-                          {current.offer.source_label} · {current.offer.status_label}
-                        </span>
-                        <SectionHeader title={current.title} />
-                        <OfferFeeSummary offer={current.offer} />
-                        <button
-                          type="button"
-                          className="button quiet context-mobile-only"
-                          onClick={(event) => {
-                            event.currentTarget.focus({ preventScroll: true });
-                            openContext("terms");
-                          }}
-                        >
-                          제안·조건 보기
-                        </button>
-                      </section>
-                    ) : undefined
-                  }
                 />
               </div>
             ) : null}
@@ -1397,15 +1110,14 @@ export function ChatMain({
         />
       </div>
       {!inquiryContent && offerId && (!current?.offer || detailLoading) ? (
-        <ContextPanel title="협업 관리" open={false} onClose={() => {}} autosave>
-          <section className="management-section">
-            <h3>{offerId ? "협업 정보 확인 중" : "협업 조건과 일정"}</h3>
-            <p className="small-muted">
-              {offerId
-                ? "현재 단계와 합의한 조건을 확인하고 있습니다."
-                : "대화를 선택하면 현재 단계, 합의한 조건과 일정을 여기서 확인할 수 있습니다."}
-            </p>
-          </section>
+        <ContextPanel
+          className="chat-detail-panel--workspace"
+          title="협업 관리"
+          open={false}
+          onClose={() => {}}
+          autosave
+        >
+          <OfferContextLoading />
         </ContextPanel>
       ) : null}
     </section>

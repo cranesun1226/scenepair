@@ -780,6 +780,43 @@ class ChannelAudienceSlice(models.Model):
         ]
 
 
+class ChatSession(models.Model):
+    """협업 수명과 독립적인 두 회원의 영구 대화방."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    first = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="first_chat_sessions"
+    )
+    second = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="second_chat_sessions"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def submissions(self):
+        return Submission.objects.filter(offer__chat_session=self)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["first", "second"], name="one_chat_session_per_pair"),
+            models.CheckConstraint(
+                condition=Q(first__lt=F("second")), name="chat_session_ordered_pair"
+            ),
+        ]
+
+
+class ChatSessionMember(models.Model):
+    session = models.ForeignKey(ChatSession, on_delete=models.CASCADE, related_name="members")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    last_read_id = models.BigIntegerField(default=0)
+    archived = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["session", "user"], name="one_chat_session_member")
+        ]
+
+
 class MatchOffer(models.Model):
     class Status(models.TextChoices):
         DRAFT = "DRAFT", "운영 초안"
@@ -801,6 +838,10 @@ class MatchOffer(models.Model):
         SCHEDULED = "SCHEDULED", "공개 예정"
         LIVE = "LIVE", "공개됨"
         SETTLED = "SETTLED", "정산 확인됨"
+
+    chat_session = models.ForeignKey(
+        "ChatSession", null=True, blank=True, on_delete=models.SET_NULL, related_name="offers"
+    )
 
     class Source(models.TextChoices):
         OPERATOR_SOURCED = "OPERATOR_SOURCED", "운영 섭외"
@@ -945,6 +986,10 @@ class MatchOffer(models.Model):
 class InquiryThread(models.Model):
     """기업·채널에 직접 연결된 조건 미정 문의."""
 
+    chat_session = models.ForeignKey(
+        "ChatSession", null=True, blank=True, on_delete=models.SET_NULL, related_name="inquiries"
+    )
+
     class Status(models.TextChoices):
         OPEN = "OPEN", "문의 중"
         CLOSED = "CLOSED", "문의 종료"
@@ -1048,6 +1093,10 @@ class SchedulePlan(models.Model):
 class Message(models.Model):
     """협업 대화의 한 항목. 일반 편집은 막고 개인정보 파기 절차로 삭제한다."""
 
+    session = models.ForeignKey(
+        "ChatSession", null=True, blank=True, on_delete=models.CASCADE, related_name="messages"
+    )
+
     class Kind(models.TextChoices):
         TEXT = "TEXT", "메시지"
         SYSTEM = "SYSTEM", "진행 기록"
@@ -1091,8 +1140,22 @@ class Message(models.Model):
         verbose_name = "협업 대화"
         verbose_name_plural = "협업 대화"
         ordering = ["id"]
-        indexes = [models.Index(fields=["offer", "id"]), models.Index(fields=["inquiry", "id"])]
+        indexes = [
+            models.Index(fields=["offer", "id"]),
+            models.Index(fields=["inquiry", "id"]),
+            models.Index(fields=["session", "id"]),
+        ]
         constraints = [
+            models.UniqueConstraint(
+                fields=["session", "author", "client_key"],
+                condition=Q(
+                    session__isnull=False,
+                    offer__isnull=True,
+                    inquiry__isnull=True,
+                    client_key__gt="",
+                ),
+                name="one_session_message_client_key",
+            ),
             models.UniqueConstraint(
                 fields=["inquiry", "author", "client_key"],
                 condition=Q(client_key__gt=""),
@@ -1100,7 +1163,8 @@ class Message(models.Model):
             ),
             models.CheckConstraint(
                 condition=Q(offer__isnull=False, inquiry__isnull=True)
-                | Q(offer__isnull=True, inquiry__isnull=False),
+                | Q(offer__isnull=True, inquiry__isnull=False)
+                | Q(session__isnull=False, offer__isnull=True, inquiry__isnull=True),
                 name="message_one_parent",
             ),
             models.UniqueConstraint(
@@ -1113,6 +1177,10 @@ class Message(models.Model):
 
 class RoomFile(models.Model):
     """방 참여자만 내려받는 첨부 자료. 목적·보존기간 종료 시 파기한다."""
+
+    session = models.ForeignKey(
+        "ChatSession", null=True, blank=True, on_delete=models.CASCADE, related_name="files"
+    )
 
     id = models.UUIDField("파일 ID", primary_key=True, default=uuid.uuid4, editable=False)
     offer = models.ForeignKey(
@@ -1155,7 +1223,8 @@ class RoomFile(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=Q(offer__isnull=False, inquiry__isnull=True)
-                | Q(offer__isnull=True, inquiry__isnull=False),
+                | Q(offer__isnull=True, inquiry__isnull=False)
+                | Q(session__isnull=False, offer__isnull=True, inquiry__isnull=True),
                 name="roomfile_one_parent",
             ),
         ]
