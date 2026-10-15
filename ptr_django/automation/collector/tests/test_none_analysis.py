@@ -27,6 +27,27 @@ def acquisition_off(monkeypatch):
         monkeypatch.setattr(automatic_worker, name, lambda *args: "")
 
 
+@pytest.mark.parametrize("reason", ["forbidden", "keyInvalid", "authError", "insufficientPermissions"])
+def test_comment_forbidden_is_retryable_but_credentials_still_fail(tmp_path, monkeypatch, reason):
+    from automation.collector import relationship_sources
+    from automation.collector.research import APIError
+
+    video = record()
+    client = Mock()
+    monkeypatch.setattr(relationship_sources, "execute", Mock(side_effect=APIError(reason)))
+    with Store(tmp_path) as store:
+        cache = AutomaticCache(store)
+        if reason == "forbidden":
+            assert creator_comments(video, client, cache) == ([], ["forbidden"])
+            assert cache.get("creator-comment-scan:v1:" + video["video_id"])
+            # The saved cursor remains usable when the video becomes accessible.
+            monkeypatch.setattr(relationship_sources, "execute", lambda request: {"items": []})
+            assert creator_comments(video, client, cache) == ([], [])
+        else:
+            with pytest.raises(APIError, match=reason):
+                creator_comments(video, client, cache)
+
+
 def test_initial_and_bounded_repair_both_use_none(tmp_path):
     llm, calls = model([raw("없는브랜드")])
     with Store(tmp_path) as store:
