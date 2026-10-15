@@ -9,7 +9,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("matching", "0064_discovery_summary_merge"),
+        ("matching", "0063_discovery_summary"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

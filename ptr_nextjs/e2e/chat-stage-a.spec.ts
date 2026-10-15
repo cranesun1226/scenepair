@@ -44,7 +44,7 @@ test("A 초기화 뒤 늦은 첨부 응답은 이전 초안을 복원하지 않�
   });
   let uploaded = false;
   let completed = false;
-  await page.route("**/offers/*/room/files/", async (route) => {
+  await page.route("**/chat-sessions/*/room/files/", async (route) => {
     const response = await route.fetch();
     uploaded = true;
     await gate;

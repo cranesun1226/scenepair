@@ -1,11 +1,30 @@
 """Preserve actual pre-session rows and allow old-schema ORM writes during rollout."""
 
+from io import StringIO
+
+from django.core.management import call_command
+from django.db import connection
+from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 
 from . import tests_migrations
 
 
 class ChatSessionMigrationTests(tests_migrations.IsolatedMigrationTests):
+    def test_production_migration_command_installs_session_schema(self):
+        self.migrate("0064_discovery_summary_merge")
+        call_command("advertiser_schema", migrate_stage="contract", stdout=StringIO())
+        self.assertIn(
+            ("matching", "0066_link_existing_chat_sessions"),
+            MigrationRecorder(connection).applied_migrations(),
+        )
+        from .models import ChatSession, ChatSessionMember
+
+        self.assertEqual(ChatSession.objects.count(), 0)
+        self.assertEqual(ChatSessionMember.objects.count(), 0)
+        # Repeated deploys must keep the migration command forward-only and idempotent.
+        call_command("advertiser_schema", migrate_stage="contract", stdout=StringIO())
+
     def test_existing_history_read_positions_and_old_writes_survive(self):
         old = self.migrate("0064_discovery_summary_merge")
         User = old.get_model("auth", "User")
@@ -51,12 +70,24 @@ class ChatSessionMigrationTests(tests_migrations.IsolatedMigrationTests):
                 "id", "text", "payload", "created_at", "client_key"
             )
         )
+        File = old.get_model("matching", "RoomFile")
+        attachment = File.objects.create(
+            offer_id=first.pk,
+            message_id=rows[0].pk,
+            uploader_id=creator.pk,
+            filename="history.txt",
+            content_type="text/plain",
+            content=b"preserved attachment",
+            size=20,
+        )
+        file_fields = ("id", "message_id", "uploader_id", "filename", "content", "created_at")
+        file_before = File.objects.values(*file_fields).get(pk=attachment.pk)
         Read = old.get_model("matching", "RoomReadCursor")
         Read.objects.create(offer_id=first.pk, user_id=business_user.pk, last_read_id=rows[0].pk)
         Archive = old.get_model("matching", "ChatArchive")
         for parent in (first, second):
             Archive.objects.create(offer_id=parent.pk, user_id=business_user.pk, surface="business")
-        latest = self.migrate("0066_link_existing_chat_sessions")
+        latest = self.migrate("0067_chat_session_merge")
         Session = latest.get_model("matching", "ChatSession")
         Member = latest.get_model("matching", "ChatSessionMember")
         session = Session.objects.get()
@@ -78,6 +109,9 @@ class ChatSessionMigrationTests(tests_migrations.IsolatedMigrationTests):
             before,
         )
         self.assertEqual(set(NewMessage.objects.values_list("session_id", flat=True)), {session.pk})
+        NewFile = latest.get_model("matching", "RoomFile")
+        self.assertEqual(NewFile.objects.values(*file_fields).get(pk=attachment.pk), file_before)
+        self.assertEqual(NewFile.objects.get(pk=attachment.pk).session_id, session.pk)
         self.assertTrue(
             Member.objects.get(session_id=session.pk, user_id=business_user.pk).archived
         )

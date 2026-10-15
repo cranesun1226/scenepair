@@ -22,6 +22,7 @@ from .models import (
     InquiryThread,
     MatchOffer,
     Message,
+    Notification,
     RoomReadCursor,
 )
 
@@ -212,6 +213,31 @@ class ChatSessionTests(TestCase):
         self.assertEqual(attach(new).pk, self.session.pk)
         self.assertEqual(ChatSession.objects.count(), 1)
 
+    def test_new_message_notification_links_to_the_persistent_room_for_both_sides(self):
+        from .services import notification_url
+
+        for client, user, surface, prefix in (
+            (self.creator_client, self.buser, "business", self.prefix),
+            (
+                self.business_client,
+                self.cuser,
+                "creator",
+                self.prefix.replace("/matching/", "/business/"),
+            ),
+        ):
+            response = self.post(
+                "messages/",
+                {"text": "새 대화 알림", "client_key": f"notification-{surface}"},
+                client,
+                prefix,
+            )
+            self.assertEqual(response.status_code, 200, response.content)
+            notice = Notification.objects.filter(user=user, surface=surface).latest("pk")
+            self.assertEqual(notice.target, f"session:{self.session.pk}")
+            self.assertIn(
+                f"?tab=workspace&thread=session:{self.session.pk}", notification_url(notice)
+            )
+
     def test_member_read_and_archive_are_shared_across_workflows_and_private_to_member(self):
         old = Message.objects.create(
             offer=self.first,
@@ -282,6 +308,16 @@ class ChatSessionTests(TestCase):
         )
         self.assertEqual(response.status_code, 200, response.content)
         file_id = response.json()["file"]["id"]
+        # An upload is private until its message is committed, even within the same pair.
+        self.assertEqual(
+            self.creator_client.get(self.prefix + f"files/{file_id}/").status_code, 200
+        )
+        self.assertEqual(
+            self.business_client.get(
+                self.prefix.replace("/matching/", "/business/") + f"files/{file_id}/"
+            ).status_code,
+            404,
+        )
         payload = {
             "text": "확인했습니다",
             "client_key": "retry-with-file",

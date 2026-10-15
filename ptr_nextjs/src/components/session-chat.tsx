@@ -301,7 +301,9 @@ export function SessionChat({
   const [reply, setReply] = useState(draft?.reply || null);
   const [error, setError] = useState("");
   const [denied, setDenied] = useState(false);
-  const [sendError, setSendError] = useState("");
+  const [sendError, setSendError] = useState(
+    draft?.pending ? "전송 결과를 확인하지 못했습니다. 같은 메시지를 다시 보내 확인해 주세요." : "",
+  );
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [uploading, setUploading] = useState(false);

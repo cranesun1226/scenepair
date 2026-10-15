@@ -3,6 +3,61 @@ import { businessLogin, creatorLogin, businessUrl, creatorUrl } from "./qa";
 import type { ThreadSummary } from "../src/lib/matching-api";
 
 for (const side of ["business", "creator"] as const) {
+  test(`${side}: 저장된 전송의 응답을 잃어도 재진입 후 같은 첨부 메시지를 한 번만 보낸다`, async ({
+    page,
+  }) => {
+    await (side === "business" ? businessLogin(page) : creatorLogin(page));
+    const root = side === "business" ? businessUrl : creatorUrl;
+    const prefix = side === "business" ? "business" : "matching";
+    const homeUrl = `${root}/console${side === "creator" ? "/chat" : ""}`;
+    const payload = await (
+      await page.request.get(`${root}/api/${prefix}/workspace/?sessions=1`)
+    ).json();
+    const session = payload.groups.queue.items[0] as ThreadSummary;
+    await page.goto(`${homeUrl}?thread=${encodeURIComponent(session.id)}`);
+    const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
+    await expect(input).toBeEnabled();
+    await page.locator(".chat-composer-dock input[type=file]").setInputFiles({
+      name: "retry.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("synthetic retry attachment"),
+    });
+    await expect(page.locator(".composer-files li")).toHaveCount(1);
+    const requests: unknown[] = [];
+    const ids: number[] = [];
+    await page.route("**/chat-sessions/*/room/messages/", async (route) => {
+      requests.push(route.request().postDataJSON());
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      ids.push((await response.json()).message.id);
+      if (requests.length === 1)
+        await route.fulfill({ status: 503, json: { error: "REQUEST_FAILED" } });
+      else await route.fulfill({ response });
+    });
+    const text = `응답 유실 재시도 ${side} ${crypto.randomUUID()}`;
+    await input.fill(text);
+    await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
+    await expect(page.getByRole("button", { name: "전송 결과 확인", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "채팅 홈으로", exact: true }).click();
+    await page
+      .locator(".chat-overview:visible .chat-overview-card")
+      .filter({ hasText: session.title })
+      .locator(".chat-overview-card-main")
+      .click();
+    await expect(input).toBeDisabled();
+    await page.getByRole("button", { name: "전송 결과 확인", exact: true }).click();
+    await expect(input).toBeEnabled();
+    await expect(input).toHaveValue("");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(ids[1]).toBe(ids[0]);
+    const bubble = page.locator(".session-room .room-bubble").filter({ hasText: text });
+    await expect(bubble).toHaveCount(1);
+    const href = await bubble.getByRole("link").getAttribute("href");
+    const download = await page.request.get(new URL(href!, root).href);
+    expect(await download.text()).toBe("synthetic retry attachment");
+  });
+
   test(`${side}: 같은 상대는 하나의 영구 방이며 협업 변경·재접속·보관 후에도 대화가 이어진다`, async ({
     page,
   }) => {
