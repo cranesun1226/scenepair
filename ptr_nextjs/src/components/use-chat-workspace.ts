@@ -55,6 +55,9 @@ const empty = (): WorkspaceView => ({
 });
 
 export function useChatWorkspace(side: "business" | "creator", csrf: string, active: boolean) {
+  const [archiveFeedback, setArchiveFeedback] = useState<{ id: string; archived: boolean } | null>(
+    null,
+  );
   const prefix = side === "business" ? "business" : "matching";
   const [views, setViews] = useState<Record<WorkspaceMode, WorkspaceView>>({
     overview: empty(),
@@ -494,6 +497,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
     setViews({ overview: empty(), sidebar: empty() });
     setExtras({});
     setPinError("");
+    setArchiveFeedback(null);
     overviewControls.query[1]("");
     overviewControls.attention[1]("mine");
     clearDrafts();
@@ -607,6 +611,16 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
     ],
     [views, extras],
   );
+  const setArchived = useCallback(
+    async (id: string, archived: boolean) => {
+      const epoch = lifetime.current;
+      await matchingApi(`${prefix}/chat-archive/`, csrf, { thread: id, archived });
+      if (epoch !== lifetime.current) return;
+      setArchiveFeedback({ id, archived });
+      window.dispatchEvent(new CustomEvent("porturun:archive-changed"));
+    },
+    [csrf, prefix],
+  );
   const togglePin = useCallback(
     async (id: string) => {
       if (pinning.current.has(id)) return;
@@ -639,6 +653,8 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
     pinnedIds: items.filter((item) => item.pinned).map((item) => item.id),
     pinError,
     togglePin,
+    setArchived,
+    archiveFeedback,
     watch,
     load,
     refresh,

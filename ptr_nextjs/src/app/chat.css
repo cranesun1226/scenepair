@@ -1777,3 +1777,53 @@
     margin-left: 0;
   }
 }
+
+.chat-list-archive {
+  position: absolute;
+  top: 42px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.chat-list-archive:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--selection);
+}
+.chat-list-archive:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.chat-overview-card > .chat-list-archive {
+  top: 45px;
+  right: 5px;
+}
+.chat-archive-feedback {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.chat-archive-feedback button {
+  margin-left: 8px;
+}
+.workspace-room-partner,
+.workspace-room-preview {
+  padding-right: 32px;
+}
+@media (pointer: coarse) {
+  .chat-list-archive {
+    width: 44px;
+    height: 44px;
+    top: 46px;
+  }
+  .chat-overview-card > .chat-list-archive {
+    top: 49px;
+  }
+}

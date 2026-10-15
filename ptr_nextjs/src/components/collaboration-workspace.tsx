@@ -39,6 +39,7 @@ import {
 } from "./console-loading";
 import { ContextPanel } from "./chat-detail-panel";
 import { ChatIcon } from "./chat-icon";
+import { ChatListArchive, ChatArchiveFeedback } from "./chat-list-archive";
 import { ChatMenu } from "./chat-menu";
 import { usePanelPerformance } from "./use-panel-performance";
 import { THREAD_EVENT, notifyThreadChange, useThreadId } from "./use-url-tab";
@@ -110,12 +111,14 @@ function RoomRow({
   pinned,
   onOpen,
   onTogglePin,
+  onArchive,
 }: {
   item: RoomItem;
   selected: boolean;
   pinned: boolean;
   onOpen: (item: RoomItem) => void;
   onTogglePin: (id: string) => void;
+  onArchive: (id: string, archived: boolean) => Promise<void>;
 }) {
   return (
     <div className={`workspace-room-row${selected ? " selected" : ""}`}>
@@ -171,6 +174,7 @@ function RoomRow({
       >
         <PinIcon />
       </button>
+      <ChatListArchive item={item} onChange={onArchive} />
     </div>
   );
 }
@@ -211,6 +215,7 @@ function RoomSection({
   pinnedIds,
   onOpen,
   onTogglePin,
+  onArchive,
   onToggle,
   onMore,
 }: {
@@ -229,6 +234,7 @@ function RoomSection({
   pinnedIds: string[];
   onOpen: (item: RoomItem) => void;
   onTogglePin: (id: string) => void;
+  onArchive: (id: string, archived: boolean) => Promise<void>;
   onToggle: () => void;
   onMore: () => void;
 }) {
@@ -251,6 +257,7 @@ function RoomSection({
                 pinned={pinnedIds.includes(item.id)}
                 onOpen={onOpen}
                 onTogglePin={onTogglePin}
+                onArchive={onArchive}
               />
             ))}
             {visible.length < items.length || hasMore ? (
@@ -445,6 +452,7 @@ export function ChatPanelList({
           }}
         />
       </div>
+      <ChatArchiveFeedback workspace={workspace} />
       {pinError ? (
         <p className="workspace-list-error" role="alert">
           {pinError}
@@ -478,6 +486,7 @@ export function ChatPanelList({
             pinnedIds={pinnedIds}
             onOpen={open}
             onTogglePin={togglePin}
+            onArchive={workspace.setArchived}
             onToggle={() => toggleFold("pinned")}
             onMore={() => more("pinned")}
           />
@@ -494,6 +503,7 @@ export function ChatPanelList({
             pinnedIds={pinnedIds}
             onOpen={open}
             onTogglePin={togglePin}
+            onArchive={workspace.setArchived}
             onToggle={() => toggleFold("active")}
             onMore={() => more("active")}
           />
@@ -511,6 +521,7 @@ export function ChatPanelList({
             pinnedIds={pinnedIds}
             onOpen={open}
             onTogglePin={togglePin}
+            onArchive={workspace.setArchived}
             onToggle={() => toggleFold("before")}
             onMore={() => more("before")}
           />
@@ -530,6 +541,7 @@ export function ChatPanelList({
             pinnedIds={pinnedIds}
             onOpen={open}
             onTogglePin={togglePin}
+            onArchive={workspace.setArchived}
             onToggle={() => toggleFold("history")}
             onMore={() => more("history")}
           />
@@ -544,17 +556,21 @@ export function ChatPanelList({
 }
 
 function OverviewCard({
+  archived,
   item,
   pinned,
   onOpen,
   onTogglePin,
+  onArchive,
   onOpenTask,
 }: {
   item: RoomItem;
   pinned: boolean;
   onOpen: (id: string) => void;
   onTogglePin: (id: string) => void;
+  onArchive: (id: string, archived: boolean) => Promise<void>;
   onOpenTask: (item: RoomItem) => void;
+  archived: boolean;
 }) {
   return (
     <div className="chat-overview-card">
@@ -626,6 +642,7 @@ function OverviewCard({
       >
         <PinIcon />
       </button>
+      <ChatListArchive item={item} archived={archived} onChange={onArchive} />
     </div>
   );
 }
@@ -779,6 +796,7 @@ function ChatOverview({
           </button>
         </p>
       ) : null}
+      <ChatArchiveFeedback workspace={workspace} />
       {workspace.pinError ? <p role="alert">{workspace.pinError}</p> : null}
       {!view.ready && !view.error ? (
         <p className="sr-only" role="status">
@@ -845,12 +863,14 @@ function ChatOverview({
         {!view.ready && !view.error && !rows.length ? <ChatTaskRowsLoading /> : null}
         {rows.map((item) => (
           <OverviewCard
+            archived={archived}
             key={item.id}
             item={item}
             pinned={item.pinned}
             onOpen={onOpenThread}
             onOpenTask={onOpenTask}
             onTogglePin={workspace.togglePin}
+            onArchive={workspace.setArchived}
           />
         ))}
         {queue?.next_cursor ? (
