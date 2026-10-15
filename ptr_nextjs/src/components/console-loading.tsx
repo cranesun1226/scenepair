@@ -246,7 +246,6 @@ export function ChatOverviewLoading({ creator = false }: { creator?: boolean } =
       className="chat-overview chat-task-home chat-direct-home"
       aria-label={creator ? "인플루언서 채팅" : "광고주 채팅"}
     >
-      <ConsolePageHeader title="채팅" description="대화는 목록에서, 필요한 확인은 여기에서." />
       <ChatDirectTabs />
       <div className="chat-overview-board" aria-busy="true">
         <span className="sr-only" role="status">

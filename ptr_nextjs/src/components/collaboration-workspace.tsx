@@ -1,7 +1,5 @@
 "use client";
 
-import { ConsolePageHeader } from "./console-page-header";
-
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { type Channel } from "@/lib/creator-api";
@@ -428,7 +426,6 @@ function ChatOverview({
       aria-label="채팅"
       hidden={hidden}
     >
-      <ConsolePageHeader title="채팅" description="대화는 목록에서, 필요한 확인은 여기에서." />
       <ChatDirectTabs
         archived={archived}
         counts={

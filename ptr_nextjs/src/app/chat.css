@@ -1915,24 +1915,63 @@
   margin: 16px 10px;
   color: var(--muted);
 }
-.chat-direct-tabs {
+.chat-home-header {
   display: flex;
-  gap: 24px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding-bottom: 20px;
+  margin-bottom: 8px;
   border-bottom: 1px solid var(--line);
-  margin: 24px 0 12px;
+}
+.chat-home-header h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+}
+.chat-direct-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--neutral-soft);
 }
 .chat-direct-tabs button {
-  padding: 12px 0;
-  border: 0;
-  border-bottom: 2px solid transparent;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   font: inherit;
+  font-size: 13px;
   cursor: pointer;
 }
 .chat-direct-tabs button[aria-selected="true"] {
   color: var(--ink);
-  border-bottom-color: var(--ink);
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+  font-weight: 600;
+}
+.chat-direct-tabs button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  .chat-home-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
+    padding-bottom: 16px;
+  }
+  .chat-direct-tabs button {
+    min-height: 44px;
+  }
 }
 .chat-direct-home .chat-overview-board {
   display: block;
@@ -2031,7 +2070,7 @@
 .chat-direct-count {
   display: inline-flex;
   align-items: center;
-  inline-size: 6ch;
+  inline-size: 4.5ch;
   min-block-size: 1em;
   font-variant-numeric: tabular-nums;
 }
