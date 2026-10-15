@@ -28,6 +28,36 @@ from .workspace_api import queries as workspace_queries
 
 
 class WorkspaceTests(tests_perf.ListQueryBudgetTests):
+    def test_tab_counts_arrive_without_hydrating_rows_for_both_roles(self):
+        offer = self.offers[0]
+        for client, prefix, user, side, status in (
+            (self.creator_client, "matching", self.cuser, "creator", "SENT"),
+            (self.business_client, "business", self.buser, "business", "APPLIED"),
+        ):
+            MatchOffer.objects.filter(pk=offer.pk).update(status=status)
+            ChatArchive.objects.create(offer=offer, user=user, surface=side)
+            with (
+                patch(
+                    "matching.workspace_api.summaries", side_effect=AssertionError("row hydration")
+                ),
+                patch(
+                    "matching.workspace_api.total_unread",
+                    side_effect=AssertionError("message read"),
+                ),
+            ):
+                response = client.get(
+                    f"/api/{prefix}/workspace/?view=overview&counts_only=1&tab_counts=1&attention=mine&queue=1"
+                )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["tab_counts"], {"mine": 1, "archived": 1})
+            self.assertEqual(response.json()["counts"]["queue"], 1)
+            self.assertNotIn("groups", response.json())
+            archive = client.get(
+                f"/api/{prefix}/workspace/?view=overview&counts_only=1&tab_counts=1&archived=1&queue=1"
+            )
+            self.assertEqual(archive.json()["tab_counts"], response.json()["tab_counts"])
+            ChatArchive.objects.filter(offer=offer, user=user).delete()
+
     def test_personal_hidden_tasks_remain_in_home_for_both_sides(self):
         offer = self.offers[0]
         for client, prefix, user, side, status in (

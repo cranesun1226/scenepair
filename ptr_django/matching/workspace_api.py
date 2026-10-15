@@ -255,7 +255,7 @@ def filter_attention(offers, inquiries, side, attention):
     )
 
 
-def queries(user, side, params):
+def queries(user, side, params, *, include_archived=False):
     offers = MatchOffer.objects.filter(
         Q(advertiser__linked_business__user=user) & business_offer_access_q()
         if side == "business"
@@ -305,10 +305,14 @@ def queries(user, side, params):
             ChatArchive.objects.filter(inquiry=OuterRef("pk"), user=user, surface=side)
         )
     )
-    if not params.get("thread") and not (
-        params.get("view") == "overview"
-        and params.get("attention") == "mine"
-        and params.get("archived") != "1"
+    if (
+        not include_archived
+        and not params.get("thread")
+        and not (
+            params.get("view") == "overview"
+            and params.get("attention") == "mine"
+            and params.get("archived") != "1"
+        )
     ):
         for_archive = params.get("archived") == "1"
         offers = offers.filter(_archived=for_archive)
@@ -610,6 +614,32 @@ def workspace_view(side):
         if mode not in {"overview", "sidebar"}:
             raise ValidationError("목록 보기를 확인해 주세요.")
         limit = min(max(int(params.get("limit", 20)), 1), 50)
+        if (
+            mode == "overview"
+            and params.get("counts_only") == "1"
+            and params.get("tab_counts") == "1"
+        ):
+            # Two scalar aggregates; never hydrate rows, messages, files or room context.
+            totals = {"mine": 0, "archived": 0}
+            for query, parent in zip(
+                queries(request.user, side, {"view": "overview"}, include_archived=True),
+                ("offer", "inquiry"),
+            ):
+                result = query.aggregate(
+                    mine=Count("pk", filter=attention_conditions(side, parent)["mine"]),
+                    archived=Count("pk", filter=Q(_archived=True)),
+                )
+                for key in totals:
+                    totals[key] += result[key]
+            return JsonResponse(
+                {
+                    "tab_counts": totals,
+                    "counts": {
+                        "queue": totals["archived" if params.get("archived") == "1" else "mine"]
+                    },
+                    "attention_counts": {"mine": totals["mine"]},
+                }
+            )
         offers, inquiries = queries(request.user, side, params)
         if mode == "sidebar" and params.get("queue") == "1":
             offers = offers.annotate(_pinned=Value(False, output_field=BooleanField()))

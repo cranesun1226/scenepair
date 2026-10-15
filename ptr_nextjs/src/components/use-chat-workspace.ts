@@ -31,6 +31,7 @@ type WireView = {
   groups: Partial<Record<WorkspaceGroup, WirePage>>;
   counts: Record<string, number>;
   unread: number;
+  tab_counts?: { mine: number; archived: number };
   attention_counts?: Partial<Record<Attention, number>>;
   archive_supported?: boolean;
 };
@@ -39,6 +40,7 @@ export type WorkspaceView = {
   groups: Partial<Record<WorkspaceGroup, Page>>;
   counts: Record<string, number>;
   unread: number;
+  tabCounts?: { mine: number; archived: number };
   attentionCounts: Partial<Record<Attention, number>>;
   attentionSupported: boolean | null;
   archiveSupported: boolean;
@@ -187,93 +189,110 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
       // Private counters have their own short path; rows and room context can follow.
       const countParams = new URLSearchParams(params);
       countParams.set("counts_only", "1");
-      if (!more && !group)
-        void matchingApi<Pick<WireView, "counts" | "unread" | "attention_counts">>(
-          `${prefix}/workspace/?${countParams}`,
-          undefined,
-          undefined,
-          controller.signal,
-          { scope: csrf, maxAge: 5_000, priority: "high" },
-        )
-          .then((data) => {
-            if (controller.signal.aborted || generation !== lifetime.current) return;
-            setViews((current) => ({
-              ...current,
-              [mode]: current[mode].loading
-                ? {
-                    ...current[mode],
+      if (mode === "overview") countParams.set("tab_counts", "1");
+      const countRequest =
+        !more && !group
+          ? matchingApi<Pick<WireView, "counts" | "unread" | "attention_counts" | "tab_counts">>(
+              `${prefix}/workspace/?${countParams}`,
+              undefined,
+              undefined,
+              controller.signal,
+              { scope: csrf, maxAge: 0, priority: "high" },
+            )
+              .then((data) => {
+                if (controller.signal.aborted || generation !== lifetime.current) return;
+                setViews((current) => ({
+                  ...current,
+                  [mode]: current[mode].loading
+                    ? {
+                        ...current[mode],
+                        counts: data.counts,
+                        unread: data.unread ?? current[mode].unread,
+                        tabCounts: data.tab_counts ?? current[mode].tabCounts,
+                        attentionCounts: data.attention_counts || {},
+                        attentionSupported: data.attention_counts != null,
+                        countsReady: true,
+                      }
+                    : current[mode],
+                }));
+              })
+              .catch(() => {})
+          : Promise.resolve();
+      const promise = countRequest
+        .then(() => {
+          if (controller.signal.aborted || generation !== lifetime.current) return;
+          return matchingApi<WireView>(
+            `${prefix}/workspace/?${identity}`,
+            undefined,
+            undefined,
+            controller.signal,
+          )
+            .then((data) => {
+              if (controller.signal.aborted || generation !== lifetime.current) return;
+              const ids = new Set(
+                Object.values(data.groups).flatMap(
+                  (page) => page?.items.map((item) => item.id) || [],
+                ),
+              );
+              setExtras((current) =>
+                Object.fromEntries(Object.entries(current).filter(([id]) => !ids.has(id))),
+              );
+              setViews((current) => {
+                const groups = { ...current[mode].groups };
+                for (const [key, page] of Object.entries(data.groups)) {
+                  if (!page) continue;
+                  const groupKey = key as WorkspaceGroup;
+                  const incoming = page.items.map(summaryItem);
+                  const old = current[mode].groups[groupKey];
+                  groups[groupKey] = {
+                    ...page,
+                    items: refreshedPageItems(old?.items || [], incoming, more).sort(
+                      mode === "sidebar" ? conversationRecentFirst : recentFirst,
+                    ),
+                  };
+                }
+                loadedAt.current[mode] = Date.now();
+                return {
+                  ...current,
+                  [mode]: {
+                    groups,
                     counts: data.counts,
                     unread: data.unread,
+                    tabCounts: current[mode].tabCounts,
                     attentionCounts: data.attention_counts || {},
                     attentionSupported: data.attention_counts != null,
+                    archiveSupported: data.archive_supported === true,
+                    loading: false,
+                    ready: true,
                     countsReady: true,
-                  }
-                : current[mode],
-            }));
-          })
-          .catch(() => {});
-      const promise = matchingApi<WireView>(
-        `${prefix}/workspace/?${identity}`,
-        undefined,
-        undefined,
-        controller.signal,
-      )
-        .then((data) => {
-          if (controller.signal.aborted || generation !== lifetime.current) return;
-          const ids = new Set(
-            Object.values(data.groups).flatMap((page) => page?.items.map((item) => item.id) || []),
-          );
-          setExtras((current) =>
-            Object.fromEntries(Object.entries(current).filter(([id]) => !ids.has(id))),
-          );
-          setViews((current) => {
-            const groups = { ...current[mode].groups };
-            for (const [key, page] of Object.entries(data.groups)) {
-              if (!page) continue;
-              const groupKey = key as WorkspaceGroup;
-              const incoming = page.items.map(summaryItem);
-              const old = current[mode].groups[groupKey];
-              groups[groupKey] = {
-                ...page,
-                items: refreshedPageItems(old?.items || [], incoming, more).sort(
-                  mode === "sidebar" ? conversationRecentFirst : recentFirst,
-                ),
-              };
-            }
-            loadedAt.current[mode] = Date.now();
-            return {
-              ...current,
-              [mode]: {
-                groups,
-                counts: data.counts,
-                unread: data.unread,
-                attentionCounts: data.attention_counts || {},
-                attentionSupported: data.attention_counts != null,
-                archiveSupported: data.archive_supported === true,
-                loading: false,
-                ready: true,
-                countsReady: true,
-                error: "",
-              },
-            };
-          });
-        })
-        .catch((error) => {
-          if (controller.signal.aborted || generation !== lifetime.current) return;
-          setViews((current) => ({
-            ...current,
-            [mode]: {
-              ...current[mode],
-              loading: false,
-              error: error.message,
-              ...(error.code === "VERIFICATION_REQUIRED" ||
-              error.code === "NOT_FOUND" ||
-              error.code === "LOGIN_REQUIRED"
-                ? { groups: {}, counts: {}, ready: false, countsReady: false }
-                : {}),
-            },
-          }));
-          throw error;
+                    error: "",
+                  },
+                };
+              });
+            })
+            .catch((error) => {
+              if (controller.signal.aborted || generation !== lifetime.current) return;
+              setViews((current) => ({
+                ...current,
+                [mode]: {
+                  ...current[mode],
+                  loading: false,
+                  error: error.message,
+                  ...(error.code === "VERIFICATION_REQUIRED" ||
+                  error.code === "NOT_FOUND" ||
+                  error.code === "LOGIN_REQUIRED"
+                    ? {
+                        groups: {},
+                        counts: {},
+                        tabCounts: undefined,
+                        ready: false,
+                        countsReady: false,
+                      }
+                    : {}),
+                },
+              }));
+              throw error;
+            });
         })
         .finally(() => {
           outerSignal?.removeEventListener("abort", abort);
@@ -318,6 +337,7 @@ export function useChatWorkspace(side: "business" | "creator", csrf: string, act
           ...current,
           [mode]: {
             ...empty(),
+            tabCounts: current[mode].tabCounts,
             attentionSupported: current[mode].attentionSupported,
             archiveSupported: current[mode].archiveSupported,
           },

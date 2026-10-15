@@ -35,6 +35,8 @@ import {
   OfferContextLoading,
 } from "./console-loading";
 import { ContextPanel } from "./chat-detail-panel";
+import { LoadingCount } from "./loading-state";
+import { ChatDirectTabs } from "./chat-direct-tabs";
 import { ChatIcon } from "./chat-icon";
 import { ChatListArchive, ChatArchiveFeedback } from "./chat-list-archive";
 import { ChatMenu } from "./chat-menu";
@@ -247,7 +249,10 @@ export function ChatPanelList({
     <section className="chat-panel ph-no-capture chat-direct-list" aria-label="채팅 목록">
       {workspace.draftDialog}
       <h2 className="chat-direct-list-title">
-        최근 대화 <span>{view.counts.queue ?? rows.length}</span>
+        최근 대화{" "}
+        <span>
+          {view.countsReady || view.ready ? (view.counts.queue ?? rows.length) : <LoadingCount />}
+        </span>
       </h2>
       <div className="chat-search">
         <ChatIcon name="search" />
@@ -350,12 +355,11 @@ function OverviewCard({
         />
         <span className="chat-direct-task-copy">
           <strong>{item.title}</strong>
-          {roomSubtitle(item) ? (
-            <span className="chat-direct-subtitle">{roomSubtitle(item)}</span>
-          ) : null}
-          {!archived && item.archived ? (
-            <span className="chat-direct-subtitle">보관 중인 대화 · 협업 확인이 필요합니다</span>
-          ) : null}
+          <span className="chat-direct-subtitle">
+            {[roomSubtitle(item), !archived && item.archived ? "보관 중" : ""]
+              .filter(Boolean)
+              .join(" · ") || "\u00a0"}
+          </span>
           {archived ? (
             <span className="chat-direct-subtitle">
               {item.section === "history" ? item.result || "협업 종료" : "진행 중"}
@@ -425,28 +429,14 @@ function ChatOverview({
       hidden={hidden}
     >
       <ConsolePageHeader title="채팅" description="대화는 목록에서, 필요한 확인은 여기에서." />
-      <div className="chat-direct-tabs" role="tablist" aria-label="채팅 보기">
-        <button
-          id="chat-direct-tasks"
-          type="button"
-          role="tab"
-          aria-selected={!archived}
-          aria-controls="chat-home-results"
-          onClick={() => setArchived(false)}
-        >
-          내 확인 필요 {!archived && view.ready ? total : ""}
-        </button>
-        <button
-          id="chat-direct-archive"
-          type="button"
-          role="tab"
-          aria-selected={archived}
-          aria-controls="chat-home-results"
-          onClick={() => setArchived(true)}
-        >
-          보관함 {archived && view.ready ? total : ""}
-        </button>
-      </div>
+      <ChatDirectTabs
+        archived={archived}
+        counts={
+          view.tabCounts ||
+          (view.countsReady || view.ready ? { [archived ? "archived" : "mine"]: total } : undefined)
+        }
+        onChange={setArchived}
+      />
       {archived ? (
         <p className="small-muted">
           내 목록에서 삭제한 대화입니다. 진행 중인 협업과 기록은 유지됩니다.

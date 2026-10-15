@@ -25,6 +25,7 @@ import { useThreadId } from "./use-url-tab";
 import { DiscoveryFilterLoading } from "./discovery-filter-loading";
 import { VideoListScope, VideoResultCount } from "./video-list-scope";
 import { ReportDisclosure } from "./report-disclosure";
+import { ChatDirectTabs } from "./chat-direct-tabs";
 import { ChatIcon } from "./chat-icon";
 import {
   LoadingState as Skeleton,
@@ -214,9 +215,16 @@ export function ChatTaskRowsLoading() {
         <Placeholder className="identity-avatar skeleton-avatar" />
         <span className="chat-direct-task-copy">
           <Placeholder className="skeleton-title" />
+          <span className="chat-direct-subtitle">
+            <Placeholder className="skeleton-short" />
+          </span>
+          <span className="chat-direct-task-action">
+            <Placeholder className="skeleton-short" />
+          </span>
+        </span>
+        <span className="chat-direct-open">
           <Placeholder className="skeleton-short" />
         </span>
-        <Placeholder className="skeleton-short" />
       </div>
     </div>
   ));
@@ -239,14 +247,7 @@ export function ChatOverviewLoading({ creator = false }: { creator?: boolean } =
       aria-label={creator ? "인플루언서 채팅" : "광고주 채팅"}
     >
       <ConsolePageHeader title="채팅" description="대화는 목록에서, 필요한 확인은 여기에서." />
-      <div className="chat-direct-tabs" role="tablist" aria-label="채팅 보기">
-        <button type="button" role="tab" aria-selected="true" disabled>
-          내 확인 필요
-        </button>
-        <button type="button" role="tab" aria-selected="false" disabled>
-          보관함
-        </button>
-      </div>
+      <ChatDirectTabs />
       <div className="chat-overview-board" aria-busy="true">
         <span className="sr-only" role="status">
           협업 업무를 불러오고 있습니다…
@@ -280,7 +281,12 @@ export function ChatSidebarRowsLoading() {
 export function ChatSidebarLoading() {
   return (
     <section className="chat-panel chat-direct-list">
-      <h2 className="chat-direct-list-title">최근 대화</h2>
+      <h2 className="chat-direct-list-title">
+        최근 대화{" "}
+        <span>
+          <LoadingCount />
+        </span>
+      </h2>
       <div className="chat-search">
         <ChatIcon name="search" />
         <input type="search" disabled placeholder="상대·협업 찾기" />
