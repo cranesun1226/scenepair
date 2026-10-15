@@ -123,13 +123,13 @@ for (const side of ["creator", "business"] as const) {
     expect(state.room.progress).toBe("SETTLED");
     expect(state.room.settlement.status).toBe("CONFIRMED");
   });
-  test(`B ${side} 진행 중 보관 금지·자료 다운로드·검색 오류와 접근 캐시 초기화`, async ({
+  test(`B ${side} 진행 중 개인 보관·자료 다운로드·검색 오류와 접근 캐시 초기화`, async ({
     page,
   }) => {
     if (side === "creator") await creatorLogin(page);
     else await businessLogin(page);
     await roomFor(page, side, "QA 가이드 전달 · 인플루언서 확인");
-    await expect(page.getByRole("button", { name: "목록에서 보관", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "목록에서 보관", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "자료", exact: true }).click();
     const materials = page.getByRole("dialog", { name: "자료", exact: true });
     await expect(materials.getByRole("link", { name: "qa-guide.txt", exact: true })).toBeVisible();

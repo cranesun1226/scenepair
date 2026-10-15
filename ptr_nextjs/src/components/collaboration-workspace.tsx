@@ -680,14 +680,17 @@ function ChatOverview({
     false,
     !hidden,
     attention === "all" ? undefined : attention,
-    attention === "all" && section !== "all" ? section : undefined,
+    attention === "all" && !archived && section !== "all" ? section : undefined,
     archived,
   );
-  const queue = attention === "all" && section !== "all" ? view.groups[section] : view.groups.queue;
+  const queue =
+    attention === "all" && !archived && section !== "all"
+      ? view.groups[section]
+      : view.groups.queue;
   const rows = queue?.items || BOARD_SECTIONS.flatMap((key) => view.groups[key]?.items || []);
   const total =
     queue?.count ??
-    view.counts[attention === "all" && section !== "all" ? section : "queue"] ??
+    view.counts[attention === "all" && !archived && section !== "all" ? section : "queue"] ??
     Object.values(view.counts).reduce((sum, n) => sum + n, 0);
   const discover = side === "business" ? onDiscover : onMarket;
   const searching = Boolean(query.trim());
@@ -754,7 +757,8 @@ function ChatOverview({
             onClick={() => {
               setArchived(true);
               setAttention("all");
-              setSection("history");
+              setSection("all");
+              setQuery("");
             }}
           >
             보관함
@@ -882,7 +886,7 @@ function ChatOverview({
               void workspace
                 .load(
                   "overview",
-                  attention === "all" && section !== "all" ? section : "queue",
+                  attention === "all" && !archived && section !== "all" ? section : "queue",
                   true,
                 )
                 .catch(() => {})

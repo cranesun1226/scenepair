@@ -79,7 +79,11 @@ test("보관함에서 전체 협업으로 돌아오면 단계가 초기화되고
       thread("11111111-1111-4111-8111-111111111111", "합성 진행 협업", "active"),
       thread("22222222-2222-4222-8222-222222222222", "합성 완료 협업", "history"),
     ],
-    archived: [thread("33333333-3333-4333-8333-333333333333", "합성 보관 협업", "history")],
+    archived: [
+      thread("33333333-3333-4333-8333-333333333333", "합성 보관 협업", "history"),
+      thread("44444444-4444-4444-8444-444444444444", "합성 진행 보관", "active"),
+      thread("55555555-5555-4555-8555-555555555555", "합성 협의 보관", "before"),
+    ],
   });
   await page.goto(`${creatorUrl}/console/chat`);
   const home = page.locator(".chat-overview:visible");
@@ -87,6 +91,8 @@ test("보관함에서 전체 협업으로 돌아오면 단계가 초기화되고
   const archive = home.getByRole("button", { name: "보관함", exact: true });
   await archive.click();
   await expect(home.getByText("합성 보관 협업", { exact: true })).toBeVisible();
+  await expect(home.getByText("합성 진행 보관", { exact: true })).toBeVisible();
+  await expect(home.getByText("합성 협의 보관", { exact: true })).toBeVisible();
   await expect(archive).toHaveAttribute("aria-pressed", "true");
   await expect(all).toHaveAttribute("aria-pressed", "false");
   await expect(home.getByRole("group", { name: "협업 단계" })).toHaveCount(0);
