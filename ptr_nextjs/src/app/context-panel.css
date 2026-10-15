@@ -510,3 +510,257 @@
     display: none;
   }
 }
+
+.chat-tool-body .management-section > .button + .button {
+  margin-inline-start: 8px;
+}
+.chat-tool-body .resource-link {
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.chat-tool-body .resource-link a {
+  gap: 3px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.chat-tool-body .resource-link a:hover {
+  color: var(--muted);
+}
+.chat-tool-body .resource-link a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.chat-tool-body .resource-link a small {
+  font-weight: 400;
+}
+.chat-tool-body .resource-link > .button {
+  padding-inline: 10px;
+  font-size: 12px;
+}
+.chat-tool-body .chat-context-resource:last-child {
+  border-bottom: 0;
+}
+
+.management-context > .tabs {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: -4px 0 20px;
+  background: var(--surface);
+}
+.management-context > .tabs button {
+  justify-content: center;
+}
+.management-context .collaboration-phase {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 0;
+  margin-bottom: 20px;
+  background: none;
+}
+.management-context .collaboration-phase > .workspace-next-caption {
+  display: none;
+}
+.management-context .collaboration-phase > strong {
+  margin: 0;
+  font-size: 14px;
+}
+.management-context .collaboration-phase .chat-fee-summary {
+  margin: 0 0 0 auto;
+}
+.management-context .collaboration-phase .chat-fee-summary dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.management-footer-link {
+  display: block;
+  padding: 12px 0;
+  margin-top: 16px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+.management-footer-link:hover {
+  color: var(--ink);
+}
+.management-records-link {
+  width: 100%;
+  margin-top: 12px;
+}
+.chat-tool-body .management-context > .management-section:last-child {
+  border: 0;
+}
+.chat-tool-body .offer-card--compact > .card-heading,
+.chat-tool-body .offer-card--compact > .room-summary-line {
+  display: none;
+}
+.chat-tool-body .offer-card--compact > .collaboration-details {
+  margin-block: 20px;
+  padding-block: 16px;
+  border-block: 1px solid var(--line);
+}
+.chat-tool-body .offer-card--compact .collaboration-details h3 {
+  font-size: 14px;
+}
+.management-context .chat-context-resource {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 12px;
+  align-items: center;
+  gap: 12px;
+}
+.management-context .chat-context-resource::after {
+  content: "›";
+  font-size: 20px;
+  color: var(--muted);
+}
+.management-context .chat-context-resource small {
+  margin: 0;
+  font-size: 12px;
+}
+.management-context .chat-context-resource:hover {
+  background: var(--neutral-soft);
+}
+
+/* Keep the inbox and conversation rail headings on the same shared divider. */
+.chat-detail-panel--workspace .chat-detail-heading {
+  border-bottom: 1px solid var(--line);
+}
+.chat-detail-panel--workspace .management-context > .tabs {
+  gap: 4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--neutral-soft);
+}
+.chat-detail-panel--workspace .management-section {
+  border: 0;
+  padding-block: 0;
+  margin-top: 28px;
+}
+.chat-detail-panel--workspace .management-section:first-child {
+  margin-top: 0;
+}
+.chat-detail-panel--workspace .workspace-next-action {
+  border: 0;
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--brand-soft);
+}
+.chat-detail-panel--workspace .workspace-next-action.waiting {
+  background: var(--neutral-soft);
+}
+.chat-detail-panel--workspace .chat-context-resource {
+  border: 0;
+  border-radius: 12px;
+  padding: 12px;
+  margin-block: 6px;
+  background: var(--neutral-soft);
+}
+.chat-detail-panel--workspace .chat-context-resource:hover {
+  background: var(--focus-surface);
+}
+.chat-detail-panel--workspace .offer-card--compact > .collaboration-details {
+  border: 0;
+  padding: 0;
+  margin-block: 24px;
+}
+.chat-detail-panel--workspace .final-terms,
+.chat-detail-panel--workspace .response-summary {
+  border: 0;
+  border-radius: 14px;
+  padding: 16px;
+  margin-top: 24px;
+  background: var(--neutral-soft);
+}
+.chat-detail-panel--workspace .final-terms h4 {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.chat-detail-panel--workspace .contact-sharing,
+.chat-detail-panel--workspace .response-form {
+  border: 0;
+  padding-top: 0;
+  margin-top: 24px;
+}
+.chat-detail-panel--workspace .state-block {
+  border: 0;
+  padding: 0;
+  margin-block: 0 28px;
+}
+.chat-detail-panel--workspace .submission {
+  border: 0;
+  border-radius: 14px;
+  padding: 16px;
+  margin-block: 12px;
+  background: var(--neutral-soft);
+}
+.chat-detail-panel--workspace .room-optional-fields,
+.chat-detail-panel--workspace .previous-submissions,
+.chat-detail-panel--workspace .schedule-proposal {
+  border: 0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-block: 16px;
+  background: var(--neutral-soft);
+}
+.chat-detail-panel--workspace .room-optional-fields > summary {
+  margin-block: 0;
+  padding-block: 4px;
+}
+.chat-detail-panel--workspace .room-optional-fields[open] > summary {
+  margin-bottom: 12px;
+}
+.chat-detail-panel--workspace .resource-link {
+  border: 0;
+  background: var(--neutral-soft);
+}
+.chat-detail-panel--workspace .submission .resource-link,
+.chat-detail-panel--workspace .submission .room-optional-fields,
+.chat-detail-panel--workspace .final-terms .room-optional-fields {
+  background: var(--surface);
+}
+.chat-detail-panel--workspace .resource-link > .button {
+  border: 0;
+  background: var(--surface);
+}
+.chat-detail-panel--workspace .submission .resource-link > .button {
+  background: var(--neutral-soft);
+}
+.chat-detail-panel--workspace .chat-record-results {
+  gap: 16px;
+}
+.chat-detail-panel--workspace .chat-record-results > li {
+  border: 0;
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--neutral-soft);
+}
+.chat-detail-panel--workspace .chat-record-results .resource-link {
+  padding: 0;
+  margin: 0;
+}
+.chat-detail-panel--workspace .management-footer-link {
+  margin-top: 28px;
+}
+.chat-detail-panel--workspace .sticky-form-actions {
+  border-top: 0;
+  padding-top: 16px;
+}
+.chat-detail-panel--workspace .consent-fields {
+  border: 0;
+  border-radius: 12px;
+  background: var(--neutral-soft);
+}

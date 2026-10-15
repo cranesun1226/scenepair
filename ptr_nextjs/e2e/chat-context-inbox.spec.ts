@@ -27,7 +27,7 @@ for (const side of ["business", "creator"] as const) {
     if (mobile) await page.getByRole("button", { name: "협업 관리", exact: true }).click();
     const details = page.getByRole("dialog", { name: "협업 관리", exact: true });
     await expect(details).toBeVisible();
-    await expect(details.getByRole("heading", { name: "협업 요약", exact: true })).toBeVisible();
+    await expect(details.getByRole("tab", { name: "진행", exact: true })).toBeVisible();
     await expect(details.locator(".workspace-next-action")).toBeVisible();
     if (mobile) {
       await details.getByRole("button", { name: /닫기/ }).click();

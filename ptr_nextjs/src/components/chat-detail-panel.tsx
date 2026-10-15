@@ -20,6 +20,9 @@ export function ContextPanel({
   open = true,
   returnFocus,
   presentation = "summary",
+  backLabel,
+  protectForm = true,
+  className = "",
 }: {
   title: string;
   onClose: () => void;
@@ -30,11 +33,14 @@ export function ContextPanel({
   open?: boolean;
   returnFocus?: HTMLElement | null;
   presentation?: "summary" | "task";
+  backLabel?: string;
+  protectForm?: boolean;
+  className?: string;
 }) {
   const rail = useContext(ConsoleContextHost);
   const task = presentation === "task";
   // 저장·화면 전환으로 폼이 바뀔 때만 초기화한다. 크기 변경은 작성 상태를 유지한다.
-  const protection = useFormProtection(formKey, busy, autosave ? false : undefined);
+  const protection = useFormProtection(formKey, busy, autosave || !protectForm ? false : undefined);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [editing, setEditing] = useState(false);
   const editingRef = useRef(editing);
@@ -160,7 +166,7 @@ export function ContextPanel({
   const contents = (
     <>
       <dialog
-        className={`chat-detail-panel ph-no-capture${rail ? " chat-detail-panel--rail" : ""}${task ? " chat-detail-panel--task" : ""}${wide ? "" : " chat-detail-panel--modal"}`}
+        className={`chat-detail-panel ph-no-capture${rail ? " chat-detail-panel--rail" : ""}${task ? " chat-detail-panel--task" : ""}${wide ? "" : " chat-detail-panel--modal"} ${className}`}
         aria-label={title}
         aria-modal={wide === false}
         ref={panel}
@@ -190,8 +196,19 @@ export function ContextPanel({
         }}
       >
         <div className="chat-detail-heading" inert={editing}>
+          {backLabel ? (
+            <button
+              type="button"
+              className="chat-icon-button"
+              disabled={busy}
+              aria-label={backLabel}
+              onClick={close}
+            >
+              <ChatIcon name="back" />
+            </button>
+          ) : null}
           <h2>{title}</h2>
-          {task || !(rail && wide) ? (
+          {!backLabel && (task || !(rail && wide)) ? (
             <button
               type="button"
               className="chat-icon-button"

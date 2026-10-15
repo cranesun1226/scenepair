@@ -17,7 +17,7 @@ const OfferContextPanel = dynamic(
   { loading: OfferContextLoading },
 );
 const CollabRoom = dynamic(() => import("./collab-room").then((m) => m.CollabRoom), {
-  loading: ChatRoomLoading,
+  loading: () => <ChatRoomLoading />,
 });
 import type { RoomItem } from "@/lib/chat-summary";
 import { useWorkspaceView, type ChatWorkspace } from "./use-chat-workspace";
@@ -43,7 +43,7 @@ import { usePanelPerformance } from "./use-panel-performance";
 import { THREAD_EVENT, notifyThreadChange, useThreadId } from "./use-url-tab";
 
 const InquiryChat = dynamic(() => import("./inquiry-chat").then((module) => module.InquiryChat), {
-  loading: ChatRoomLoading,
+  loading: () => <ChatRoomLoading />,
 });
 
 type Side = "business" | "creator";
@@ -166,13 +166,11 @@ function RoomRow({
 function OfferRoomHeader({
   offer,
   side,
-  stage,
   contextOpen,
   onToggleContext,
 }: {
   offer: Offer;
   side: Side;
-  stage: string;
   contextOpen: boolean;
   onToggleContext: () => void;
 }) {
@@ -198,10 +196,6 @@ function OfferRoomHeader({
             name
           )}
         </strong>
-        <small>
-          {side === "creator" ? `${offer.channel_title} · ` : ""}
-          {offer.collaboration.product_name || offer.ppl_type_label || "협업 제안"} · {stage}
-        </small>
       </span>
       <button
         type="button"
@@ -547,6 +541,7 @@ export function ChatMain({
   const offerId = /^offer:[a-f0-9-]{36}$/i.test(threadId) ? threadId.slice(6) : "";
   const [error, setError] = useState("");
   const [offerDetail, setOfferDetail] = useState<Offer>();
+  const [accessReset, setAccessReset] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const selectedId = useRef(offerId);
   useLayoutEffect(() => {
@@ -587,6 +582,7 @@ export function ChatMain({
     const clear = () => {
       detailVersion.current++;
       setOfferDetail(undefined);
+      setAccessReset(true);
     };
     window.addEventListener("porturun:access-reset", clear);
     return () => window.removeEventListener("porturun:access-reset", clear);
@@ -771,10 +767,10 @@ export function ChatMain({
     if (mainRef.current) rememberOverviewScroll(mainRef.current.scrollTop);
     onOpenThread(id);
   }
-  const openContext = useCallback((tab = "summary") => {
+  const openContext = useCallback((tab?: string) => {
     guardNavigation(() => {
       roomActions.current?.closeDetails();
-      setContextTab(tab);
+      if (tab) setContextTab(tab);
       setContextRequest((previous) => previous + 1);
       setContextOpen(true);
     });
@@ -863,10 +859,21 @@ export function ChatMain({
         onBack={returnFromInquiry}
       />
     ) : null;
+  if (accessReset)
+    return (
+      <section className="chat-main collaboration-workspace" aria-label="채팅">
+        <div className="notice" role="alert">
+          <p>접근 권한을 다시 확인해야 합니다. 새로고침 후 대화를 열어 주세요.</p>
+          <button type="button" className="button quiet" onClick={() => window.location.reload()}>
+            새로고침
+          </button>
+        </div>
+      </section>
+    );
   return (
     <section
       ref={workspaceRef}
-      className={`collaboration-workspace chat-main ph-no-capture${current ? "" : " overview-mode"}`}
+      className={`collaboration-workspace chat-main ph-no-capture${threadId ? "" : " overview-mode"}`}
       aria-label="채팅"
     >
       <div
@@ -895,13 +902,28 @@ export function ChatMain({
         {inquiryContent ? (
           inquiryContent
         ) : offerId && (!current?.offer || detailLoading) ? (
-          <ChatRoomLoading />
+          <ChatRoomLoading
+            name={
+              current?.offer
+                ? side === "business"
+                  ? current.offer.channel_title
+                  : current.offer.company_name
+                : undefined
+            }
+            avatar={
+              current?.offer
+                ? side === "business"
+                  ? current.offer.channel_thumbnail
+                  : current.offer.company_logo_url
+                : undefined
+            }
+          />
         ) : current ? (
           <>
             {current.offer ? (
               <div className="workspace-offer-room">
                 <CollabRoom
-                  header={
+                  header={(actions) => (
                     <div className="chat-main-header">
                       <button
                         type="button"
@@ -924,9 +946,6 @@ export function ChatMain({
                         <OfferRoomHeader
                           offer={current.offer}
                           side={side}
-                          stage={
-                            current.section === "history" ? current.result || "종료" : current.stage
-                          }
                           contextOpen={contextOpen}
                           onToggleContext={() =>
                             guardNavigation(() =>
@@ -937,9 +956,10 @@ export function ChatMain({
                           }
                         />
                       ) : null}
+                      {actions}
                       <ChatMenu key={current.id} onReady={reportRoomMenu} />
                     </div>
-                  }
+                  )}
                   onReady={setReadyThread}
                   actionRef={roomActions}
                   notice={<div className="chat-mobile-next-action">{nextAction}</div>}
@@ -964,7 +984,6 @@ export function ChatMain({
                             {error}
                           </div>
                         ) : null}
-                        {nextAction}
                         <OfferContextPanel
                           key={current.id}
                           item={current}
@@ -975,7 +994,9 @@ export function ChatMain({
                           initialTab={contextTab}
                           request={contextRequest}
                           room={room}
-                          onOpenRecords={() => roomActions.current?.openAction("overview")}
+                          nextAction={nextAction}
+                          onTabChange={setContextTab}
+                          onOpenRecord={(kind, id) => roomActions.current?.openRecord(kind, id)}
                         />
                       </>
                     ),
@@ -999,15 +1020,14 @@ export function ChatMain({
         />
       </div>
       {!inquiryContent && offerId && (!current?.offer || detailLoading) ? (
-        <ContextPanel title="협업 관리" open={false} onClose={() => {}} autosave>
-          <section className="management-section">
-            <h3>{offerId ? "협업 정보 확인 중" : "협업 조건과 일정"}</h3>
-            <p className="small-muted">
-              {offerId
-                ? "현재 단계와 합의한 조건을 확인하고 있습니다."
-                : "대화를 선택하면 현재 단계, 합의한 조건과 일정을 여기서 확인할 수 있습니다."}
-            </p>
-          </section>
+        <ContextPanel
+          className="chat-detail-panel--workspace"
+          title="협업 관리"
+          open={false}
+          onClose={() => {}}
+          autosave
+        >
+          <OfferContextLoading />
         </ContextPanel>
       ) : null}
     </section>

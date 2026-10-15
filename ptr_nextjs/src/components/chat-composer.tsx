@@ -51,7 +51,6 @@ export function ChatComposer({
   const fileInput = useRef<HTMLInputElement>(null);
   const focusAfterSend = useRef(false);
   const hintId = useId();
-  const keyboardHintId = useId();
   const [pasteError, setPasteError] = useState("");
   const disabled = blocked || pending || sending;
   const resize = useCallback(() => {
@@ -215,7 +214,7 @@ export function ChatComposer({
             <textarea
               ref={input}
               aria-label={label}
-              aria-describedby={blocked ? hintId : keyboardHintId}
+              aria-describedby={blocked ? hintId : undefined}
               maxLength={3000}
               rows={1}
               disabled={disabled}
@@ -271,20 +270,6 @@ export function ChatComposer({
               {pasteError}
             </p>
           ) : null}
-          <div className="chat-composer-help">
-            <span id={keyboardHintId} className="chat-keyboard-hint">
-              Enter 전송 · Shift+Enter 줄바꿈
-            </span>
-            {text || files.length || pending ? (
-              <details className="chat-draft-help">
-                <summary>초안 보관 안내</summary>
-                <p>
-                  방을 옮겨도 이 콘솔에서 초안을 유지합니다. 새로고침하거나 콘솔을 떠나면
-                  사라집니다.
-                </p>
-              </details>
-            ) : null}
-          </div>
         </>
       )}
     </div>

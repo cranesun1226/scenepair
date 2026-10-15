@@ -554,14 +554,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 76px;
+  min-height: var(--control-height);
   flex: none;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 0;
 }
 .chat-main .workspace-room-header {
   flex: 1;
   min-width: 0;
-  padding: 12px 0;
+  padding: 0;
   flex-wrap: nowrap;
   gap: 12px;
 }
@@ -933,11 +933,9 @@
   cursor: pointer;
 }
 .chat-room-loading {
-  display: grid;
-  place-items: center;
+  display: flex;
   flex: 1;
   min-height: 0;
-  padding: 24px;
 }
 
 .chat-composer-dock {
@@ -1340,7 +1338,7 @@
     padding-top: env(safe-area-inset-top);
   }
   .chat-main-header {
-    min-height: 68px;
+    min-height: var(--control-height);
     gap: 4px;
   }
   .chat-main .workspace-room-header {
@@ -1592,21 +1590,6 @@
 .chat-draft-help p {
   margin: 6px 0;
   max-width: 360px;
-}
-.chat-composer-help {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 24px;
-  padding: 4px 12px 0;
-  color: var(--muted);
-  font-size: 11px;
-}
-@media (pointer: coarse) {
-  .chat-keyboard-hint {
-    display: none;
-  }
 }
 @media (min-width: 921px) {
   .console:not([data-console-role="creator"]) .chat-home-search {
@@ -1925,13 +1908,6 @@
   margin-bottom: 8px;
   border-bottom: 1px solid var(--line);
 }
-.chat-home-header h2 {
-  margin: 0;
-  color: var(--ink);
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
-}
 .chat-direct-tabs {
   display: inline-flex;
   gap: 4px;
@@ -2104,19 +2080,14 @@
 
 /* Focused inbox: keep identity and next action within one readable column. */
 .chat-direct-home {
-  max-width: 760px;
-  margin-inline: auto;
+  max-width: none;
+  margin-inline: 0;
 }
 .chat-home-header {
   display: block;
   padding-bottom: 0;
   margin-bottom: 0;
   border-bottom: 0;
-}
-.chat-home-intro {
-  margin: 8px 0 20px;
-  color: var(--muted);
-  font-size: 13px;
 }
 .chat-direct-tabs {
   display: grid;
@@ -2306,5 +2277,92 @@
   }
   .console--with-context .chat-direct-task .chat-overview-card-main {
     grid-template-columns: 34px minmax(0, 1fr) 140px 14px;
+  }
+}
+
+/* Conversation tools share the identity header instead of adding a second toolbar. */
+.chat-main-header > .chat-record-tools {
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  padding: 0;
+  border: 0;
+}
+.chat-main-header .chat-record-tools > .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.chat-main-header .workspace-room-identity {
+  min-width: 0;
+}
+.chat-main-header .workspace-room-identity strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1100px) {
+  .chat-main-header .chat-record-tools > .button {
+    width: 40px;
+    padding: 0;
+  }
+  .chat-main-header .chat-record-tools > .button span {
+    display: none;
+  }
+}
+@media (max-width: 920px) {
+  .chat-main-header .workspace-room-header > .identity-avatar {
+    display: none;
+  }
+  .chat-main-header .chat-record-tools {
+    gap: 0;
+  }
+  .chat-main-header .chat-record-tools > .button,
+  .chat-main-header .chat-icon-button,
+  .chat-main-header .workspace-room-header .chat-info-button {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+  }
+}
+
+.chat-main-header {
+  gap: 12px;
+}
+.chat-main-header > .chat-overview-return {
+  border-color: transparent;
+  background: transparent;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.chat-main-header > .chat-overview-return:hover {
+  background: var(--neutral-soft);
+}
+.chat-main .workspace-room-header {
+  gap: 10px;
+}
+.chat-main-header .workspace-room-header > .identity-avatar {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+}
+.inquiry-end-action {
+  margin-top: 12px;
+}
+@media (max-width: 920px) {
+  .chat-main-header {
+    gap: 4px;
+  }
+  .chat-main-header > .chat-overview-return {
+    padding: 0;
+  }
+  .chat-main-header .workspace-room-header > .identity-avatar {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex-basis: 28px;
   }
 }

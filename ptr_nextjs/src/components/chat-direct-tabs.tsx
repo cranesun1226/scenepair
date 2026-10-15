@@ -1,4 +1,5 @@
 import { LoadingCount } from "./loading-state";
+import { ConsolePageHeader } from "./console-page-header";
 
 export function ChatDirectTabs({
   archived = false,
@@ -10,9 +11,8 @@ export function ChatDirectTabs({
   onChange?: (archived: boolean) => void;
 }) {
   return (
-    <header className="chat-home-header">
-      <h2>채팅</h2>
-      <p className="chat-home-intro">협업에 필요한 확인을 모았어요.</p>
+    <div className="chat-home-header">
+      <ConsolePageHeader title="채팅" description="협업에 필요한 확인을 모았어요." />
       <div className="chat-direct-tabs" role="tablist" aria-label="채팅 보기">
         {(
           [
@@ -41,6 +41,6 @@ export function ChatDirectTabs({
           </button>
         ))}
       </div>
-    </header>
+    </div>
   );
 }

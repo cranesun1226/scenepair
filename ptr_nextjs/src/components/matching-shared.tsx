@@ -96,6 +96,7 @@ export function OfferCard({
   reload,
   setError,
   showRoom = true,
+  compact = false,
 }: {
   offer: Offer;
   side: "business" | "creator";
@@ -103,6 +104,7 @@ export function OfferCard({
   reload: () => Promise<void>;
   setError: (error: string) => void;
   showRoom?: boolean;
+  compact?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
@@ -233,8 +235,11 @@ export function OfferCard({
   }
   const sharedFields = offer.shared_fields;
 
+  const Conditions = compact ? "section" : "details";
   return (
-    <article className="matching-card offer-card ph-no-capture">
+    <article
+      className={`matching-card offer-card ph-no-capture${compact ? " offer-card--compact" : ""}`}
+    >
       {endingLocked && !ending ? (
         <p role="alert">
           최신 상태를 확인해야 합니다.{" "}
@@ -278,12 +283,12 @@ export function OfferCard({
           {offer.room.last_text ? ` · ${offer.room.last_text}` : ""}
         </p>
       ) : null}
-      {side === "creator" ? (
+      {!compact && side === "creator" ? (
         <p className="small-muted">
           {offer.company_name}
           {pitched ? " · 인플루언서 역제안" : ""}
         </p>
-      ) : (
+      ) : !compact ? (
         <p className="small-muted">
           {applied
             ? pitched
@@ -293,7 +298,7 @@ export function OfferCard({
               ? "인플루언서의 응답을 기다리는 직접 제안입니다."
               : "인플루언서가 참여 의향을 보인 후보입니다."}
         </p>
-      )}
+      ) : null}
       {side === "creator" && offer.member_ready && offer.status === "INTERESTED" ? (
         <p className="small-muted">
           광고주가 지원을 확인했습니다. 채팅방에서 조건을 직접 협의하세요.
@@ -316,8 +321,8 @@ export function OfferCard({
           </p>
         ) : null}
       </div>
-      <details className="collaboration-details">
-        <DisclosureSummary>개별 협업 조건</DisclosureSummary>
+      <Conditions className="collaboration-details">
+        {!compact ? <DisclosureSummary>개별 협업 조건</DisclosureSummary> : <h3>협업 내용</h3>}
         <dl className="detail-list">
           {[
             ["브랜드·제품", offer.collaboration.product_name],
@@ -331,7 +336,7 @@ export function OfferCard({
             </div>
           ))}
         </dl>
-      </details>
+      </Conditions>
       {offer.operator_note ? (
         <p className="preserve-text">포투런 안내: {offer.operator_note}</p>
       ) : null}
@@ -342,30 +347,34 @@ export function OfferCard({
         <>
           {offer.status === "SENT" && offer.source === "BUSINESS_SOURCED" ? (
             <p className="preserve-text">제안 메시지: {offer.business_note}</p>
-          ) : (
+          ) : !compact || offer.status !== "CONFIRMED" ? (
             <>
               <p className="preserve-text">{offer.idea}</p>
               <p>가능 일정: {offer.available_schedule}</p>
             </>
-          )}
-          {offer.creator_reputation ? (
+          ) : null}
+          {!compact && offer.creator_reputation ? (
             <p className="small-muted">{creatorReputationLabel(offer.creator_reputation)}</p>
           ) : null}
-          <details className="shared-statistics-details">
-            <DisclosureSummary>채널 성과·시청자 자세히 보기</DisclosureSummary>
-            <SharedStatistics offer={offer} />
-          </details>
-          {offer.channel_youtube_id ? (
-            <a
-              href={`https://www.youtube.com/channel/${encodeURIComponent(offer.channel_youtube_id)}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              YouTube 채널 보기 ↗
-            </a>
-          ) : (
-            <p className="small-muted">현재 채널 연결 정보를 확인할 수 없습니다.</p>
-          )}
+          {!compact ? (
+            <details className="shared-statistics-details">
+              <DisclosureSummary>채널 성과·시청자 자세히 보기</DisclosureSummary>
+              <SharedStatistics offer={offer} />
+            </details>
+          ) : null}
+          {!compact ? (
+            offer.channel_youtube_id ? (
+              <a
+                href={`https://www.youtube.com/channel/${encodeURIComponent(offer.channel_youtube_id)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                YouTube 채널 보기 ↗
+              </a>
+            ) : (
+              <p className="small-muted">현재 채널 연결 정보를 확인할 수 없습니다.</p>
+            )
+          ) : null}
           {applied && active ? (
             <div className="form-actions offer-actions">
               <button
@@ -518,7 +527,7 @@ export function OfferCard({
       ) : null}
       {responding || editing ? (
         <Modal
-          variant="task"
+          variant={compact ? "center" : "task"}
           busy={busy}
           title={
             applied
@@ -662,12 +671,15 @@ export function OfferCard({
             </Badge>
           </div>
           <p className="preserve-text">{offer.final_terms}</p>
-          <p className="small-muted">
-            광고 협업 보수·계약은 당사자가 별도로 정합니다. 포투런의 채널 이용권은 별도
-            유료상품입니다. 미성년자의 실제 광고계약에는 법정대리인 동의가 필요할 수 있습니다.
-            유료광고·제품 제공 표시와 콘텐츠 이용 권한을 확인해 주세요. 양쪽이 같은 버전을 승인해야
-            조건이 확정됩니다.
-          </p>
+          <details className="room-optional-fields">
+            <DisclosureSummary>계약·광고 표시 안내</DisclosureSummary>
+            <p className="small-muted">
+              광고 협업 보수·계약은 당사자가 별도로 정합니다. 포투런의 채널 이용권은 별도
+              유료상품입니다. 미성년자의 실제 광고계약에는 법정대리인 동의가 필요할 수 있습니다.
+              유료광고·제품 제공 표시와 콘텐츠 이용 권한을 확인해 주세요. 양쪽이 같은 버전을
+              승인해야 조건이 확정됩니다.
+            </p>
+          </details>
           {offer.status === "SELECTED" && active ? (
             <button
               className="button primary"
@@ -700,7 +712,7 @@ export function OfferCard({
           </div>
           {proposing ? (
             <Modal
-              variant="task"
+              variant={compact ? "center" : "task"}
               busy={busy}
               title={offer.final_terms ? "최종 조건 다시 제안" : "최종 조건 제안"}
               onClose={() => {
@@ -836,10 +848,7 @@ export function OfferCard({
                         disabled={busy || chatSectionKey(offer) === "history"}
                         onChange={(e) => void act("contact", { consent: e.target.checked })}
                       />
-                      <span>
-                        이 상대방에게 확인된 계정 이메일 공유를 승인합니다. 양쪽이 승인할 때만
-                        표시됩니다.
-                      </span>
+                      <span>이메일 공유 동의 · 양측 동의 후 공개</span>
                     </label>
                     {offer.contacts ? (
                       <p className="preserve-text ph-no-capture">

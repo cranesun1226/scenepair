@@ -1,20 +1,23 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { type Offer, type Room } from "@/lib/matching-api";
 import type { RoomItem } from "@/lib/chat-summary";
-import { OfferFeeSummary } from "./offer-fee-summary";
-import { EXPIRING_OFFER_STATUSES, dDay } from "@/lib/thread-format";
+import { offerFeeLines } from "@/lib/chat-presentation";
 import { OfferCard } from "./matching-shared";
-import { DisclosureSummary } from "./ui";
+import { Tabs, TabPanel } from "./ui";
+import { guardChatNavigation } from "./use-unsaved-changes";
 import { ExternalResourceLink } from "./external-resource-link";
 
 import { SchedulePanel } from "./schedule-panel";
 
 type Side = "business" | "creator";
-const EXPIRING_OFFER = EXPIRING_OFFER_STATUSES;
 function ContextSummary({ offer, item, room }: { offer: Offer; item: RoomItem; room?: Room }) {
-  const due = EXPIRING_OFFER.includes(offer.status) ? dDay(offer.expires_at) : null;
+  const lines = offerFeeLines(offer);
+  const fees =
+    lines.length === 2 && lines[0].value === lines[1].value
+      ? [{ label: "양측 제안 보수", value: lines[0].value }]
+      : lines;
   return (
     <div className="workspace-context-section">
       <div className="collaboration-phase">
@@ -30,16 +33,15 @@ function ContextSummary({ offer, item, room }: { offer: Offer; item: RoomItem; r
                 ? "협업 마무리"
                 : "제작·검수"}
         </strong>
-        <OfferFeeSummary offer={offer} />
-        <small>
-          {item.section === "history"
-            ? "대화와 협업 기록을 확인할 수 있습니다."
-            : offer.status === "CONFIRMED"
-              ? "양측이 최종 조건을 확인했습니다."
-              : "대화하며 협업 조건을 정해 보세요."}
-        </small>
+        <dl className="chat-fee-summary">
+          {fees.map((line) => (
+            <div key={line.label}>
+              <dt>{line.label}</dt>
+              <dd>{line.value}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
-      {due ? <p className="small-muted">응답 기한 · {due.label}</p> : null}
     </div>
   );
 }
@@ -67,6 +69,7 @@ function ContextTerms({
         reload={reload}
         setError={setError}
         showRoom={false}
+        compact
       />
       {offer.collaboration.product_url ? (
         <ExternalResourceLink url={offer.collaboration.product_url} label="제품 보기" />
@@ -84,7 +87,9 @@ export function OfferContextPanel({
   initialTab,
   request,
   room,
-  onOpenRecords,
+  onOpenRecord,
+  onTabChange,
+  nextAction,
 }: {
   item: RoomItem;
   side: Side;
@@ -94,75 +99,104 @@ export function OfferContextPanel({
   initialTab: string;
   request: number;
   room?: Room;
-  onOpenRecords?: () => void;
+  onOpenRecord: (kind: "submission" | "brief" | "overview", id?: number) => void;
+  onTabChange: (tab: string) => void;
+  nextAction?: ReactNode;
 }) {
-  const terms = useRef<HTMLDetailsElement>(null);
-  const schedule = useRef<HTMLDetailsElement>(null);
-  useLayoutEffect(() => {
-    const section =
-      initialTab === "terms" ? terms.current : initialTab === "schedule" ? schedule.current : null;
-    if (section) section.open = true;
-  }, [initialTab, request]);
+  const tab = ["terms", "schedule"].includes(initialTab) ? initialTab : "summary";
   const offer = item.offer;
   if (!offer) return null;
   return (
     <div className="management-context">
-      <section className="management-section">
-        <h3>협업 요약</h3>
-        <ContextSummary offer={offer} item={item} room={room} />
-      </section>
-      {room && (room.submissions.length > 0 || room.brief || room.publication) ? (
-        <section className="management-section">
-          <h3>최근 자료</h3>
-          {[...room.submissions]
-            .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)
-            .slice(0, 2)
-            .map((submission) => (
-              <button
-                key={submission.id}
-                type="button"
-                className="chat-context-resource"
-                onClick={onOpenRecords}
-              >
-                <strong>
-                  {submission.kind === "PLAN" ? "기획안" : "영상 초안"} · v{submission.version}
-                </strong>
-                <small>{submission.status_label}</small>
-              </button>
-            ))}
-          {room.brief ? (
-            <button type="button" className="chat-context-resource" onClick={onOpenRecords}>
-              <strong>제작 가이드 · v{room.brief.version}</strong>
-              <small>{room.brief.acknowledged_at ? "확인 완료" : "확인 대기"}</small>
-            </button>
-          ) : null}
-          {room.publication ? (
-            <ExternalResourceLink url={room.publication.url} label="공개 영상 보기" />
-          ) : null}
-        </section>
-      ) : null}
-      <details ref={terms} className="management-section" open={initialTab === "terms"}>
-        <DisclosureSummary>협업 조건</DisclosureSummary>
-        <ContextTerms
-          offer={offer}
-          side={side}
-          csrf={csrf}
-          reload={onChanged}
-          setError={setError}
-        />
-      </details>
-      <details ref={schedule} className="management-section" open={initialTab === "schedule"}>
-        <DisclosureSummary>일정</DisclosureSummary>
-        <SchedulePanel
-          offer={offer}
-          side={side}
-          room={room}
-          csrf={csrf}
-          onChanged={onChanged}
-          onError={setError}
-          revealRequest={initialTab === "schedule" ? request : 0}
-        />
-      </details>
+      <Tabs
+        label="협업 정보"
+        value={tab}
+        items={[
+          { key: "summary", label: "진행" },
+          { key: "terms", label: "조건" },
+          { key: "schedule", label: "일정" },
+        ]}
+        onChange={(value) => guardChatNavigation(() => onTabChange(value))}
+      />
+      <TabPanel label="협업 정보" value={tab}>
+        {tab === "summary" ? (
+          <>
+            <ContextSummary offer={offer} item={item} room={room} />
+            {nextAction}
+            {room &&
+            (room.brief ||
+              room.submissions.length > 0 ||
+              room.publication ||
+              room.settlement ||
+              room.history?.brief_before ||
+              room.history?.submission_before) ? (
+              <section className="management-section">
+                <h3>협업 자료</h3>
+                {room?.brief ? (
+                  <button
+                    type="button"
+                    className="chat-context-resource"
+                    onClick={() => onOpenRecord("brief", room.brief!.id)}
+                  >
+                    <strong>제작 가이드 · v{room.brief.version}</strong>
+                    <small>{room.brief.acknowledged_at ? "확인 완료" : "확인 대기"}</small>
+                  </button>
+                ) : null}
+                {room
+                  ? [...room.submissions]
+                      .sort((a, b) => b.version - a.version || b.id - a.id)
+                      .filter(
+                        (row, index, rows) =>
+                          rows.findIndex((other) => other.kind === row.kind) === index,
+                      )
+                      .map((submission) => (
+                        <button
+                          key={submission.id}
+                          type="button"
+                          className="chat-context-resource"
+                          onClick={() => onOpenRecord("submission", submission.id)}
+                        >
+                          <strong>
+                            {submission.kind === "PLAN" ? "기획안" : "영상 초안"} · v
+                            {submission.version}
+                          </strong>
+                          <small>{submission.status_label}</small>
+                        </button>
+                      ))
+                  : null}
+                {room?.publication ? (
+                  <ExternalResourceLink url={room.publication.url} label="공개 영상" />
+                ) : null}
+                <button
+                  type="button"
+                  className="button quiet management-records-link"
+                  onClick={() => onOpenRecord("overview")}
+                >
+                  전체 기록 보기
+                </button>
+              </section>
+            ) : null}
+          </>
+        ) : tab === "terms" ? (
+          <ContextTerms
+            offer={offer}
+            side={side}
+            csrf={csrf}
+            reload={onChanged}
+            setError={setError}
+          />
+        ) : (
+          <SchedulePanel
+            offer={offer}
+            side={side}
+            room={room}
+            csrf={csrf}
+            onChanged={onChanged}
+            onError={setError}
+            revealRequest={request}
+          />
+        )}
+      </TabPanel>
     </div>
   );
 }

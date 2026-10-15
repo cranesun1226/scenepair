@@ -28,6 +28,8 @@ import { ReportDisclosure } from "./report-disclosure";
 import { ChatInboxPanel } from "./chat-inbox-panel";
 import { ChatDirectTabs } from "./chat-direct-tabs";
 import { ChatIcon } from "./chat-icon";
+import { ChatComposer } from "./chat-composer";
+import { IdentityAvatar } from "./identity-avatar";
 import {
   LoadingState as Skeleton,
   LoadingCount,
@@ -563,16 +565,95 @@ export function VideoPlaceholderRows() {
   );
 }
 
-export function ChatRoomLoading() {
+export function ChatHeaderToolsLoading() {
   return (
-    <div className="chat-room-skeleton">
-      <Skeleton label="채팅방을 불러오고 있습니다…">
-        <div className="skeleton-messages">
+    <div className="chat-record-tools" aria-hidden="true" inert>
+      <button className="button quiet" disabled>
+        <ChatIcon name="search" />
+        <span>대화 검색</span>
+      </button>
+      <button className="button quiet" disabled>
+        <ChatIcon name="file" />
+        <span>자료</span>
+      </button>
+    </div>
+  );
+}
+
+export function ChatRoomLoading({
+  header = true,
+  name,
+  avatar,
+}: {
+  header?: boolean;
+  name?: string;
+  avatar?: string | null;
+} = {}) {
+  return (
+    <div className="chat-room-skeleton chat-room">
+      {header ? (
+        <div className="chat-main-header" aria-hidden="true" inert>
+          <button className="button quiet chat-overview-return" disabled>
+            <ChatIcon name="back" />
+            <span>목록</span>
+          </button>
+          <div className="workspace-room-header">
+            {name ? (
+              <IdentityAvatar name={name} src={avatar} />
+            ) : (
+              <Placeholder className="identity-avatar skeleton-avatar" />
+            )}
+            <span className="workspace-room-identity">
+              <strong>{name || <Placeholder className="skeleton-title" />}</strong>
+            </span>
+            <button className="button quiet chat-info-button context-mobile-only" disabled>
+              <ChatIcon name="info" />
+              <span>협업 관리</span>
+            </button>
+          </div>
+          <ChatHeaderToolsLoading />
+        </div>
+      ) : null}
+      <Skeleton label="채팅방을 불러오고 있습니다…" className="chat-conversation-loading">
+        <div className="room-messages">
           {[0, 1, 2].map((key) => (
-            <Placeholder key={key} className={`skeleton-bubble${key === 1 ? " mine" : ""}`} />
+            <div className="chat-entry" key={key}>
+              {key === 0 ? (
+                <p className="chat-date">
+                  <Placeholder className="skeleton-short" />
+                </p>
+              ) : null}
+              <div className={`room-bubble${key === 1 ? " mine" : ""}`}>
+                {key !== 1 ? (
+                  <small className="room-side">
+                    <Placeholder className="skeleton-short" />
+                  </small>
+                ) : null}
+                <p>
+                  <Placeholder className="skeleton-message-line" />
+                </p>
+                <div className="chat-message-meta">
+                  <span className="chat-reply-button">
+                    <Placeholder className="skeleton-short" />
+                  </span>
+                  <small className="room-time">
+                    <Placeholder className="skeleton-short" />
+                  </small>
+                </div>
+              </div>
+            </div>
           ))}
         </div>
-        <Placeholder className="skeleton-composer" />
+        <ChatComposer
+          text=""
+          onTextChange={() => {}}
+          onSend={() => {}}
+          open
+          pending
+          sending={false}
+          onClearError={() => {}}
+          onAttach={() => {}}
+        />
       </Skeleton>
     </div>
   );
@@ -582,26 +663,59 @@ export function OfferContextLoading() {
   return (
     <Skeleton label="협업 관리 정보를 불러오고 있습니다…">
       <div className="management-context">
-        <section className="management-section">
-          <h3>협업 요약</h3>
-          <div className="workspace-context-section">
-            <dl className="schedule-rows">
-              {["상대", "PPL 유형", "제안 보수"].map((label) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>
-                    <Placeholder />
-                  </dd>
-                </div>
-              ))}
+        <Tabs
+          label="협업 정보"
+          value="summary"
+          items={[
+            { key: "summary", label: "진행" },
+            { key: "terms", label: "조건" },
+            { key: "schedule", label: "일정" },
+          ]}
+          onChange={() => {}}
+        />
+        <div className="workspace-context-section">
+          <div className="collaboration-phase">
+            <span className="workspace-next-caption">현재 단계</span>
+            <strong>
+              <Placeholder className="skeleton-short" />
+            </strong>
+            <dl className="chat-fee-summary">
+              <div>
+                <dt>합의 보수</dt>
+                <dd>
+                  <Placeholder className="skeleton-short" />
+                </dd>
+              </div>
             </dl>
           </div>
+        </div>
+        <div className="workspace-next-action">
+          <div>
+            <strong>다음 할 일</strong>
+            <small>
+              <Placeholder />
+            </small>
+          </div>
+          <button className="button primary" disabled>
+            <Placeholder className="skeleton-short" />
+          </button>
+        </div>
+        <section className="management-section">
+          <h3>협업 자료</h3>
+          {[0, 1].map((key) => (
+            <button className="chat-context-resource" disabled key={key}>
+              <strong>
+                <Placeholder className="skeleton-title" />
+              </strong>
+              <small>
+                <Placeholder className="skeleton-short" />
+              </small>
+            </button>
+          ))}
+          <button className="button quiet management-records-link" disabled>
+            전체 기록 보기
+          </button>
         </section>
-        {["협업 조건", "일정", "제안 내용"].map((label) => (
-          <section className="management-section" key={label}>
-            <h3>{label}</h3>
-          </section>
-        ))}
       </div>
     </Skeleton>
   );

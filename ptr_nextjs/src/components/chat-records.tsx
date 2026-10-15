@@ -5,10 +5,11 @@ import { matchingApi, type RoomFile, type RoomMessage } from "@/lib/matching-api
 import { ApiError, timestamp, resetProtectedState } from "@/lib/creator-api";
 import { EmptyState, Tabs, TabPanel } from "./ui";
 import { ExternalResourceLink } from "./external-resource-link";
+import { ChatIcon } from "./chat-icon";
 import { ChatDetailPanel } from "./chat-detail-panel";
 import { guardChatNavigation } from "./use-unsaved-changes";
 
-export type RecordActions = { jump: (id: number) => void; close: () => void };
+export type RecordActions = { jump: (id: number) => void; close: () => void; resume: () => void };
 type Material = {
   file?: RoomFile;
   url?: string;
@@ -33,7 +34,6 @@ export function ChatRecords({
   onJump,
   onSubmission,
   actionRef,
-  archive,
   onOpenChange,
 }: {
   thread: string;
@@ -43,10 +43,10 @@ export function ChatRecords({
   onJump: (messages: RoomMessage[], target: number, hasOlder: boolean) => void;
   onSubmission?: (id: number) => void;
   actionRef?: Ref<RecordActions>;
-  archive?: { archived: boolean; canArchive: boolean; onChanged: (value: boolean) => void };
   onOpenChange?: (open: boolean) => void;
 }) {
   const [mode, setMode] = useState<"" | "search" | "files" | "links">("");
+  const lastMode = useRef<"search" | "files" | "links">("files");
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState(false);
   const [items, setItems] = useState<(RoomMessage | Material)[]>([]);
@@ -57,38 +57,9 @@ export function ChatRecords({
   const origin = useRef<HTMLElement | null>(null);
   const mounted = useRef(true);
   const [denied, setDenied] = useState(false);
-  const [archiveBusy, setArchiveBusy] = useState(false);
-  const [archiveNotice, setArchiveNotice] = useState("");
-  const archiveSending = useRef(false);
   useEffect(() => {
     onOpenChange?.(!!mode);
   }, [mode, onOpenChange]);
-  async function changeArchive(value: boolean) {
-    if (archiveSending.current) return;
-    archiveSending.current = true;
-    setArchiveBusy(true);
-    setError("");
-    const controller = new AbortController();
-    request.current?.abort();
-    request.current = controller;
-    try {
-      await matchingApi(
-        prefix + "/chat-archive/",
-        csrf,
-        { thread, archived: value },
-        controller.signal,
-      );
-      if (controller.signal.aborted || !mounted.current) return;
-      archive?.onChanged(value);
-      setArchiveNotice(value ? "보관함으로 이동했습니다." : "목록에 복원했습니다.");
-      window.dispatchEvent(new CustomEvent("porturun:archive-changed"));
-    } catch (error) {
-      if (!controller.signal.aborted && mounted.current) fail(error);
-    } finally {
-      archiveSending.current = false;
-      if (mounted.current) setArchiveBusy(false);
-    }
-  }
   const fail = (error: unknown) => {
     if (
       error instanceof ApiError &&
@@ -99,7 +70,6 @@ export function ChatRecords({
       setCursor(null);
       setMode("");
       setDenied(true);
-      setArchiveNotice("");
       resetProtectedState(error.code);
     } else setError((error as Error).message);
   };
@@ -112,7 +82,6 @@ export function ChatRecords({
       setMode("");
       setCursor(null);
       setDenied(true);
-      setArchiveNotice("");
     };
     window.addEventListener("porturun:access-reset", clear);
     return () => {
@@ -144,7 +113,11 @@ export function ChatRecords({
       if (!controller.signal.aborted && mounted.current) setBusy(false);
     }
   }
-  useImperativeHandle(actionRef, () => ({ jump: (id: number) => void jump(id), close }));
+  useImperativeHandle(actionRef, () => ({
+    jump: (id: number) => void jump(id),
+    close,
+    resume: () => open(lastMode.current),
+  }));
   async function load(nextMode: "search" | "files" | "links", nextCursor: string | null = null) {
     request.current?.abort();
     const controller = new AbortController();
@@ -177,7 +150,7 @@ export function ChatRecords({
       if (!controller.signal.aborted && mounted.current) setBusy(false);
     }
   }
-  function open(next: "search" | "files") {
+  function open(next: "search" | "files" | "links") {
     origin.current = document.activeElement as HTMLElement;
     request.current?.abort();
     setMode(next);
@@ -186,9 +159,10 @@ export function ChatRecords({
     setError("");
     setSearched(false);
     setBusy(false);
-    if (next === "files") void load(next);
+    if (next !== "search") void load(next);
   }
   function close() {
+    if (mode) lastMode.current = mode;
     request.current?.abort();
     setMode("");
     setItems([]);
@@ -294,46 +268,30 @@ export function ChatRecords({
     <div className="chat-record-tools ph-no-capture">
       <button
         className="button quiet"
-        disabled={denied || archiveBusy}
+        aria-label="대화 검색"
+        title="대화 검색"
+        disabled={denied}
         aria-pressed={mode === "search"}
         onClick={() => guardChatNavigation(() => open("search"))}
       >
-        대화 검색
+        <ChatIcon name="search" />
+        <span>대화 검색</span>
       </button>
       <button
         className="button quiet"
-        disabled={denied || archiveBusy}
+        aria-label="자료"
+        title="자료"
+        disabled={denied}
         aria-pressed={mode === "files" || mode === "links"}
         onClick={() => guardChatNavigation(() => open("files"))}
       >
-        자료
+        <ChatIcon name="file" />
+        <span>자료</span>
       </button>
-      {archive && (archive.canArchive || archive.archived) ? (
-        <button
-          className="button quiet"
-          disabled={denied || archiveBusy}
-          onClick={() => void changeArchive(!archive.archived)}
-        >
-          {archive.archived ? "목록에 복원" : "목록에서 보관"}
-        </button>
-      ) : null}
-      {archiveNotice ? (
-        <p role="status">
-          {archiveNotice}{" "}
-          {archive?.archived ? (
-            <button
-              className="inline-action"
-              disabled={archiveBusy}
-              onClick={() => void changeArchive(false)}
-            >
-              되돌리기
-            </button>
-          ) : null}
-        </p>
-      ) : null}
       {!mode && error ? <p role="alert">{error}</p> : null}
       {mode ? (
         <ChatDetailPanel
+          className="chat-detail-panel--workspace"
           title={mode === "search" ? "대화 검색" : "자료"}
           onClose={close}
           open

@@ -8,7 +8,7 @@ import {
   SettleForm,
   LIVE_CHECKS,
 } from "./collab-room-forms";
-import { ChatRoomLoading } from "./console-loading";
+import { ChatRoomLoading, ChatHeaderToolsLoading, OfferContextLoading } from "./console-loading";
 import { createResizeObserver } from "./resize-observer";
 
 import {
@@ -43,7 +43,6 @@ import {
   reviewTarget,
   type PendingMessage,
 } from "@/lib/room-workflow";
-import { ReportButton } from "./safety-report";
 import { DisclosureSummary, Badge, EmptyState } from "./ui";
 import { ChatDetailPanel } from "./chat-detail-panel";
 import { mergeMessageWindow } from "@/lib/chat-history";
@@ -71,7 +70,6 @@ const ACTION_LABELS: Record<string, string> = {
   confirm_settlement: "수령 확인",
   review: "제작물 검수",
   overview: "제작물·진행 기록",
-  manage: "대화 관리",
   brief: "제작 가이드",
   submission: "제작물·검수 의견",
 };
@@ -106,7 +104,11 @@ export type RoomDraft = {
   pending: PendingMessage | null;
   reply?: ReplyQuote | null;
 };
-export type CollabRoomActions = { openAction: (key: string) => boolean; closeDetails: () => void };
+export type CollabRoomActions = {
+  openAction: (key: string) => boolean;
+  openRecord: (kind: "submission" | "brief" | "overview", id?: number) => void;
+  closeDetails: () => void;
+};
 type ContextPanel = { title: string; content: ReactNode | ((room: Room) => ReactNode) };
 
 export function CollabRoom({
@@ -130,7 +132,7 @@ export function CollabRoom({
   csrf: string;
   onChanged?: (thread?: string) => Promise<void>;
   actionRef?: Ref<CollabRoomActions>;
-  header?: ReactNode;
+  header?: (actions: ReactNode) => ReactNode;
   notice?: ReactNode;
   contextPanel?: ContextPanel;
   contextOpen?: boolean;
@@ -537,9 +539,13 @@ export function CollabRoom({
     };
   }, [offer.id]);
 
-  function openDetail(key: string, id: number | null = null) {
+  const returnToMaterials = useRef(false);
+  function openDetail(key: string, id: number | null = null, fromMaterials = false) {
     const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    guardNavigation(() => openDetailUnchecked(key, id, origin));
+    guardNavigation(() => {
+      returnToMaterials.current = fromMaterials;
+      openDetailUnchecked(key, id, origin);
+    });
   }
   function openDetailUnchecked(key: string, id: number | null, origin: HTMLElement | null) {
     if (actingRef.current || reconcilingRef.current) return;
@@ -547,7 +553,7 @@ export function CollabRoom({
     detailOrigin.current = origin;
     onOpenContextRef.current?.();
     setTarget(id);
-    setForm(key === "manage" || key === "overview" ? "" : key);
+    setForm(key);
     setError("");
     const current = roomRef.current;
     if (
@@ -618,9 +624,12 @@ export function CollabRoom({
           setForm("");
         }
       },
+      openRecord(kind, id) {
+        openDetail(kind, id);
+      },
       openAction(key) {
         if (!room || actingRef.current || reconcilingRef.current) return false;
-        if (key === "overview" || key === "manage") {
+        if (key === "overview") {
           openDetail(key);
           return true;
         }
@@ -806,7 +815,7 @@ export function CollabRoom({
     return (
       <section className="collab-room chat-room" aria-label="채팅방">
         <div className="chat-conversation">
-          {header}
+          {header?.(<ChatHeaderToolsLoading />)}
           {notice}
           <div className="chat-room-loading">
             {error ? (
@@ -823,24 +832,25 @@ export function CollabRoom({
                 </button>
               </div>
             ) : (
-              <ChatRoomLoading />
+              <ChatRoomLoading header={false} />
             )}
           </div>
         </div>
         <ChatDetailPanel
+          className="chat-detail-panel--workspace"
           open={contextOpen}
           title="협업 관리"
           onClose={() => onCloseContext?.()}
           autosave
         >
-          <section className="management-section">
-            <h3>{error ? "대화를 불러오지 못했습니다" : "대화 정보 확인 중"}</h3>
-            <p className="small-muted">
-              {error
-                ? "다시 불러오기를 눌러 현재 대화를 확인해 주세요."
-                : "현재 대화와 협업 조건을 확인하고 있습니다."}
-            </p>
-          </section>
+          {error ? (
+            <section className="management-section">
+              <h3>대화를 불러오지 못했습니다</h3>
+              <p className="small-muted">다시 불러오기를 눌러 현재 대화를 확인해 주세요.</p>
+            </section>
+          ) : (
+            <OfferContextLoading />
+          )}
         </ChatDetailPanel>
       </section>
     );
@@ -868,62 +878,44 @@ export function CollabRoom({
               settlement: null,
             }
           : room;
+  const conversationTools = room.record_tools ? (
+    <ChatRecords
+      thread={"offer:" + offer.id}
+      prefix={prefix}
+      csrf={csrf}
+      fileHref={fileHref}
+      actionRef={records}
+      onOpenChange={changeRecordsOpen}
+      onSubmission={(id) => openDetail("submission", id, true)}
+      onJump={(messages, id, hasOlder) => {
+        nearBottomRef.current = false;
+        const current = roomRef.current;
+        if (!current) return;
+        const window = mergeMessageWindow(current.messages, messages, historyGap);
+        setHistoryGap(window.gapAfter);
+        const next = {
+          ...current,
+          messages: window.messages,
+          has_more: hasOlder || current.has_more,
+        };
+        roomRef.current = next;
+        setRoom(next);
+        requestAnimationFrame(() => {
+          // A newly opened task owns focus; a completed quote jump must not steal it.
+          if (document.querySelector(".chat-detail-panel--task[open]")) return;
+          const node = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+          node?.scrollIntoView({ block: "center" });
+          node?.focus({ preventScroll: true });
+        });
+      }}
+    />
+  ) : null;
   return (
     <section className="collab-room chat-room" aria-label="채팅방">
       <div className="chat-conversation">
-        {header}
+        {header ? header(conversationTools) : conversationTools}
         {notice}
-        {room.record_tools ? (
-          <ChatRecords
-            thread={"offer:" + offer.id}
-            prefix={prefix}
-            csrf={csrf}
-            fileHref={fileHref}
-            actionRef={records}
-            onOpenChange={changeRecordsOpen}
-            archive={
-              room.personal_archive
-                ? {
-                    archived: !!room.archived,
-                    canArchive: true,
-                    onChanged: (archived) => {
-                      mutationVersion.current++;
-                      const current = roomRef.current;
-                      if (current) {
-                        const next = { ...current, archived };
-                        roomRef.current = next;
-                        setRoom(next);
-                      }
-                    },
-                  }
-                : undefined
-            }
-            onSubmission={(id) => openDetail("submission", id)}
-            onJump={(messages, id, hasOlder) => {
-              nearBottomRef.current = false;
-              const current = roomRef.current;
-              if (!current) return;
-              const window = mergeMessageWindow(current.messages, messages, historyGap);
-              setHistoryGap(window.gapAfter);
-              const next = {
-                ...current,
-                messages: window.messages,
-                has_more: hasOlder || current.has_more,
-              };
-              roomRef.current = next;
-              setRoom(next);
-              requestAnimationFrame(() => {
-                // A newly opened task owns focus; a completed quote jump must not steal it.
-                if (document.querySelector(".chat-detail-panel--task[open]")) return;
-                const node = scrollRef.current?.querySelector<HTMLElement>(
-                  `[data-message-id="${id}"]`,
-                );
-                node?.scrollIntoView({ block: "center" });
-                node?.focus({ preventScroll: true });
-              });
-            }}
-          />
-        ) : null}
+
         {room.followup_at ? (
           <div className="notice">
             <p role="status">협업 완료 · 후속 대화 가능. 확정한 협업 기록은 유지됩니다.</p>
@@ -1081,38 +1073,31 @@ export function CollabRoom({
       </div>
       {!recordsOpen && (form || contextPanel) ? (
         <ChatDetailPanel
+          className="chat-detail-panel--workspace"
           presentation={form ? "task" : "summary"}
+          backLabel={
+            form
+              ? returnToMaterials.current
+                ? "자료로 돌아가기"
+                : "협업 정보로 돌아가기"
+              : undefined
+          }
           returnFocus={form ? detailOrigin.current : undefined}
           open={!!form || contextOpen}
           busy={busy || reconciling}
-          title="협업 관리"
+          title={form ? ACTION_LABELS[form] || "협업 상세" : "협업 관리"}
           formKey={`${offer.id}:${form}:${target ?? ""}`}
           onClose={() => {
             if (!busy) {
               setForm("");
               setError("");
-              onCloseContext?.();
+              if (form && returnToMaterials.current) {
+                returnToMaterials.current = false;
+                records.current?.resume();
+              } else if (!form) onCloseContext?.();
             }
           }}
         >
-          {form ? (
-            <div className="management-subheading">
-              <button
-                className="button quiet"
-                type="button"
-                disabled={busy || reconciling}
-                onClick={() =>
-                  guardNavigation(() => {
-                    setForm("");
-                    setError("");
-                  })
-                }
-              >
-                ← 협업 정보
-              </button>
-              <h3>{ACTION_LABELS[form] || "협업 상세"}</h3>
-            </div>
-          ) : null}
           {error ? (
             <div role="alert" className="notice">
               {error}
@@ -1152,6 +1137,17 @@ export function CollabRoom({
           ) : null}
           {form === "submit_plan" || form === "submit_draft" ? (
             <>
+              <SubmitForm
+                key={form}
+                kind={form === "submit_plan" ? "PLAN" : "DRAFT"}
+                busy={busy || reconciling}
+                onSubmit={(data) =>
+                  void act("submit_work", {
+                    kind: form === "submit_plan" ? "PLAN" : "DRAFT",
+                    ...data,
+                  })
+                }
+              />
               <details className="room-optional-fields">
                 <DisclosureSummary>제작 가이드·이전 제출물</DisclosureSummary>
                 <RoomState
@@ -1172,29 +1168,14 @@ export function CollabRoom({
                 />
                 {historyButton}
               </details>
-              <SubmitForm
-                key={form}
-                kind={form === "submit_plan" ? "PLAN" : "DRAFT"}
-                busy={busy || reconciling}
-                onSubmit={(data) =>
-                  void act("submit_work", {
-                    kind: form === "submit_plan" ? "PLAN" : "DRAFT",
-                    ...data,
-                  })
-                }
-              />
               {form === "submit_draft" && room.actions.includes("submit_plan") ? (
-                <details className="room-optional-fields">
-                  <DisclosureSummary>기획안을 먼저 공유할까요? (선택)</DisclosureSummary>
-                  <p className="small-muted">기획안 사전 검토를 협의한 경우에만 제출하세요.</p>
-                  <button
-                    type="button"
-                    className="button quiet"
-                    onClick={() => openDetail("submit_plan")}
-                  >
-                    기획안 제출
-                  </button>
-                </details>
+                <button
+                  type="button"
+                  className="management-footer-link"
+                  onClick={() => openDetail("submit_plan")}
+                >
+                  기획안으로 제출
+                </button>
               ) : null}
             </>
           ) : null}
@@ -1238,6 +1219,7 @@ export function CollabRoom({
             <>
               <RoomState
                 room={displayedRoom}
+                showReviewActions={form !== "overview"}
                 side={side}
                 busy={busy || reconciling}
                 onAct={act}
@@ -1289,32 +1271,6 @@ export function CollabRoom({
               {typeof contextPanel?.content === "function"
                 ? contextPanel.content(room)
                 : contextPanel?.content}
-              <details className="management-section">
-                <DisclosureSummary>진행 기록</DisclosureSummary>
-                <RoomState
-                  room={room}
-                  side={side}
-                  busy={busy || reconciling}
-                  onAct={act}
-                  onOpen={openDetail}
-                  currentBriefId={room.brief?.id}
-                  showReviewActions={false}
-                  expanded
-                />
-                {historyButton}
-                {!room.brief &&
-                !room.submissions.length &&
-                !room.publication &&
-                !room.settlement ? (
-                  <p className="small-muted">
-                    제작이 시작되면 가이드와 제출·검수 기록이 여기에 표시됩니다.
-                  </p>
-                ) : null}
-              </details>
-              <details className="management-section">
-                <DisclosureSummary>문의·신고</DisclosureSummary>
-                <ReportButton offerId={offer.id} side={side} csrf={csrf} />
-              </details>
             </>
           ) : null}
         </ChatDetailPanel>
@@ -1510,8 +1466,8 @@ function RoomState({
     showReviewActions && side === "creator" && room.actions.includes("resolve_comment");
   const canReview = showReviewActions && side === "business" && room.actions.includes("review");
   return (
-    <details className="room-state" open={expanded || undefined}>
-      <DisclosureSummary>진행 현황 · {room.progress_label}</DisclosureSummary>
+    <div className="room-state">
+      {!expanded ? <h3>진행 현황 · {room.progress_label}</h3> : null}
       {brief ? (
         <section className="state-block">
           <h4>
@@ -1656,7 +1612,7 @@ function RoomState({
           ) : null}
         </section>
       ) : null}
-    </details>
+    </div>
   );
 }
 
