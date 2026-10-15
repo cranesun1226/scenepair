@@ -885,7 +885,7 @@ export function CollabRoom({
               room.personal_archive
                 ? {
                     archived: !!room.archived,
-                    canArchive: !room.open,
+                    canArchive: true,
                     onChanged: (archived) => {
                       mutationVersion.current++;
                       const current = roomRef.current;

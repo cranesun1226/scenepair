@@ -684,7 +684,7 @@ export function InquiryChat({
                 room.personal_archive
                   ? {
                       archived: !!room.archived,
-                      canArchive: !room.open,
+                      canArchive: true,
                       onChanged: (archived) => {
                         accessEpoch.current++;
                         const current = roomRef.current;

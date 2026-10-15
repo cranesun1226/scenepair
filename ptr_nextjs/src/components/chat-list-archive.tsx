@@ -21,7 +21,6 @@ export function ChatListArchive({
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [error, setError] = useState("");
-  const eligible = archived || item.section === "history";
   async function save() {
     if (sending.current) return;
     sending.current = true;
@@ -43,9 +42,9 @@ export function ChatListArchive({
       <button
         type="button"
         className="chat-list-archive"
-        disabled={!eligible || busy}
+        disabled={busy}
         aria-label={`${label}: ${threadIdentity(item)}`}
-        title={eligible ? label : "진행 중인 협업은 종료 후 목록에서 삭제할 수 있습니다"}
+        title={label}
         onClick={() =>
           guardChatNavigation(() => {
             setError("");
@@ -62,7 +61,7 @@ export function ChatListArchive({
           error ||
           (archived
             ? "대화를 내 채팅 목록에 다시 표시합니다."
-            : "내 목록에서만 사라집니다. 상대방의 대화와 협업 기록은 유지되며, 보관함에서 언제든 복원할 수 있습니다.")
+            : "내 목록에서만 사라지며 협업은 계속 진행됩니다. 보관함에서 복원할 수 있고, 상대방이 새 메시지를 보내면 목록에 다시 표시됩니다.")
         }
         confirmLabel={busy ? "처리 중…" : label}
         danger={!archived}

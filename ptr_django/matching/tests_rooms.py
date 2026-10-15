@@ -304,7 +304,15 @@ class RoomTests(TestCase):
         )
         self.offer.progress = "NONE"
         self.offer.save(update_fields=["progress"])
-        self.assertEqual(self.post(self.brand, path, archive).status_code, 400)
+        self.assertEqual(self.post(self.brand, path, archive).status_code, 200)
+        self.assertNotIn(thread, listed(self.brand, "business"))
+        self.assertIn(thread, listed(self.creator, "matching"))
+        self.offer.refresh_from_db()
+        self.assertEqual(self.offer.progress, "NONE")
+        self.assertEqual(
+            self.message(self.creator, "진행 중 후속 수신", business=False).status_code, 201
+        )
+        self.assertIn(thread, listed(self.brand, "business"))
 
     def test_history_queries_and_reply_are_room_scoped(self):
         old = Message.objects.create(

@@ -109,7 +109,7 @@ class InquiryTests(TestCase):
             self.post(
                 self.business, "business/chat-archive/", {"thread": thread, "archived": True}
             ).status_code,
-            400,
+            200,
         )
         self.assertEqual(
             self.post(
