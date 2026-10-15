@@ -84,6 +84,7 @@ export function OfferContextPanel({
   initialTab,
   request,
   room,
+  onOpenRecords,
 }: {
   item: RoomItem;
   side: Side;
@@ -93,6 +94,7 @@ export function OfferContextPanel({
   initialTab: string;
   request: number;
   room?: Room;
+  onOpenRecords?: () => void;
 }) {
   const terms = useRef<HTMLDetailsElement>(null);
   const schedule = useRef<HTMLDetailsElement>(null);
@@ -109,6 +111,36 @@ export function OfferContextPanel({
         <h3>협업 요약</h3>
         <ContextSummary offer={offer} item={item} room={room} />
       </section>
+      {room && (room.submissions.length > 0 || room.brief || room.publication) ? (
+        <section className="management-section">
+          <h3>최근 자료</h3>
+          {[...room.submissions]
+            .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)
+            .slice(0, 2)
+            .map((submission) => (
+              <button
+                key={submission.id}
+                type="button"
+                className="chat-context-resource"
+                onClick={onOpenRecords}
+              >
+                <strong>
+                  {submission.kind === "PLAN" ? "기획안" : "영상 초안"} · v{submission.version}
+                </strong>
+                <small>{submission.status_label}</small>
+              </button>
+            ))}
+          {room.brief ? (
+            <button type="button" className="chat-context-resource" onClick={onOpenRecords}>
+              <strong>제작 가이드 · v{room.brief.version}</strong>
+              <small>{room.brief.acknowledged_at ? "확인 완료" : "확인 대기"}</small>
+            </button>
+          ) : null}
+          {room.publication ? (
+            <ExternalResourceLink url={room.publication.url} label="공개 영상 보기" />
+          ) : null}
+        </section>
+      ) : null}
       <details ref={terms} className="management-section" open={initialTab === "terms"}>
         <DisclosureSummary>협업 조건</DisclosureSummary>
         <ContextTerms

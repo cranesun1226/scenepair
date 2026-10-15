@@ -33,6 +33,7 @@ import {
   OfferContextLoading,
 } from "./console-loading";
 import { ContextPanel } from "./chat-detail-panel";
+import { ChatInboxPanel } from "./chat-inbox-panel";
 import { LoadingCount } from "./loading-state";
 import { ChatDirectTabs } from "./chat-direct-tabs";
 import { ChatIcon } from "./chat-icon";
@@ -398,6 +399,7 @@ function ChatOverview({
   onMarket?: () => void;
   side: Side;
 }) {
+  const [panelOpen, setPanelOpen] = useState(false);
   const [archived, setArchived] = workspace.overviewControls.archived;
   const view = useWorkspaceView(
     workspace,
@@ -424,6 +426,28 @@ function ChatOverview({
       aria-label="채팅"
       hidden={hidden}
     >
+      {!hidden ? (
+        <ChatInboxPanel
+          rows={rows}
+          ready={view.ready}
+          error={!!view.error}
+          archived={archived}
+          open={panelOpen}
+          onClose={() => setPanelOpen(false)}
+          onOpen={(id) => {
+            setPanelOpen(false);
+            onOpenThread(id);
+          }}
+        />
+      ) : null}
+      <button
+        type="button"
+        className="button quiet context-panel-trigger context-mobile-only chat-inbox-panel-trigger"
+        aria-expanded={panelOpen}
+        onClick={() => setPanelOpen(true)}
+      >
+        협업 확인
+      </button>
       <ChatDirectTabs
         archived={archived}
         counts={
@@ -918,7 +942,7 @@ export function ChatMain({
                   }
                   onReady={setReadyThread}
                   actionRef={roomActions}
-                  notice={nextAction}
+                  notice={<div className="chat-mobile-next-action">{nextAction}</div>}
                   key={`${current.offer.id}:${workspace.draftEpoch}`}
                   offer={current.offer}
                   side={side}
@@ -940,6 +964,7 @@ export function ChatMain({
                             {error}
                           </div>
                         ) : null}
+                        {nextAction}
                         <OfferContextPanel
                           key={current.id}
                           item={current}
@@ -950,6 +975,7 @@ export function ChatMain({
                           initialTab={contextTab}
                           request={contextRequest}
                           room={room}
+                          onOpenRecords={() => roomActions.current?.openAction("overview")}
                         />
                       </>
                     ),

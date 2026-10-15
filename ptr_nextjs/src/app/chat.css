@@ -2217,3 +2217,90 @@
     font-size: 13px;
   }
 }
+
+.chat-inbox-panel-trigger {
+  float: right;
+  margin-bottom: 8px;
+}
+.chat-upcoming-item,
+.chat-upcoming-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 82px;
+  padding: 16px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.chat-upcoming-item {
+  cursor: pointer;
+}
+.chat-upcoming-item strong {
+  display: block;
+  font-weight: 600;
+}
+.chat-upcoming-item small {
+  display: block;
+  color: var(--muted);
+  margin-top: 5px;
+}
+.chat-upcoming-item > span:last-child {
+  flex: none;
+  font-size: 12px;
+}
+.chat-upcoming-item .urgent {
+  color: var(--danger);
+}
+.chat-upcoming-placeholder {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+.chat-inbox-context-hint {
+  margin-top: 24px;
+}
+.chat-context-resource {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  text-align: left;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.chat-context-resource strong,
+.chat-context-resource small {
+  display: block;
+}
+.chat-context-resource small {
+  margin-top: 4px;
+  color: var(--muted);
+}
+.console-context-rail .workspace-next-action {
+  flex-direction: column;
+  align-items: stretch;
+  margin: 0 0 20px;
+}
+@media (min-width: 921px) {
+  .chat-mobile-next-action {
+    display: none;
+  }
+  .console--with-context .chat-direct-home {
+    max-width: none;
+    margin-inline: 0;
+  }
+  .console--with-context .chat-direct-task .chat-overview-card-main {
+    grid-template-columns: 34px minmax(0, 1fr) 140px 14px;
+  }
+}

@@ -25,6 +25,7 @@ import { useThreadId } from "./use-url-tab";
 import { DiscoveryFilterLoading } from "./discovery-filter-loading";
 import { VideoListScope, VideoResultCount } from "./video-list-scope";
 import { ReportDisclosure } from "./report-disclosure";
+import { ChatInboxPanel } from "./chat-inbox-panel";
 import { ChatDirectTabs } from "./chat-direct-tabs";
 import { ChatIcon } from "./chat-icon";
 import {
@@ -249,6 +250,7 @@ export function ChatOverviewLoading({ creator = false }: { creator?: boolean } =
       className="chat-overview chat-task-home chat-direct-home"
       aria-label={creator ? "인플루언서 채팅" : "광고주 채팅"}
     >
+      <ChatInboxPanel />
       <ChatDirectTabs />
       <div className="chat-overview-board" aria-busy="true">
         <span className="sr-only" role="status">

@@ -496,15 +496,6 @@
     border-radius: 0;
   }
 }
-@media (min-width: 921px) {
-  .console--with-context:has(.chat-task-home:not([hidden])) {
-    grid-template-columns: 248px minmax(0, 1fr);
-  }
-  .console--with-context:has(.chat-task-home:not([hidden])) .console-context-rail {
-    display: none;
-  }
-}
-
 /* The route owns the rail width, including the first frame before its portal mounts. */
 .console-context-fallback {
   display: none;

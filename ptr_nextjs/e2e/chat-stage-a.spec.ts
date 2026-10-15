@@ -176,7 +176,7 @@ test("A 검수는 의견만으로 수정 요청할 수 있고 구간별 의견�
 }) => {
   await businessLogin(page);
   await openSeedRoom(page, "business", "QA 기획안 제출 · 광고주 검수");
-  await page.locator(".workspace-next-action button").click();
+  await page.locator(".workspace-next-action:visible button").click();
   const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
   await expect(panel.getByRole("button", { name: "승인", exact: true })).toBeEnabled();
   const changes = panel.getByRole("button", { name: "수정 요청", exact: true });
