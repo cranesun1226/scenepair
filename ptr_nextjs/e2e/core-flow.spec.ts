@@ -36,7 +36,7 @@ test("empty chat starts with a conversation prompt and keeps terms in the side p
   page,
 }) => {
   await businessLogin(page);
-  await page.route(/\/api\/business\/offers\/[^/]+\/room\/(?:\?.*)?$/, async (route) => {
+  await page.route(/\/api\/business\/chat-sessions\/[^/]+\/room\/(?:\?.*)?$/, async (route) => {
     try {
       const response = await route.fetch();
       const payload = await response.json();
@@ -53,15 +53,15 @@ test("empty chat starts with a conversation prompt and keeps terms in the side p
   });
   await openChat(page, "QA 인플루언서 역제안 · 광고주 검토");
 
-  await expect(page.getByText("여기서 대화를 시작하세요")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "여기서 대화를 시작하세요", exact: true }),
+  ).toBeVisible();
   await expect(page.locator(".chat-offer-summary")).toHaveCount(0);
   const mobile = (page.viewportSize()?.width || 1440) < 921;
   if (mobile) await page.getByRole("button", { name: "협업 관리", exact: true }).click();
-  await expect(
-    page
-      .getByRole("dialog", { name: "협업 관리", exact: true })
-      .getByText("협업 조건", { exact: true }),
-  ).toBeVisible();
+  const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
+  await panel.getByRole("tab", { name: "조건", exact: true }).click();
+  await expect(panel.getByText("유튜브 영상 1건", { exact: true })).toBeVisible();
   await page.unrouteAll({ behavior: "wait" });
 });
 
@@ -69,7 +69,9 @@ test("chat next action doesn't repeat its button label", async ({ page }) => {
   await creatorLogin(page);
   await openChat(page, "QA 광고주 직접 제안 · 인플루언서 응답");
 
-  const nextAction = page.locator(".workspace-next-action");
+  if ((page.viewportSize()?.width || 1440) < 921)
+    await page.getByRole("button", { name: "협업 관리", exact: true }).click();
+  const nextAction = page.locator(".chat-detail-panel[open] .workspace-next-action:visible");
   await expect(nextAction.getByText("다음 할 일", { exact: true })).toBeVisible();
   await expect(nextAction.locator("strong")).toHaveCount(0);
   await expect(nextAction.getByRole("button", { name: "제안 응답" })).toBeVisible();

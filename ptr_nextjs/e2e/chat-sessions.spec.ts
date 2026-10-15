@@ -17,7 +17,7 @@ for (const side of ["business", "creator"] as const) {
     await page.goto(`${homeUrl}?thread=${encodeURIComponent(session.id)}`);
     const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
     await expect(input).toBeEnabled();
-    await page.locator(".chat-composer-dock input[type=file]").setInputFiles({
+    await page.locator(".session-room > .chat-conversation input[type=file]").setInputFiles({
       name: "retry.txt",
       mimeType: "text/plain",
       buffer: Buffer.from("synthetic retry attachment"),

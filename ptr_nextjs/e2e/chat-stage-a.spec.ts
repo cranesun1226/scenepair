@@ -51,7 +51,7 @@ test("A 초기화 뒤 늦은 첨부 응답은 이전 초안을 복원하지 않�
     await route.fulfill({ response });
     completed = true;
   });
-  await page.locator(".chat-composer-dock input[type=file]").setInputFiles({
+  await page.locator(".session-room > .chat-conversation input[type=file]").setInputFiles({
     name: "late.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("synthetic QA attachment"),

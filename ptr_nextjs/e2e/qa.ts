@@ -131,12 +131,21 @@ export async function openChat(page: Page, title: string) {
   if (mobile) await page.getByRole("button", { name: "협업 관리", exact: true }).click();
   const selector = page.getByRole("combobox", { name: "협업 정보 선택", exact: true });
   await expect(selector).toBeVisible();
-  const option = await selector.locator("option").evaluateAll((nodes, text) => {
-    const option = nodes.find((node) => node.textContent?.includes(text)) as
-      HTMLOptionElement | undefined;
-    return option?.value;
-  }, title);
-  expect(option, `협업 선택: ${title}`).toBeTruthy();
+  await expect(selector).toBeEnabled();
+  let option: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        option = await selector.locator("option").evaluateAll((nodes, text) => {
+          const option = nodes.find((node) => node.textContent?.includes(text)) as
+            HTMLOptionElement | undefined;
+          return option?.value;
+        }, title);
+        return option;
+      },
+      { message: `협업 선택: ${title}` },
+    )
+    .toBeTruthy();
   await selector.selectOption(option!);
   if (mobile) await page.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
 }

@@ -29,6 +29,7 @@ import { InquiryChat } from "./inquiry-chat";
 import { ContextPanel } from "./chat-detail-panel";
 import { IdentityAvatar } from "./identity-avatar";
 import { guardChatNavigation } from "./use-unsaved-changes";
+import { EmptyState } from "./ui";
 import type { ChatWorkspace } from "./use-chat-workspace";
 
 type SessionRoom = {
@@ -230,7 +231,7 @@ function SessionWorkflow({
                           <span className="workspace-next-caption">
                             {mine ? "다음 할 일" : "상대방 확인 대기"}
                           </span>
-                          <strong>{action.label}</strong>
+                          {mine ? null : <strong>{action.label}</strong>}
                         </div>
                         {mine ? (
                           <button
@@ -782,6 +783,12 @@ export function SessionChat({
                 ) : null}
               </div>
             ))}
+            {!room.messages.length ? (
+              <EmptyState
+                title="여기서 대화를 시작하세요"
+                description="궁금한 점을 묻고, 협업 내용을 함께 조율해 보세요."
+              />
+            ) : null}
           </div>
           {hasNew ? (
             <button

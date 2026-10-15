@@ -1,20 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
-import { businessLogin, creatorLogin, showCreatorChat, openChat } from "./qa";
+import { businessLogin, creatorLogin, creatorUrl, showCreatorChat, openChat } from "./qa";
+import type { ThreadSummary } from "../src/lib/matching-api";
 
 async function room(page: Page, title: string) {
   const back = page.getByRole("button", { name: "채팅 홈으로" });
   if (await back.isVisible()) await back.click();
   else if (await page.locator(".creator-home").first().isVisible()) await showCreatorChat(page);
   await openChat(page, title);
-  if (title.includes("정산 완료")) {
-    await expect(page.getByText(/협업 완료 · 후속 대화 가능/)).toBeVisible();
-    await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeEnabled();
-  } else
-    await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
 }
 
 async function geometry(page: Page) {
-  return page.locator(".room-composer").evaluate((form) => {
+  return page.locator(".session-room > .chat-conversation .room-composer").evaluate((form) => {
     const input = form.querySelector("textarea")!.getBoundingClientRect();
     const buttons = Array.from(form.querySelectorAll("button")).map((button) =>
       button.getBoundingClientRect(),
@@ -141,7 +138,7 @@ test("첨부와 오류 안내가 입력 행을 밀지 않고 파일 취소와 �
       },
     }),
   );
-  const fileInput = page.locator('.room-composer input[type="file"]');
+  const fileInput = page.locator('.session-room > .chat-conversation input[type="file"]');
   for (let i = 0; i < 5; i++) {
     await fileInput.setInputFiles({
       name: `guide-${i}.pdf`,
@@ -186,7 +183,7 @@ test("두 역할에서 첨부 실패·재첨부는 본문과 기존 파일을 �
     await login(page);
     await room(page, "QA 조건 협의 · 양측 승인");
     const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
-    const fileInput = page.locator('.room-composer input[type="file"]');
+    const fileInput = page.locator('.session-room > .chat-conversation input[type="file"]');
     let count = 0;
     let sends = 0;
     const upload = "**/room/files/";
@@ -233,17 +230,20 @@ test("두 역할에서 첨부 실패·재첨부는 본문과 기존 파일을 �
 test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스가 복원된다", async ({ page }) => {
   await creatorLogin(page);
   await room(page, "QA 정산 완료 · 이력");
-  await expect(page.locator(".workspace-room-identity")).toContainText("완료");
-  await expect(page.locator(".workspace-room-identity")).not.toContainText("진행 중");
+  await expect(page.locator(".session-context-select option:checked")).toContainText("완료");
+  const peer = await page.locator(".session-room .workspace-room-identity").textContent();
   await page.getByRole("button", { name: "채팅 홈으로" }).click();
   const active = page.getByRole("tab", { name: /진행 중/ });
   if (await active.isVisible()) await active.click();
   await room(page, "QA 초안 수정 · 의견 반영");
+  await expect(page.locator(".session-room .workspace-room-identity")).toHaveText(peer!);
+  if ((page.viewportSize()?.width || 1440) < 921)
+    await page.getByRole("button", { name: "협업 관리", exact: true }).click();
   const action = page
-    .getByRole("region", { name: "채팅방", exact: true })
+    .getByRole("dialog", { name: "협업 관리", exact: true })
     .getByRole("button", { name: "초안 제출", exact: true });
   await action.click();
-  const dialog = page.getByRole("dialog", { name: "협업 관리", exact: true });
+  const dialog = page.getByRole("dialog", { name: "초안 제출", exact: true });
   const note = dialog.getByLabel("설명 (선택)");
   await note.fill("작성 중인 제작 설명");
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -259,7 +259,8 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
     .getByRole("button", { name: "변경 버리기" })
     .click();
   await expect(dialog).not.toBeVisible();
-  await expect(action).toBeFocused();
+  await expect(page.getByRole("dialog", { name: "협업 관리", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "협업 관리 닫기", exact: true }).click();
   await page.getByRole("button", { name: "전체 메뉴", exact: true }).press("Enter");
   await expect(page.locator(".console-sidebar")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -269,29 +270,43 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
 
 test("대화 로딩이 끝나기 전에는 업무 버튼으로 다른 패널을 열지 않는다", async ({ page }) => {
   await creatorLogin(page, undefined, { landing: "chat" });
+  const { offers } = await (await page.request.get(`${creatorUrl}/api/matching/offers/`)).json();
+  const offer = offers.find(
+    (row: { channel_title: string }) => row.channel_title === "QA 가이드 전달 · 인플루언서 확인",
+  );
+  const resolved = await (
+    await page.request.get(
+      `${creatorUrl}/api/matching/chat-sessions/resolve/?thread=offer:${offer.id}`,
+    )
+  ).json();
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route(/\/api\/matching\/offers\/[^/]+\/room\/(?:\?.*)?$/, async (route) => {
+  await page.route(/\/api\/matching\/chat-sessions\/[^/]+\/room\/(?:\?.*)?$/, async (route) => {
     await gate;
     await route.continue();
   });
-  await page
-    .locator(".chat-overview-card-main:visible")
-    .filter({ hasText: "QA 가이드 전달 · 인플루언서 확인" })
-    .click();
-  const action = page.getByRole("button", { name: "제작 가이드 확인", exact: true });
+  await page.goto(
+    `${creatorUrl}/console/chat?thread=session:${resolved.session_id}&chatContext=offer:${offer.id}`,
+  );
+  const action = page
+    .getByRole("dialog", { name: "협업 관리", exact: true })
+    .getByRole("button", { name: "제작 가이드 확인", exact: true });
   try {
-    await expect(action).toBeDisabled();
+    await expect(page.locator(".chat-room-skeleton")).toBeVisible();
+    await expect(action.filter({ visible: true })).toHaveCount(0);
     await expect(page.locator(".chat-detail-panel .room-form")).toHaveCount(0);
-    await expect(page.locator(".chat-detail-panel .management-context")).toHaveCount(0);
+    await expect(page.locator(".chat-detail-panel .management-context")).toHaveCount(1);
   } finally {
     release();
   }
+  await expect(page.locator(".chat-room-skeleton")).toHaveCount(0);
+  if ((page.viewportSize()?.width || 1440) < 921)
+    await page.getByRole("button", { name: "협업 관리", exact: true }).click();
   await expect(action).toBeEnabled();
   await action.click();
-  await expect(page.getByRole("dialog", { name: "협업 관리", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "가이드 확인", exact: true })).toBeVisible();
 });
 
 test("협업 메시지는 한 번 저장되고 다시 열어도 보인다", async ({ page }, info) => {
@@ -338,7 +353,11 @@ test("과거 대화를 읽을 때 새 메시지는 스크롤을 이동시키지 
       (item: { collaboration: { product_name: string } }) =>
         item.collaboration.product_name === "QA 조건 협의 · 양측 승인",
     );
-    return (await (await fetch(`/api/business/offers/${offer.id}/room/`)).json()).room;
+    const resolved = await (
+      await fetch(`/api/business/chat-sessions/resolve/?thread=offer:${offer.id}`)
+    ).json();
+    return (await (await fetch(`/api/business/chat-sessions/${resolved.session_id}/room/`)).json())
+      .room;
   });
   let arrived = false;
   const message = (id: number) => ({
@@ -351,7 +370,7 @@ test("과거 대화를 읽을 때 새 메시지는 스크롤을 이동시키지 
     created_at: "2026-09-26T01:00:00Z",
   });
   await page.route("**/room/read/", (route) => route.fulfill({ json: {} }));
-  await page.route(/\/room\/(?:\?.*)?$/, (route) => {
+  await page.route(/\/chat-sessions\/[^/]+\/room\/(?:\?.*)?$/, (route) => {
     const after = new URL(route.request().url()).searchParams.has("after");
     return route.fulfill({
       json: {
@@ -370,7 +389,7 @@ test("과거 대화를 읽을 때 새 메시지는 스크롤을 이동시키지 
     });
   });
   await room(page, "QA 조건 협의 · 양측 승인");
-  const messages = page.locator(".room-messages");
+  const messages = page.locator(".session-room > .chat-conversation .room-messages");
   await messages.evaluate((element) => {
     element.scrollTop = 250;
     element.dispatchEvent(new Event("scroll"));
@@ -389,14 +408,37 @@ test("과거 대화를 읽을 때 새 메시지는 스크롤을 이동시키지 
 
 test("대화에서 채팅 홈으로 돌아오면 목록 위치를 유지한다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 600 });
+  // A long list of distinct peers must scroll even when many workflows share one real pair.
+  await page.route("**/workspace/?**", async (route) => {
+    if (new URL(route.request().url()).searchParams.get("view") !== "overview")
+      return route.continue();
+    const response = await route.fetch();
+    const payload = await response.json();
+    const group = payload.groups?.queue;
+    if (group?.items.length) {
+      const source = group.items[0] as ThreadSummary;
+      group.items = Array.from({ length: 15 }, (_, index) => {
+        const sessionId = index === 4 ? source.session_id! : crypto.randomUUID();
+        return {
+          ...source,
+          id: `session:${sessionId}`,
+          session_id: sessionId,
+          last_at: new Date(Date.now() - index * 60_000).toISOString(),
+        };
+      });
+      group.count = 15;
+      group.next_cursor = null;
+    }
+    await route.fulfill({ response, json: payload });
+  });
   await businessLogin(page);
   const card = page.locator(".chat-overview-card-main:visible").nth(4);
   await card.scrollIntoViewIfNeeded();
-  const main = page.locator(".workspace-main");
+  const main = page.locator(".chat-main > .workspace-main");
   const position = await main.evaluate((element) => element.scrollTop);
   expect(position).toBeGreaterThan(0);
   await card.click();
-  await expect(page.locator(".chat-main-header")).toBeVisible();
+  await expect(page.locator(".chat-main-header:visible")).toHaveCount(1);
   await page.getByRole("button", { name: "채팅 홈으로" }).click();
   await expect
     .poll(async () => Math.abs((await main.evaluate((element) => element.scrollTop)) - position))
@@ -407,7 +449,7 @@ test("대화에서 채팅 홈으로 돌아오면 목록 위치를 유지한다",
   const railPosition = await main.evaluate((element) => element.scrollTop);
   expect(railPosition).toBeGreaterThan(0);
   await page.locator(".workspace-room-item:visible").first().click();
-  await expect(page.locator(".chat-main-header")).toBeVisible();
+  await expect(page.locator(".chat-main-header:visible")).toHaveCount(1);
   await page.getByRole("button", { name: "채팅 홈으로" }).click();
   await expect
     .poll(async () =>

@@ -52,7 +52,7 @@ for (const side of ["business", "creator"] as const) {
       const pending = await boxes(tabs);
       expect(pending[0].width).toEqual(pending[1].width);
       releaseCounts();
-      await expect(tabs.getByRole("tab", { name: /내 확인 필요 \d/ })).toBeVisible();
+      await expect(tabs.getByRole("tab", { name: /대화 \d/ })).toBeVisible();
       await expect(tabs.getByRole("tab", { name: /보관함 0/ })).toBeVisible();
       await expect(tabs.locator(".loading-count")).toHaveCount(0);
       await expect(home.locator(".chat-task-placeholder")).toHaveCount(3);
