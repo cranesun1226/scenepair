@@ -231,6 +231,45 @@ class InquiryTests(TestCase):
             200,
         )
 
+    def test_draft_file_is_private_until_its_message_is_sent(self):
+        sent, _ = self.start()
+        inquiry_id = sent["thread"]["id"]
+        root = f"inquiries/{inquiry_id}/room/"
+        reply = self.post(
+            self.creator,
+            "matching/" + root + "messages/",
+            {"text": "자료를 공유해 주세요", "client_key": str(uuid.uuid4())},
+        )
+        self.assertEqual(reply.status_code, 201, reply.content)
+        for uploader, peer, own_side, peer_side in [
+            (self.business, self.creator, "business", "matching"),
+            (self.creator, self.business, "matching", "business"),
+        ]:
+            with self.subTest(side=own_side):
+                upload = uploader.post(
+                    f"/api/{own_side}/" + root + "files/",
+                    {"file": SimpleUploadedFile("작성중.txt", b"private draft")},
+                )
+                self.assertEqual(upload.status_code, 201, upload.content)
+                file_id = upload.json()["file"]["id"]
+                file_path = root + f"files/{file_id}/"
+                own_path = f"/api/{own_side}/{file_path}"
+                peer_path = f"/api/{peer_side}/{file_path}"
+                self.assertEqual(uploader.get(own_path).content, b"private draft")
+                self.assertEqual(peer.get(peer_path).status_code, 404)
+                self.assertEqual(self.other.get("/api/business/" + file_path).status_code, 404)
+
+                shared = self.post(
+                    uploader,
+                    f"{own_side}/" + root + "messages/",
+                    {"text": "", "file_ids": [file_id], "client_key": str(uuid.uuid4())},
+                )
+                self.assertEqual(shared.status_code, 201, shared.content)
+                downloaded = peer.get(peer_path)
+                self.assertEqual(downloaded.status_code, 200)
+                self.assertEqual(downloaded.content, b"private draft")
+                self.assertEqual(uploader.get(own_path).status_code, 200)
+
     def test_conversion_keeps_messages_files_read_and_pin_and_alias(self):
         sent, original = self.start(advertiser=True, creator=True)
         inquiry_id = sent["thread"]["id"]
@@ -251,6 +290,12 @@ class InquiryTests(TestCase):
             "matching/" + root + "messages/",
             {"text": "참고 자료", "file_ids": [file_id], "client_key": str(uuid.uuid4())},
         )
+        draft_upload = self.creator.post(
+            "/api/matching/" + root + "files/",
+            {"file": SimpleUploadedFile("draft.txt", b"unsent")},
+        )
+        self.assertEqual(draft_upload.status_code, 201, draft_upload.content)
+        draft_id = draft_upload.json()["file"]["id"]
         messages = list(Message.objects.values_list("id", "created_at"))
         self.post(self.creator, "matching/" + root + "read/", {"last_read_id": messages[-1][0]})
         self.post(
@@ -279,6 +324,19 @@ class InquiryTests(TestCase):
         self.assertEqual(
             self.creator.get("/api/matching/" + root + f"files/{file_id}/").content, b"proposal"
         )
+        for file_root in [root, f"offers/{offer.pk}/room/"]:
+            self.assertEqual(
+                self.creator.get("/api/matching/" + file_root + f"files/{draft_id}/").content,
+                b"unsent",
+            )
+            self.assertEqual(
+                self.business.get("/api/business/" + file_root + f"files/{draft_id}/").status_code,
+                404,
+            )
+            self.assertEqual(
+                self.business.get("/api/business/" + file_root + f"files/{file_id}/").content,
+                b"proposal",
+            )
         self.assertEqual(
             self.post(self.creator, "matching/inquiries/start/", original).json()["thread"],
             response.json()["thread"],

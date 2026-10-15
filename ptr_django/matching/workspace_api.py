@@ -120,6 +120,9 @@ def offer_annotations(user, side):
         )
         .order_by("-version")
     )
+    effective_schedule = schedule.filter(
+        business_approved_at__isnull=False, creator_approved_at__isnull=False
+    )
     participating = Exists(
         CollaborationProfile.objects.filter(
             channel=OuterRef("channel_id"), consented_at__isnull=False, prices__isnull=False
@@ -136,10 +139,21 @@ def offer_annotations(user, side):
         "_plan_status": Subquery(submission.filter(kind="PLAN").values("status")[:1]),
         "_draft_status": Subquery(submission.filter(kind="DRAFT").values("status")[:1]),
         "_schedule_id": Subquery(schedule.values("pk")[:1]),
-        "_effective_id": Subquery(
-            schedule.filter(
-                business_approved_at__isnull=False, creator_approved_at__isnull=False
-            ).values("pk")[:1]
+        "_effective_id": Subquery(effective_schedule.values("pk")[:1]),
+        "_plan_required": Coalesce(
+            Subquery(
+                effective_schedule.annotate(
+                    requires_plan=Case(
+                        When(
+                            Q(plan_due_at__isnull=False) | Q(plan_review_due_at__isnull=False),
+                            then=Value(True),
+                        ),
+                        default=Value(False),
+                        output_field=BooleanField(),
+                    )
+                ).values("requires_plan")[:1]
+            ),
+            Value(False),
         ),
         "_schedule_b": Subquery(schedule.values("business_approved_at")[:1]),
         "_schedule_c": Subquery(schedule.values("creator_approved_at")[:1]),
@@ -196,7 +210,7 @@ def action_rules():
         (Q(_brief_id__isnull=True), "business", "제작 가이드 전달"),
         (Q(_brief_ack__isnull=True), "creator", "제작 가이드 확인"),
         (
-            Q(_plan_status__isnull=True) | Q(_plan_status="CHANGES_REQUESTED"),
+            Q(_plan_status__isnull=True, _plan_required=True) | Q(_plan_status="CHANGES_REQUESTED"),
             "creator",
             "기획안 제출",
         ),

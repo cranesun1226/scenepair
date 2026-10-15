@@ -1,6 +1,37 @@
 import type { RoomFile, RoomMessage } from "@/lib/matching-api";
 import { timestamp } from "@/lib/creator-api";
+import { safeExternalUrl } from "@/lib/external-links";
 import { ChatIcon } from "./chat-icon";
+
+/** Keep message text intact while making shared web addresses directly usable. */
+function MessageText({ text }: { text: string }) {
+  return text.split(/(https?:\/\/[^\s<>]+)/gi).map((part, index) => {
+    if (!/^https?:\/\//i.test(part)) return part;
+    // Sentence punctuation and unmatched closing brackets are outside the address.
+    let address = part.replace(/[.,!?;:，。！？]+$/, "");
+    for (const [opening, closing] of [
+      ["(", ")"],
+      ["[", "]"],
+      ["{", "}"],
+    ]) {
+      while (
+        address.endsWith(closing) &&
+        address.split(closing).length > address.split(opening).length
+      )
+        address = address.slice(0, -1);
+    }
+    const href = safeExternalUrl(address);
+    if (!href) return part;
+    return (
+      <span key={index}>
+        <a href={href} target="_blank" rel="noopener noreferrer">
+          {address}
+        </a>
+        {part.slice(address.length)}
+      </span>
+    );
+  });
+}
 
 export function fileSize(size: number) {
   return size >= 1048576
@@ -64,7 +95,11 @@ export function ChatBubble({
           <span>{message.reply_to.text}</span>
         </button>
       ) : null}
-      {message.text ? <p>{message.text}</p> : null}
+      {message.text ? (
+        <p>
+          <MessageText text={message.text} />
+        </p>
+      ) : null}
       {files.length && fileHref ? (
         <div className="room-files">
           {files.map((file) => (
@@ -78,12 +113,14 @@ export function ChatBubble({
           ))}
         </div>
       ) : null}
-      <MessageTime value={message.created_at} unread={unread} />
-      {onReply ? (
-        <button className="chat-reply-button" onClick={() => onReply(message)}>
-          답장
-        </button>
-      ) : null}
+      <div className="chat-message-meta">
+        {onReply ? (
+          <button className="chat-reply-button" onClick={() => onReply(message)}>
+            답장
+          </button>
+        ) : null}
+        <MessageTime value={message.created_at} unread={unread} />
+      </div>
     </div>
   );
 }

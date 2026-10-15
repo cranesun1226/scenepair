@@ -138,6 +138,14 @@ def offer_next_action(offer, side, effective=None, pending=None):
         (Submission.Kind.DRAFT, "draft_due_at", "draft_review_due_at", "초안"),
     ):
         submission = _latest_submission(offer, kind)
+        # 기획안은 합의된 일정이 있거나 이미 공유한 경우에만 이어간다.
+        # 별도 기획안 없이 제작하는 협업은 초안 제출부터 시작한다.
+        if (
+            kind == Submission.Kind.PLAN
+            and submission is None
+            and not (due.get("plan_due_at") or due.get("plan_review_due_at"))
+        ):
+            continue
         if not submission or submission.status == Submission.Status.CHANGES_REQUESTED:
             result = action(f"{label} 제출", "creator", due.get(submit_field), "submit_work")
             result["submission_kind"] = kind

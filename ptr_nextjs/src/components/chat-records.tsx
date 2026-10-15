@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState, useImperativeHandle, type Ref } from "react";
 import { matchingApi, type RoomFile, type RoomMessage } from "@/lib/matching-api";
 import { ApiError, timestamp, resetProtectedState } from "@/lib/creator-api";
-import { Modal, EmptyState, Tabs, TabPanel } from "./ui";
+import { EmptyState, Tabs, TabPanel } from "./ui";
 import { ExternalResourceLink } from "./external-resource-link";
+import { ChatDetailPanel } from "./chat-detail-panel";
+import { guardChatNavigation } from "./use-unsaved-changes";
 
-export type RecordActions = { jump: (id: number) => void };
+export type RecordActions = { jump: (id: number) => void; close: () => void };
 type Material = {
   file?: RoomFile;
   url?: string;
@@ -32,6 +34,7 @@ export function ChatRecords({
   onSubmission,
   actionRef,
   archive,
+  onOpenChange,
 }: {
   thread: string;
   prefix: string;
@@ -41,6 +44,7 @@ export function ChatRecords({
   onSubmission?: (id: number) => void;
   actionRef?: Ref<RecordActions>;
   archive?: { archived: boolean; canArchive: boolean; onChanged: (value: boolean) => void };
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [mode, setMode] = useState<"" | "search" | "files" | "links">("");
   const [query, setQuery] = useState("");
@@ -56,6 +60,9 @@ export function ChatRecords({
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveNotice, setArchiveNotice] = useState("");
   const archiveSending = useRef(false);
+  useEffect(() => {
+    onOpenChange?.(!!mode);
+  }, [mode, onOpenChange]);
   async function changeArchive(value: boolean) {
     if (archiveSending.current) return;
     archiveSending.current = true;
@@ -137,7 +144,7 @@ export function ChatRecords({
       if (!controller.signal.aborted && mounted.current) setBusy(false);
     }
   }
-  useImperativeHandle(actionRef, () => ({ jump: (id: number) => void jump(id) }));
+  useImperativeHandle(actionRef, () => ({ jump: (id: number) => void jump(id), close }));
   async function load(nextMode: "search" | "files" | "links", nextCursor: string | null = null) {
     request.current?.abort();
     const controller = new AbortController();
@@ -288,14 +295,16 @@ export function ChatRecords({
       <button
         className="button quiet"
         disabled={denied || archiveBusy}
-        onClick={() => open("search")}
+        aria-pressed={mode === "search"}
+        onClick={() => guardChatNavigation(() => open("search"))}
       >
         대화 검색
       </button>
       <button
         className="button quiet"
         disabled={denied || archiveBusy}
-        onClick={() => open("files")}
+        aria-pressed={mode === "files" || mode === "links"}
+        onClick={() => guardChatNavigation(() => open("files"))}
       >
         자료
       </button>
@@ -324,13 +333,13 @@ export function ChatRecords({
       ) : null}
       {!mode && error ? <p role="alert">{error}</p> : null}
       {mode ? (
-        <Modal
+        <ChatDetailPanel
           title={mode === "search" ? "대화 검색" : "자료"}
           onClose={close}
-          dirty={false}
-          standalone
-          variant="task"
-          returnFocus={() => origin.current}
+          open
+          autosave
+          presentation="task"
+          returnFocus={origin.current}
         >
           {mode === "search" ? (
             <form
@@ -341,9 +350,10 @@ export function ChatRecords({
               }}
             >
               <label className="field">
-                일반 메시지 검색
+                대화 검색
                 <input
                   type="search"
+                  data-dialog-initial-focus
                   maxLength={120}
                   placeholder="대화에서 찾을 단어를 입력하세요"
                   value={query}
@@ -360,7 +370,9 @@ export function ChatRecords({
               <button className="button primary" disabled={busy || !query.trim()}>
                 검색
               </button>
-              <p className="small-muted">계약·검수 기록은 협업 정보에서 확인하세요.</p>
+              <p className="small-muted">
+                메시지 내용을 검색합니다. 협업 기록은 협업 정보에서 확인하세요.
+              </p>
             </form>
           ) : (
             <Tabs
@@ -387,7 +399,7 @@ export function ChatRecords({
               {results}
             </TabPanel>
           )}
-        </Modal>
+        </ChatDetailPanel>
       ) : null}
     </div>
   );

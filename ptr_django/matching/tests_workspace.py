@@ -98,10 +98,16 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         offer = self.offers[0]
         Brief.objects.create(offer=offer, version=1, acknowledged_at=timezone.now())
         due = timezone.now() + timedelta(days=2)
+        result = offer_next_action(offer, "creator", {"draft_due_at": due})
+        self.assertEqual(result["key"], "submit_work")
+        self.assertEqual(result["submission_kind"], "DRAFT")
+        self.assertEqual(result["due_label"], "초안 제출 기한")
         result = offer_next_action(offer, "creator", {"plan_due_at": due})
         self.assertEqual(result["key"], "submit_work")
         self.assertEqual(result["submission_kind"], "PLAN")
         self.assertEqual(result["due_label"], "기획안 제출 기한")
+        result = offer_next_action(offer, "creator", {"plan_review_due_at": due})
+        self.assertEqual(result["submission_kind"], "PLAN")
         Submission.objects.create(offer=offer, kind="PLAN", version=1, status="APPROVED")
         result = offer_next_action(offer, "creator", {"draft_due_at": due})
         self.assertEqual(result["submission_kind"], "DRAFT")
@@ -461,6 +467,69 @@ class WorkspaceTests(tests_perf.ListQueryBudgetTests):
         settlement.save()
         self.assert_action_parity()
         MatchOffer.objects.filter(pk=offer.pk).update(closed_at=timezone.now())
+        self.assert_action_parity()
+
+    def test_optional_plan_allows_draft_review_and_publication_actions(self):
+        offer = self.offers[0]
+        Brief.objects.create(offer=offer, version=1, acknowledged_at=timezone.now())
+        self.assertEqual(offer_next_action(offer, "creator")["submission_kind"], "DRAFT")
+        self.assert_action_parity()
+        draft = Submission.objects.create(offer=offer, kind="DRAFT", version=1)
+        self.assertEqual(offer_next_action(offer, "business")["label"], "초안 검수")
+        self.assert_action_parity()
+        draft.status = "CHANGES_REQUESTED"
+        draft.save()
+        self.assertEqual(offer_next_action(offer, "creator")["submission_kind"], "DRAFT")
+        self.assert_action_parity()
+        draft.status = "APPROVED"
+        draft.save()
+        self.assertEqual(offer_next_action(offer, "creator")["key"], "report_live")
+        self.assert_action_parity()
+
+    def test_existing_optional_plan_keeps_review_and_revision_actions(self):
+        offer = self.offers[0]
+        Brief.objects.create(offer=offer, version=1, acknowledged_at=timezone.now())
+        plan = Submission.objects.create(offer=offer, kind="PLAN", version=1)
+        Submission.objects.create(offer=offer, kind="DRAFT", version=1)
+        self.assertEqual(offer_next_action(offer, "business")["label"], "기획안 검수")
+        self.assert_action_parity()
+        plan.status = "CHANGES_REQUESTED"
+        plan.save()
+        self.assertEqual(offer_next_action(offer, "creator")["submission_kind"], "PLAN")
+        self.assert_action_parity()
+        plan.status = "APPROVED"
+        plan.save()
+        self.assertEqual(offer_next_action(offer, "business")["label"], "초안 검수")
+        self.assert_action_parity()
+
+    def test_plan_is_required_only_by_latest_confirmed_schedule(self):
+        offer = self.offers[0]
+        Brief.objects.create(offer=offer, version=1, acknowledged_at=timezone.now())
+        now = timezone.now()
+        schedule = SchedulePlan.objects.create(
+            offer=offer,
+            version=1,
+            plan_review_due_at=now + timedelta(days=2),
+            business_approved_at=now,
+            creator_approved_at=now,
+        )
+        result = offer_next_action(offer, "creator", *schedule_state(offer, "creator"))
+        self.assertEqual(result["submission_kind"], "PLAN")
+        self.assert_action_parity()
+        schedule.plan_review_due_at = None
+        schedule.plan_due_at = now + timedelta(days=1)
+        schedule.save()
+        self.assert_action_parity()
+        replacement = SchedulePlan.objects.create(
+            offer=offer, version=2, draft_due_at=now + timedelta(days=3)
+        )
+        result = offer_next_action(offer, "creator", *schedule_state(offer, "creator"))
+        self.assertEqual(result["key"], "approve_schedule")
+        self.assert_action_parity()
+        replacement.business_approved_at = replacement.creator_approved_at = now
+        replacement.save()
+        result = offer_next_action(offer, "creator", *schedule_state(offer, "creator"))
+        self.assertEqual(result["submission_kind"], "DRAFT")
         self.assert_action_parity()
 
     def test_tie_pagination_covers_both_kinds_and_searches_unloaded_history(self):

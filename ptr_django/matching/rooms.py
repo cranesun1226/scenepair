@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -287,6 +288,11 @@ def store_prepared_file(offer, user, prepared):
 
 def file_data(item):
     return {"id": str(item.pk), "filename": item.filename, "size": item.size}
+
+
+def downloadable_file(offer, user, file_id):
+    """참여 권한을 확인한 방에서 전송 전 첨부는 작성자에게만 공개한다."""
+    return offer.files.filter(Q(uploader=user) | Q(message__isnull=False)).get(pk=file_id)
 
 
 def attach_files(offer, user, file_ids):
@@ -662,6 +668,8 @@ def report_live(offer, user, side, data):
             "video_id": video_id,
         },
     )
+    # get_offer()가 미리 읽은 역방향 관계도 새 저장 결과로 갱신한다.
+    offer.publication = publication
     if previous is not None and previous != video_id:
         # 다른 영상으로 교체되면 이전 집계를 폐기한다.
         publication.metrics, publication.metrics_at = {}, None

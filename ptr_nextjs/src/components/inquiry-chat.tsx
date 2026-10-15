@@ -68,6 +68,8 @@ export function InquiryChat({
   const [pending, setPending] = useState<PendingMessage | null>(draft?.pending || null);
   const [reply, setReply] = useState<ReplyQuote | null>(draft?.reply || null);
   const records = useRef<RecordActions | null>(null);
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyGap, setHistoryGap] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -196,6 +198,13 @@ export function InquiryChat({
           }
           const nextRoom = result.room!;
           const previous = roomRef.current;
+          if (
+            !before &&
+            previous &&
+            !nearBottom.current &&
+            nextRoom.messages.some((message) => !message.mine && message.id > previous.last_id)
+          )
+            setHasNew(true);
           if (!previous) {
             initialRead.current = nextRoom.last_read;
             marked.current = nextRoom.last_read;
@@ -262,13 +271,17 @@ export function InquiryChat({
     };
   }, [inquiryId, load, retry]);
   async function loadOlder(before: number) {
-    olderRequest.current?.abort();
+    if (olderRequest.current || loading.current) return;
     const controller = new AbortController();
     olderRequest.current = controller;
+    setLoadingOlder(true);
     try {
       await load(before, controller.signal);
     } catch (error) {
       if (!controller.signal.aborted && active.current) setError((error as Error).message);
+    } finally {
+      if (olderRequest.current === controller) olderRequest.current = undefined;
+      if (active.current) setLoadingOlder(false);
     }
   }
 
@@ -312,7 +325,7 @@ export function InquiryChat({
     } else if (nearBottom.current) {
       node.scrollTop = node.scrollHeight;
       setHasNew(false);
-    } else setHasNew(true);
+    }
     markRead();
   }, [room?.messages.length, markRead]);
   useEffect(() => {
@@ -645,7 +658,12 @@ export function InquiryChat({
             className="button quiet chat-info-button context-panel-trigger context-mobile-only"
             aria-label="협업 관리"
             aria-expanded={panel}
-            onClick={() => guardNavigation(() => setPanel((previous) => !previous))}
+            onClick={() =>
+              guardNavigation(() => {
+                records.current?.close();
+                setPanel((previous) => !previous);
+              })
+            }
           >
             <ChatIcon name="info" />
             <span>협업 관리</span>
@@ -661,6 +679,7 @@ export function InquiryChat({
               csrf={csrf}
               fileHref={(id) => `/api/${endpoint}files/${id}/`}
               actionRef={records}
+              onOpenChange={setRecordsOpen}
               archive={
                 room.personal_archive
                   ? {
@@ -726,11 +745,12 @@ export function InquiryChat({
               <button
                 className="room-older"
                 type="button"
+                disabled={loadingOlder}
                 onClick={() => void loadOlder(room.messages[0].id)}
               >
-                이전 메시지 더 보기
+                {loadingOlder ? "이전 메시지를 불러오는 중…" : "이전 메시지 더 보기"}
               </button>
-            ) : (
+            ) : !room?.messages.length ? (
               <section className="inquiry-context">
                 <span className="discovery-type">{context.ppl_type_label || "협업 문의"}</span>
                 <h3>{"가볍게 대화를 시작하세요"}</h3>
@@ -755,7 +775,7 @@ export function InquiryChat({
                   />
                 ) : null}
               </section>
-            )}
+            ) : null}
             {room?.messages.map((message, index) => (
               <div
                 className="chat-entry"
@@ -814,12 +834,16 @@ export function InquiryChat({
               <ChatIcon name="down" />새 메시지
             </button>
           ) : null}
+          <span className="sr-only" role="status">
+            {hasNew ? "새 메시지가 도착했습니다. 새 메시지 버튼으로 이동할 수 있습니다." : ""}
+          </span>
           {inquiry?.open ? (
             <div className="inquiry-terms-action context-mobile-only">
               <button
                 className="inline-action"
                 onClick={() =>
                   guardNavigation(() => {
+                    records.current?.close();
                     setPanel(true);
                     setTermsOpen(true);
                   })
@@ -865,7 +889,7 @@ export function InquiryChat({
         </div>
         {!inquiryId ? (
           preparingPanel
-        ) : (
+        ) : !recordsOpen ? (
           <ChatDetailPanel open={panel} title="협업 관리" onClose={() => setPanel(false)}>
             <section className="management-section">
               <h3>문의 요약</h3>
@@ -915,7 +939,7 @@ export function InquiryChat({
               </section>
             ) : null}
           </ChatDetailPanel>
-        )}
+        ) : null}
       </section>
       {confirmClose ? (
         <EndingConfirmation

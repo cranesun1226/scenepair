@@ -30,7 +30,6 @@ import { SectionHeader } from "./ui";
 import { IdentityAvatar } from "./identity-avatar";
 import { guardChatNavigation as guardNavigation } from "./use-unsaved-changes";
 import { submissionAction, threadIdentity } from "@/lib/chat-presentation";
-import { OfferFeeSummary } from "./offer-fee-summary";
 import { safeExternalUrl, youtubeChannelUrl } from "@/lib/external-links";
 import {
   ChatRoomLoading,
@@ -67,24 +66,25 @@ function NextActionCard({
   disabled?: boolean;
 }) {
   const mine = action.actor === side;
+  if (action.actor === "none") return null;
   return (
-    <div className={`workspace-next-action${mine ? " mine" : ""}`}>
+    <div className={`workspace-next-action${mine ? " mine" : " waiting"}`}>
       <div>
         <span className="workspace-next-caption">
-          {action.actor === "none" ? "협업 기록" : mine ? "다음 할 일" : "진행 대기"}
+          {mine ? "다음 할 일" : `${ACTORS[action.actor]} 응답 대기`}
         </span>
         {mine ? null : <strong>{action.label}</strong>}
-        <small>
-          {action.actor === "none"
-            ? "종료된 협업의 기록을 확인할 수 있어요"
-            : ACTORS[action.actor] + " 담당"}
-          {action.due_at
-            ? " · " +
-              (action.due_label || "기한") +
-              " · " +
-              new Date(action.due_at).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })
-            : ""}
-        </small>
+        {action.due_at ? (
+          <small>
+            {action.due_label || "기한"} ·{" "}
+            <time dateTime={action.due_at}>
+              {new Date(action.due_at).toLocaleDateString("ko-KR", {
+                month: "long",
+                day: "numeric",
+              })}
+            </time>
+          </small>
+        ) : null}
       </div>
       {mine ? (
         <button
@@ -1295,9 +1295,7 @@ export function ChatMain({
                         }
                       >
                         <ChatIcon name="back" />
-                        <span>
-                          {window.history.state?.discoveryOrigin ? "탐색으로" : "채팅 홈"}
-                        </span>
+                        <span>{window.history.state?.discoveryOrigin ? "탐색으로" : "목록"}</span>
                       </button>
                       {current.offer ? (
                         <OfferRoomHeader
@@ -1357,27 +1355,6 @@ export function ChatMain({
                       </>
                     ),
                   }}
-                  intro={
-                    current.offer.status !== "CONFIRMED" ? (
-                      <section className="chat-offer-summary">
-                        <span className="chat-card-kind">
-                          {current.offer.source_label} · {current.offer.status_label}
-                        </span>
-                        <SectionHeader title={current.title} />
-                        <OfferFeeSummary offer={current.offer} />
-                        <button
-                          type="button"
-                          className="button quiet context-mobile-only"
-                          onClick={(event) => {
-                            event.currentTarget.focus({ preventScroll: true });
-                            openContext("terms");
-                          }}
-                        >
-                          제안·조건 보기
-                        </button>
-                      </section>
-                    ) : undefined
-                  }
                 />
               </div>
             ) : null}

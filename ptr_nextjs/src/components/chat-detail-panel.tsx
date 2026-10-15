@@ -49,7 +49,7 @@ export function ContextPanel({
       trigger.current = document.activeElement as HTMLElement | null;
     wasVisible.current = visible;
   }, [visible, wide, task]);
-  const panel = useDialog(task ? open : wide === false && (open || carryMobile), true, task);
+  const panel = useDialog(wide === false && (open || carryMobile), true, false);
   const close = () =>
     guardNavigation(() => {
       const origin = returnFocus || trigger.current;
@@ -94,7 +94,7 @@ export function ContextPanel({
     return () => observer.disconnect();
   }, [rail, panel]);
   useLayoutEffect(() => {
-    if (!wide || task) return;
+    if (!wide || (task && !open)) return;
     const dialog = panel.current;
     const origin = document.activeElement as HTMLElement | null;
     // show()는 body에서 기본 체크박스로 포커스를 옮긴다. 고정 레일은 표시만 한다.
@@ -103,13 +103,32 @@ export function ContextPanel({
       else dialog.show();
     }
     // 기본 표시하는 PC 레일은 중앙 입력의 포커스를 가져오지 않는다.
-    if (!rail && !resizeFocus.current) dialog?.focus({ preventScroll: true });
+    if ((task || !rail) && !resizeFocus.current)
+      (dialog?.querySelector<HTMLElement>("[data-dialog-initial-focus]") || dialog)?.focus({
+        preventScroll: true,
+      });
     else if (rail && !resizeFocus.current && origin?.isConnected)
       origin.focus({ preventScroll: true });
     return () => {
       dialog?.close();
     };
-  }, [wide, panel, rail, task]);
+  }, [wide, panel, rail, task, open]);
+  const previousTask = useRef(task);
+  const taskOrigin = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (task) taskOrigin.current = returnFocus || trigger.current;
+    else if (previousTask.current) {
+      // 저장 후 작업 폼이 요약으로 바뀌어도 키보드 위치를 잃지 않는다.
+      const origin = taskOrigin.current;
+      const target = (wide || !visible) && origin?.isConnected ? origin : panel.current;
+      if (
+        document.activeElement === document.body ||
+        panel.current?.contains(document.activeElement)
+      )
+        target?.focus({ preventScroll: true });
+    }
+    previousTask.current = task;
+  }, [task, returnFocus, wide, visible, panel]);
   useLayoutEffect(() => {
     const focused = resizeFocus.current;
     if (!focused) return;
@@ -131,14 +150,13 @@ export function ContextPanel({
   const contents = (
     <>
       <dialog
-        className={`chat-detail-panel ph-no-capture${rail && !task ? " chat-detail-panel--rail" : ""}${task ? " chat-detail-panel--task chat-detail-panel--modal" : wide ? "" : " chat-detail-panel--modal"}`}
+        className={`chat-detail-panel ph-no-capture${rail ? " chat-detail-panel--rail" : ""}${task ? " chat-detail-panel--task" : ""}${wide ? "" : " chat-detail-panel--modal"}`}
         aria-label={title}
-        aria-modal={task || wide === false}
+        aria-modal={wide === false}
         ref={panel}
         tabIndex={-1}
         onClick={(event) => {
-          if (event.target !== event.currentTarget || (!task && wide !== false) || editing || busy)
-            return;
+          if (event.target !== event.currentTarget || wide !== false || editing || busy) return;
           const bounds = event.currentTarget.getBoundingClientRect();
           if (
             event.clientX < bounds.left ||
@@ -154,7 +172,8 @@ export function ContextPanel({
           close();
         }}
         onKeyDown={(event) => {
-          if (wide && !rail && event.key === "Escape") {
+          if ((task || (wide && !rail)) && event.key === "Escape") {
+            event.preventDefault();
             event.stopPropagation();
             close();
           }
@@ -189,13 +208,7 @@ export function ContextPanel({
       {protection.dialog}
     </>
   );
-  return task
-    ? createPortal(contents, document.body)
-    : rail === null
-      ? null
-      : rail
-        ? createPortal(contents, rail)
-        : contents;
+  return rail === null ? null : rail ? createPortal(contents, rail) : contents;
 }
 
 export const ChatDetailPanel = ContextPanel;

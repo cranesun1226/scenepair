@@ -9,7 +9,7 @@ async function room(page: Page, title: string) {
     .locator(".chat-overview:visible")
     .getByRole("button", { name: "전체 협업 보기" })
     .click();
-  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).fill(title);
+  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).first().fill(title);
   await page.locator(".chat-overview-card-main:visible").filter({ hasText: title }).click();
   if (title.includes("정산 완료")) {
     await expect(page.getByText(/협업 완료 · 후속 대화 가능/)).toBeVisible();
@@ -252,7 +252,8 @@ test("완료 상태가 일치하고 좁은 화면 메뉴·업무 폼·포커스�
   const note = dialog.getByLabel("설명 (선택)");
   await note.fill("작성 중인 제작 설명");
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  await expect(dialog).toHaveAttribute("aria-modal", "false");
+  await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeInViewport();
   await expect(note).toHaveValue("작성 중인 제작 설명");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(dialog).toHaveAttribute("aria-modal", "true");
@@ -317,6 +318,26 @@ test("협업 메시지는 한 번 저장되고 다시 열어도 보인다", asyn
   await expect(page.locator(".room-bubble.mine p").filter({ hasText: text })).toHaveCount(1);
 });
 
+test("대화의 웹 링크는 바로 열 수 있고 문장과 줄바꿈을 보존한다", async ({ page }, info) => {
+  await businessLogin(page);
+  await room(page, "QA 조건 협의 · 양측 승인");
+  const marker = `링크 확인 ${info.project.name} ${Date.now()}`;
+  const address = "https://example.com/guide?step=1&lang=ko";
+  const text = `${marker}\n제작 가이드를 확인해 주세요 (${address}).\njavascript:alert(1)`;
+  const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
+  await input.fill(text);
+  await page.getByRole("button", { name: "메시지 보내기", exact: true }).click();
+  await expect(input).toHaveValue("");
+  const message = page.locator(".room-bubble.mine p").filter({ hasText: marker });
+  await expect(message).toHaveCount(1);
+  await expect.poll(() => message.textContent()).toBe(text);
+  const link = message.getByRole("link", { name: address, exact: true });
+  await expect(link).toHaveAttribute("href", address);
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", /noopener/);
+  await expect(message.getByRole("link")).toHaveCount(1);
+});
+
 test("과거 대화를 읽을 때 새 메시지는 스크롤을 이동시키지 않는다", async ({ page }) => {
   await businessLogin(page);
   const original = await page.evaluate(async () => {
@@ -377,7 +398,7 @@ test("과거 대화를 읽을 때 새 메시지는 스크롤을 이동시키지 
 test("대화에서 채팅 홈으로 돌아오면 검색과 목록 위치를 유지한다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 600 });
   await businessLogin(page);
-  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).fill("QA");
+  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).first().fill("QA");
   await page.getByRole("button", { name: "전체 협업 보기", exact: true }).click();
   await page.getByRole("button", { name: "진행 전", exact: true }).click();
   const card = page.locator(".chat-overview-card-main:visible").nth(4);
@@ -388,7 +409,7 @@ test("대화에서 채팅 홈으로 돌아오면 검색과 목록 위치를 유�
   await card.click();
   await expect(page.locator(".chat-main-header")).toBeVisible();
   await page.getByRole("button", { name: "채팅 홈으로" }).click();
-  await expect(page.getByRole("searchbox", { name: "상대·협업 찾기" })).toHaveValue("QA");
+  await expect(page.getByRole("searchbox", { name: "상대·협업 찾기" }).first()).toHaveValue("QA");
   await expect
     .poll(async () => Math.abs((await main.evaluate((element) => element.scrollTop)) - position))
     .toBeLessThanOrEqual(1);

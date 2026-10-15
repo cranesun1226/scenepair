@@ -46,7 +46,7 @@ test("A 이전 서버 응답은 전체 협업으로 표시하고 지원하지 �
   await expect(
     home.locator(".chat-overview-card").filter({ hasText: "QA 정산 완료" }),
   ).toBeVisible();
-  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).fill("QA");
+  await page.getByRole("searchbox", { name: "상대·협업 찾기" }).first().fill("QA");
   await expect(home.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
   await expect(home.getByRole("tablist", { name: "협업 업무" })).toHaveCount(0);
   expect(requests).toBeLessThan(12);
@@ -129,10 +129,13 @@ for (const side of ["creator", "business"] as const) {
     );
     await expect(home.getByRole("tab", { name: /^새 소식/ })).toBeVisible();
     await expect(home.getByRole("tab", { name: /^응답 대기/ })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "상대·협업 찾기" })).toHaveCount(1);
+    await expect(page.getByRole("searchbox", { name: "상대·협업 찾기" }).first()).toBeVisible();
     await expect(home.locator(".chat-overview-board")).toHaveAttribute("aria-busy", "false");
     await home.getByRole("button", { name: "전체 협업 보기" }).click();
-    await page.getByRole("searchbox", { name: "상대·협업 찾기" }).fill("QA 조건 협의 · 양측 승인");
+    await page
+      .getByRole("searchbox", { name: "상대·협업 찾기" })
+      .first()
+      .fill("QA 조건 협의 · 양측 승인");
     const row = home.locator(".chat-overview-card").filter({ hasText: "QA 조건 협의 · 양측 승인" });
     await expect(row).toHaveCount(1);
     await row.getByRole("button", { name: /대화 열기/ }).click();
@@ -159,7 +162,10 @@ for (const side of ["creator", "business"] as const) {
       .locator(".chat-overview:visible")
       .getByRole("button", { name: "전체 협업 보기" })
       .click();
-    await page.getByRole("searchbox", { name: "상대·협업 찾기" }).fill("QA 조건 협의 · 양측 승인");
+    await page
+      .getByRole("searchbox", { name: "상대·협업 찾기" })
+      .first()
+      .fill("QA 조건 협의 · 양측 승인");
     await page
       .locator(".chat-overview-card-main:visible")
       .filter({ hasText: "QA 조건 협의 · 양측 승인" })
@@ -180,15 +186,130 @@ for (const side of ["creator", "business"] as const) {
   });
 }
 
-test("A 초안 제출은 이전 검수 맥락과 함께 넓은 작업 폼으로 열린다", async ({ page }) => {
+test("A 초안 제출은 대화 옆 패널에서 이전 검수 맥락과 함께 열린다", async ({ page }) => {
   await creatorLogin(page);
   await openSeedRoom(page, "creator", "QA 초안 수정 · 의견 반영");
   await page.getByRole("button", { name: "초안 제출", exact: true }).click();
   const task = page.getByRole("dialog", { name: "협업 관리", exact: true });
   await expect(task.getByRole("heading", { name: "초안 제출", exact: true })).toBeVisible();
-  await expect(task.getByText("제작 가이드", { exact: true })).toBeVisible();
-  const width = await task.evaluate((node) => node.getBoundingClientRect().width);
-  expect(width).toBeGreaterThan(Math.min(page.viewportSize()!.width - 48, 650));
+  const guide = task.getByRole("heading", { name: /^제작 가이드 v/ });
+  await expect(guide).toBeHidden();
+  await task.getByText("제작 가이드·이전 제출물", { exact: true }).click();
+  await expect(guide).toBeVisible();
+  await task.getByText("제작 가이드·이전 제출물", { exact: true }).click();
+  await expect(guide).toBeHidden();
+  const mobile = (page.viewportSize()?.width || 1440) < 921;
+  await expect(task).toHaveAttribute("aria-modal", String(mobile));
+  if (!mobile) {
+    const input = page.getByRole("textbox", { name: "메시지 입력", exact: true });
+    await expect(input).toBeInViewport();
+    await input.fill("작업 중 확인할 메시지");
+    await expect(task.getByRole("heading", { name: "초안 제출", exact: true })).toBeVisible();
+  }
+});
+
+test("A 검수는 의견만으로 수정 요청할 수 있고 구간별 의견은 필요할 때 추가한다", async ({
+  page,
+}) => {
+  await businessLogin(page);
+  await openSeedRoom(page, "business", "QA 기획안 제출 · 광고주 검수");
+  await page.locator(".workspace-next-action button").click();
+  const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
+  await expect(panel.getByRole("button", { name: "승인", exact: true })).toBeEnabled();
+  const changes = panel.getByRole("button", { name: "수정 요청", exact: true });
+  await expect(changes).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "+ 타임코드 코멘트", exact: true })).toBeHidden();
+  await panel
+    .getByRole("textbox", { name: "검수 의견 (선택)", exact: true })
+    .fill("제품 설명을 보완해 주세요.");
+  await expect(changes).toBeEnabled();
+  await panel.getByText("구간별 의견 추가 (선택)", { exact: true }).click();
+  await panel.getByRole("button", { name: "+ 타임코드 코멘트", exact: true }).click();
+  await panel.getByRole("textbox", { name: "타임코드", exact: true }).fill("1:23");
+  await panel
+    .getByRole("textbox", { name: "코멘트", exact: true })
+    .fill("제품명을 정확히 표시해 주세요.");
+  await expect(changes).toBeEnabled();
+  const timecode = panel.getByRole("textbox", { name: "타임코드", exact: true });
+  await timecode.fill("잘못된 시각");
+  await panel.getByText("구간별 의견 추가 (선택)", { exact: true }).click();
+  await changes.click();
+  await expect(timecode).toBeVisible();
+  await expect(timecode).toBeFocused();
+  await expect(timecode).toHaveAttribute("aria-invalid", "true");
+});
+
+test("A 전달한 가이드와 미확정 공개 링크는 기존 내용을 보존하며 수정할 수 있다", async ({
+  page,
+}) => {
+  await businessLogin(page);
+  await openSeedRoom(page, "business", "QA 가이드 전달 · 인플루언서 확인");
+  const offerId = new URL(page.url()).searchParams.get("thread")!.slice("offer:".length);
+  const guideEndpoint = `${businessUrl}/api/business/offers/${offerId}/room/`;
+  const original = (await (await page.request.get(guideEndpoint)).json()).room.brief;
+  if ((page.viewportSize()?.width || 1440) < 921)
+    await page.getByRole("button", { name: "협업 관리", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "협업 관리", exact: true });
+  await panel.getByText("진행 기록", { exact: true }).click();
+  await panel.getByRole("button", { name: "가이드 수정", exact: true }).click();
+  const points = panel.getByRole("textbox", {
+    name: "소구 포인트·필수 메시지 (필수)",
+    exact: true,
+  });
+  await expect(points).toHaveValue(original.key_points);
+  const revisedPoints = `${original.key_points}\n추가 안내 ${Date.now()}`;
+  await points.fill(revisedPoints);
+  const guideSaved = page.waitForResponse(
+    (response) =>
+      response.url() === `${guideEndpoint}progress/` && response.request().method() === "POST",
+  );
+  await panel.getByRole("button", { name: "가이드 전달", exact: true }).click();
+  const guideResponse = await guideSaved;
+  expect(guideResponse.ok()).toBe(true);
+  const revisedGuide = (await guideResponse.json()).room.brief;
+  expect(revisedGuide).toMatchObject({
+    key_points: revisedPoints,
+    version: original.version + 1,
+    required: original.required,
+    forbidden: original.forbidden,
+    notes: original.notes,
+  });
+
+  await creatorLogin(page);
+  const { offers } = (await (
+    await page.request.get(`${creatorUrl}/api/matching/offers/`)
+  ).json()) as {
+    offers: Offer[];
+  };
+  const scheduled = offers.find((offer) => offer.channel_title === "QA 영상 공개 예정")!;
+  const liveEndpoint = `${creatorUrl}/api/matching/offers/${scheduled.id}/room/`;
+  const initialUrl = "https://youtu.be/abcdefghijk";
+  const registered = await page.request.post(`${liveEndpoint}progress/`, {
+    headers: { "X-CSRFToken": await csrfFor(page, "creator") },
+    data: { action: "report_live", url: initialUrl, published_at: "2026-10-01T12:30:00+09:00" },
+  });
+  expect(registered.ok()).toBe(true);
+  const publication = (await registered.json()).room.publication;
+  await page.goto(`${creatorUrl}/console/chat?thread=offer:${scheduled.id}`);
+  await expect(page.getByRole("textbox", { name: "메시지 입력", exact: true })).toBeVisible();
+  if ((page.viewportSize()?.width || 1440) < 921)
+    await page.getByRole("button", { name: "협업 관리", exact: true }).click();
+  await panel.getByText("진행 기록", { exact: true }).click();
+  await panel.getByRole("button", { name: "공개 링크 수정", exact: true }).click();
+  const link = panel.getByRole("textbox", { name: "공개된 영상 URL (필수)", exact: true });
+  await expect(link).toHaveValue(initialUrl);
+  const revisedUrl = "https://youtu.be/lmnopqrstuv";
+  await link.fill(revisedUrl);
+  const liveSaved = page.waitForResponse(
+    (response) =>
+      response.url() === `${liveEndpoint}progress/` && response.request().method() === "POST",
+  );
+  await panel.getByRole("button", { name: "등록", exact: true }).click();
+  const liveResponse = await liveSaved;
+  expect(liveResponse.ok()).toBe(true);
+  const revisedPublication = (await liveResponse.json()).room.publication;
+  expect(revisedPublication).toMatchObject({ url: revisedUrl, confirmed_at: null });
+  expect(Date.parse(revisedPublication.published_at)).toBe(Date.parse(publication.published_at));
 });
 
 test("A 철회 확인을 취소하면 요청하지 않고 확인하면 한 번 요청한다", async ({ page }) => {
@@ -447,9 +568,16 @@ test("A 실제 제출과 수정 요청 후 재제출 폼에 버전과 검수 의
   await openSeedRoom(page, "creator", "QA 초안 수정 · 의견 반영");
   await page.getByRole("button", { name: "초안 제출", exact: true }).click();
   const task = page.getByRole("dialog", { name: "협업 관리", exact: true });
+  await task.getByText("제작 가이드·이전 제출물", { exact: true }).click();
   await expect(task.getByText(`초안 v${draft.version}`, { exact: true })).toBeVisible();
   await expect(task).toContainText("설명을 명확하게 수정해 주세요");
-  await expect(task).toContainText("1:03 자막을 수정해 주세요");
+  const submittedVersion = task
+    .locator(".submission")
+    .filter({ has: page.getByText(`초안 v${draft.version}`, { exact: true }) });
+  await submittedVersion.getByText("구간별 검수 의견 1개", { exact: true }).click();
+  await expect(
+    submittedVersion.getByText("1:03 자막을 수정해 주세요", { exact: true }),
+  ).toBeVisible();
   await task.getByLabel("설명 (선택)").fill("새 버전의 설명");
   await page.setViewportSize({ width: 920, height: 844 });
   await expect(task.getByLabel("설명 (선택)")).toHaveValue("새 버전의 설명");

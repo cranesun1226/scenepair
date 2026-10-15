@@ -32,9 +32,11 @@ test("advertiser compares one row per channel and follows the YouTube link", asy
   await expect(page.locator(".discovery-row").first()).toContainText("QA 라이프 채널");
 });
 
-test("chat start card replaces the empty conversation prompt", async ({ page }) => {
+test("empty chat starts with a conversation prompt and keeps terms in the side panel", async ({
+  page,
+}) => {
   await businessLogin(page);
-  await page.route(/\/api\/business\/offers\/[^/]+\/room\/$/, async (route) => {
+  await page.route(/\/api\/business\/offers\/[^/]+\/room\/(?:\?.*)?$/, async (route) => {
     try {
       const response = await route.fetch();
       const payload = await response.json();
@@ -49,23 +51,22 @@ test("chat start card replaces the empty conversation prompt", async ({ page }) 
       await route.continue().catch(() => {});
     }
   });
-  await page
-    .getByRole("navigation", { name: "광고주 메뉴" })
-    .getByRole("button", { name: "채팅" })
-    .click();
   await openChat(page, "QA 인플루언서 역제안 · 광고주 검토");
 
-  await expect(page.locator(".chat-offer-summary")).toBeVisible();
-  await expect(page.getByText("여기서 대화를 시작하세요")).toHaveCount(0);
+  await expect(page.getByText("여기서 대화를 시작하세요")).toBeVisible();
+  await expect(page.locator(".chat-offer-summary")).toHaveCount(0);
+  const mobile = (page.viewportSize()?.width || 1440) < 921;
+  if (mobile) await page.getByRole("button", { name: "협업 관리", exact: true }).click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "협업 관리", exact: true })
+      .getByText("협업 조건", { exact: true }),
+  ).toBeVisible();
   await page.unrouteAll({ behavior: "wait" });
 });
 
 test("chat next action doesn't repeat its button label", async ({ page }) => {
   await creatorLogin(page);
-  await page
-    .getByRole("navigation", { name: "인플루언서 메뉴" })
-    .getByRole("button", { name: "채팅" })
-    .click();
   await openChat(page, "QA 광고주 직접 제안 · 인플루언서 응답");
 
   const nextAction = page.locator(".workspace-next-action");
@@ -257,7 +258,8 @@ test("production review and publication checks open the correct work panels", as
 });
 
 test("publication confirmation reaches settlement receipt", async ({ browser }) => {
-  const advertiser = await browser.newPage();
+  const { viewport, isMobile, hasTouch } = test.info().project.use;
+  const advertiser = await browser.newPage({ viewport, isMobile, hasTouch });
   await businessLogin(advertiser);
   await openChat(advertiser, "QA 공개 확인 · 지급 보고");
   await advertiser.locator(".workspace-next-action button").click();
@@ -273,7 +275,7 @@ test("publication confirmation reaches settlement receipt", async ({ browser }) 
   await payment.getByRole("button", { name: "지급 완료 보고", exact: true }).click();
   await expect(advertiser.locator(".workspace-next-action")).toContainText("수령 확인");
 
-  const creator = await browser.newPage();
+  const creator = await browser.newPage({ viewport, isMobile, hasTouch });
   await creatorLogin(creator);
   await openChat(creator, "QA 공개 확인 · 지급 보고");
   await expect(creator.locator(".workspace-next-action")).toContainText("수령 확인");

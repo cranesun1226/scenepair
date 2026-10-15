@@ -37,22 +37,30 @@ for (const side of ["creator", "business"] as const) {
     await expect(page.getByText("협업 완료 후 대화", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "대화 검색", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "대화 검색", exact: true });
+    const mobile = (page.viewportSize()?.width || 1440) < 921;
+    await expect(dialog).toHaveAttribute("aria-modal", String(mobile));
+    await expect(page.locator(".chat-detail-panel[open]")).toHaveCount(1);
+    if (!mobile) {
+      await expect(input).toBeInViewport();
+      await input.fill("검색 중에도 작성할 수 있는 메시지");
+      await expect(dialog.getByLabel("대화 검색", { exact: true })).toBeVisible();
+    }
     const draft = `검색 중 유지할 초안 ${side}`;
-    await dialog.getByLabel("일반 메시지 검색", { exact: true }).fill(marker);
-    await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+    await dialog.getByLabel("대화 검색", { exact: true }).fill(marker);
+    await dialog.getByRole("button", { name: "대화 검색 닫기", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByText("저장하지 않은 변경사항이 있어요", { exact: true })).toHaveCount(0);
     await input.fill(draft);
     await page.getByRole("button", { name: "대화 검색", exact: true }).click();
-    await dialog.getByLabel("일반 메시지 검색", { exact: true }).fill(marker);
-    await dialog.getByRole("button", { name: "닫기", exact: true }).focus();
+    await dialog.getByLabel("대화 검색", { exact: true }).fill(marker);
+    await dialog.getByRole("button", { name: "대화 검색 닫기", exact: true }).focus();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(page.getByText("저장하지 않은 변경사항이 있어요", { exact: true })).toHaveCount(0);
     await expect(input).toHaveValue(draft);
     await input.fill("");
     await page.getByRole("button", { name: "대화 검색", exact: true }).click();
-    await dialog.getByLabel("일반 메시지 검색", { exact: true }).fill(marker);
+    await dialog.getByLabel("대화 검색", { exact: true }).fill(marker);
     await dialog.getByRole("button", { name: "검색", exact: true }).click();
     await expect(dialog.getByText(marker, { exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "대화에서 보기", exact: true }).click();
@@ -138,7 +146,7 @@ for (const side of ["creator", "business"] as const) {
     );
     await page.getByRole("button", { name: "대화 검색", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "대화 검색", exact: true });
-    await dialog.getByLabel("일반 메시지 검색").fill("QA");
+    await dialog.getByRole("searchbox", { name: "대화 검색", exact: true }).fill("QA");
     await dialog.getByRole("button", { name: "검색", exact: true }).click();
     await expect(dialog.getByRole("alert")).toContainText("검색을 다시 시도");
     await page.unroute("**/chat-records/");
@@ -173,7 +181,7 @@ test("B 자료 종류와 검색 결과에 맞는 빈 상태를 안내한다", as
   await expect(materials).toHaveCount(0);
   await page.getByRole("button", { name: "대화 검색", exact: true }).click();
   const search = page.getByRole("dialog", { name: "대화 검색", exact: true });
-  await search.getByRole("searchbox", { name: "일반 메시지 검색" }).fill("없는 검색어");
+  await search.getByRole("searchbox", { name: "대화 검색" }).fill("없는 검색어");
   await search.getByRole("button", { name: "검색", exact: true }).click();
   await expect(search.getByRole("heading", { name: "검색 결과가 없습니다" })).toBeVisible();
   await expect(search.getByText("검색어를 짧게 입력하거나 다른 단어로 찾아보세요.")).toBeVisible();
@@ -225,10 +233,11 @@ test("B 지연 폴링 이후에도 검색 원문 구간 유지", async ({ page }
   await expect(page.locator(`[data-message-id="${target.id}"]`)).toHaveCount(0);
   await page.getByRole("button", { name: "대화 검색", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "대화 검색", exact: true });
-  await dialog.getByLabel("일반 메시지 검색").fill(target.text);
+  await dialog.getByRole("searchbox", { name: "대화 검색", exact: true }).fill(target.text);
   await dialog.getByRole("button", { name: "검색", exact: true }).click();
   await dialog.getByRole("button", { name: "대화에서 보기", exact: true }).click();
   await expect(page.locator(`[data-message-id="${target.id}"]`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "새 메시지", exact: true })).toHaveCount(0);
   const response = page.waitForResponse(
     (res) => res.url().startsWith(endpoint) && new URL(res.url()).searchParams.has("after"),
   );
@@ -241,6 +250,7 @@ test("B 지연 폴링 이후에도 검색 원문 구간 유지", async ({ page }
       }),
   );
   await expect(page.locator(`[data-message-id="${target.id}"]`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "새 메시지", exact: true })).toHaveCount(0);
 });
 
 test("B 지연 폴링은 확정한 보관 상태를 되돌리지 않는다", async ({ page }) => {

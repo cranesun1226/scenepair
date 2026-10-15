@@ -1921,7 +1921,7 @@ def room_file_download_view(side):
     def view(request, offer_id, file_id):
         require_console_access(request.user, side)
         offer = get_offer(request, offer_id, side)
-        item = offer.files.get(pk=file_id)
+        item = rooms.downloadable_file(offer, request.user, file_id)
         response = HttpResponse(bytes(item.content), content_type=item.content_type)
         response["Content-Disposition"] = content_disposition_header(True, item.filename)
         response["X-Content-Type-Options"] = "nosniff"
