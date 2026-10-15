@@ -12,6 +12,7 @@ export function ChatDirectTabs({
   return (
     <header className="chat-home-header">
       <h2>채팅</h2>
+      <p className="chat-home-intro">협업에 필요한 확인을 모았어요.</p>
       <div className="chat-direct-tabs" role="tablist" aria-label="채팅 보기">
         {(
           [

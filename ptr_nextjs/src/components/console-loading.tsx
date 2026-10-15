@@ -218,12 +218,15 @@ export function ChatTaskRowsLoading() {
           <span className="chat-direct-subtitle">
             <Placeholder className="skeleton-short" />
           </span>
-          <span className="chat-direct-task-action">
+        </span>
+        <span className="chat-direct-task-action">
+          <Placeholder className="skeleton-short" />
+          <small>
             <Placeholder className="skeleton-short" />
-          </span>
+          </small>
         </span>
         <span className="chat-direct-open">
-          <Placeholder className="skeleton-short" />
+          <Placeholder />
         </span>
       </div>
     </div>

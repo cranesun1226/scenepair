@@ -358,26 +358,24 @@ function OverviewCard({
               .filter(Boolean)
               .join(" · ") || "\u00a0"}
           </span>
-          {archived ? (
-            <span className="chat-direct-subtitle">
-              {item.section === "history" ? item.result || "협업 종료" : "진행 중"}
-            </span>
-          ) : (
-            <span className="chat-direct-task-action">
-              {item.action.label}
-              {item.dDayLabel ? (
-                <small className={item.dDayUrgent ? "urgent" : ""}>
-                  {item.action.due_label || "기한"} · {item.dDayLabel}
-                </small>
-              ) : null}
-            </span>
-          )}
         </span>
-        {!archived ? (
-          <span className="chat-direct-open">
-            대화 열기 <span aria-hidden="true">↗</span>
+        <span className="chat-direct-task-action">
+          <span>
+            {archived
+              ? item.section === "history"
+                ? item.result || "협업 종료"
+                : "진행 중"
+              : item.action.label}
           </span>
-        ) : null}
+          <small className={!archived && item.dDayUrgent ? "urgent" : ""}>
+            {!archived && item.dDayLabel
+              ? `${item.action.due_label || "기한"} · ${item.dDayLabel}`
+              : "\u00a0"}
+          </small>
+        </span>
+        <span className="chat-direct-open" aria-hidden="true">
+          ›
+        </span>
       </button>
       {archived ? <ChatListArchive item={item} archived onChange={onArchive} /> : null}
     </div>
