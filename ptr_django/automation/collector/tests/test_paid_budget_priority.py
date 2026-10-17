@@ -330,3 +330,19 @@ def test_search_provider_wait_allows_bounded_necessary_refresh(tmp_path, monkeyp
         assert list(store.connection.execute("SELECT purpose FROM youtube_requests")) == [
             ("refresh",)
         ]
+
+
+def test_legacy_refresh_outbox_is_not_retired_or_rewritten(tmp_path):
+    with Store(tmp_path) as store:
+        run, cache, budget = setup(store)
+        pending = {
+            "key": "refresh:receipt",
+            "ids": ["UNKNOWN0001"],
+            "done": False,
+            "outbox": {"key": "same-receipt", "result": {"preserve": "as-is"}},
+        }
+        store.save_job(run["id"], pending)
+        raw = Mock()
+        refresh_step(store, run, LimitedClient(raw, budget), budget, cache)
+        assert store.job(run["id"], pending["key"]) == pending
+        raw.videos.assert_not_called()

@@ -105,6 +105,9 @@ def refresh_step(store, run, client, budget, cache):
         run["id"], "refresh", limit=8
     )
     for page in pages:
+        if page.get("outbox"):
+            # A legacy pending receipt must be delivered by the publication path.
+            continue
         eligible = [
             v
             for v in dict.fromkeys(page["ids"])
