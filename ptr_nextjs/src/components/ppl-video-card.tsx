@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { dateLabel } from "@/lib/creator-api";
+import { dateLabel, number } from "@/lib/creator-api";
 import { directoryExternalOpened } from "@/lib/directory-analytics";
 import { safeExternalUrl, youtubeThumbnail } from "@/lib/external-links";
 import type { PplVideo, VideoAdvertiser } from "@/lib/matching-api";
@@ -183,6 +183,11 @@ export function PplVideoCard({
           .filter(Boolean)
           .join(" · ")}
       </p>
+      {compact ? (
+        <p className="home-card-meta">
+          {item.view_count == null ? "조회수 미확인" : `조회수 ${number(item.view_count)}회`}
+        </p>
+      ) : null}
       {!compact && advertisers.length > 1 ? (
         <p className="home-card-meta">영상 속 광고주 {advertisers.length}곳</p>
       ) : null}

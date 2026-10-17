@@ -504,6 +504,8 @@ export type SearchMatch = {
   value: string;
 };
 export type PplVideo = AdvertisingEvidence & {
+  /** 유효한 최신 원문의 조회수. 미확인·만료는 null이며 0회와 구분한다. */
+  view_count?: number | null;
   video_id?: string;
   confirmed_at: string;
   /** 이전 API 응답도 읽되 새 응답은 영상 속 광고주 전체를 전달한다. */

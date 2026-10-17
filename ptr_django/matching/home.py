@@ -192,6 +192,7 @@ def video_item(items, category=""):
         "url": f"https://www.youtube.com/watch?v={video_id}",
         "keywords": keywords[:KEYWORD_CHIPS],
         "confirmed_at": first.confirmed_at,
+        "view_count": getattr(first, "view_count", None),
         "advertiser": advertiser_brief(first.entry),
         "advertisers": rows,
     }
@@ -374,11 +375,13 @@ def video_search_view(request):
     from .discovery import parse_page
     from .home_cache import shared_discovery
     from .home_candidates import current_video_groups
+    from .home_video_filters import publication_window, video_filters
 
     require_verified_creator(request.user)
     limit, offset = parse_page(request.GET)
     term, compact = search_terms(request.GET.get("q", ""))
     topic = request.GET.get("topic", "")[:120]
+    ordering, days = video_filters(request.GET)
 
     def compute():
         evidence = canonical_evidence(feed_evidence(home_entries(request.user)))
@@ -391,17 +394,19 @@ def video_search_view(request):
             )
         if topic:
             matches["topic_match"] = topic_match_q(evidence, topic)
-        return video_membership_plan(evidence, matches=matches)
+        return video_membership_plan(
+            evidence, matches=matches, publication_window=publication_window(days)
+        )
 
     plan = shared_discovery(
         request.user,
         "videos",
-        {"q": term, "topic": topic},
+        {"q": term, "topic": topic, "days": days},
         compute,
     )
     if request.GET.get("counts_only") == "1":
         return JsonResponse({"total": plan["total"]})
-    video_ids = current_video_page_ids(plan, offset=offset, limit=limit)
+    video_ids = current_video_page_ids(plan, offset=offset, limit=limit, ordering=ordering)
     category = topic[len(PREFIX) :] if topic.startswith(PREFIX) else ""
     groups = current_video_groups(request.user, video_ids, category=category)
     return JsonResponse(
@@ -410,5 +415,7 @@ def video_search_view(request):
             "total": plan["total"],
             "limit": limit,
             "offset": offset,
+            "ordering": ordering,
+            "days": days,
         }
     )
