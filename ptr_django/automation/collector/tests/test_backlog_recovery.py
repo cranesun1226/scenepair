@@ -221,10 +221,10 @@ def test_expired_backlog_inherits_ids_without_retaining_expired_source(tmp_path)
             )
             == ""
         )
-        assert (
-            store.job(target["id"], page["key"])["records"][0]["fetched_at"]
-            != expired["fetched_at"]
-        )
+        retained = store.job(target["id"], page["key"])
+        assert retained["ids"] == [expired["video_id"]]
+        assert retained["deferred_by_refresh_policy"]
+        client.videos.assert_not_called()
         assert store.job(source["id"], page["key"])["done"]
 
 

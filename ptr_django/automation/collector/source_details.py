@@ -18,6 +18,10 @@ def cached_details(store, client, ids, discovery, stats):
             missing.append(video_id)
     stats["detail_cache_hits"] = stats.get("detail_cache_hits", 0) + len(records)
     if missing:
-        records.extend(details(client, missing, discovery))
+        for offset in range(0, len(missing), 50):
+            fetched = details(client, missing[offset : offset + 50], discovery)
+            for record in fetched:
+                store.save_video(record)
+            records.extend(fetched)
         stats["detail_requested_ids"] = stats.get("detail_requested_ids", 0) + len(missing)
     return records

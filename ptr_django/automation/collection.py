@@ -408,12 +408,38 @@ def internal_view(request, operation):
                 from matching.models import AdvertisingCandidate
 
                 query = AdvertisingCandidate.objects.filter(automatic_observation__isnull=False)
+                selective = body.get("selection_version") == 2
+                if selective:
+                    from django.db.models import Exists, OuterRef, Q
+
+                    from .models import AutomaticEvidence
+
+                    now = timezone.now()
+                    positive = (
+                        AutomaticEvidence.objects.filter(
+                            candidate_id=OuterRef("pk"),
+                            expires_at__gte=now - timedelta(days=7),
+                        )
+                        .filter(Q(active=True) | Q(expires_at__lte=now))
+                        .filter(
+                            Q(
+                                evidence__published_on__gte=timezone.localdate()
+                                - timedelta(days=29),
+                                evidence__published_on__lte=timezone.localdate(),
+                            )
+                            | Q(expires_at__lte=now + timedelta(days=3))
+                        )
+                    )
+                    query = query.filter(
+                        Exists(positive), automatic_observation__state__in=("VERIFIED", "PARTIAL")
+                    ).exclude(status="IGNORED")
                 if cursor:
                     query = query.filter(video_id__gt=cursor)
                 ids = list(query.order_by("video_id").values_list("video_id", flat=True)[:51])
-                return JsonResponse(
-                    {"video_ids": ids[:50], "next_cursor": ids[49] if len(ids) > 50 else ""}
-                )
+                data = {"video_ids": ids[:50], "next_cursor": ids[49] if len(ids) > 50 else ""}
+                if selective:
+                    data["selection_version"] = 2
+                return JsonResponse(data)
             if operation == "automatic-results":
                 from .automatic_services import ingest
 
