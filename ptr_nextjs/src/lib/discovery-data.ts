@@ -3,6 +3,11 @@ import { matchingApi } from "./matching-api";
 import { readAdvertiserParams } from "./advertiser-params";
 import { createDiscoveryPrefetcher } from "./discovery-prefetch";
 import { SUMMARY_PATH } from "./discovery-summary";
+import {
+  hasHomeVideoFilters,
+  readHomeVideoFilters,
+  type HomeVideoFilters,
+} from "./home-video-params";
 
 const speculative = createDiscoveryPrefetcher();
 
@@ -41,16 +46,25 @@ export function prefetchDiscovery(path: string, scope: string, maxAge = DISCOVER
   );
 }
 
-export function homeVideosPath(q = "", topic = "", offset = 0) {
-  return `matching/videos/?${new URLSearchParams({ q, topic, limit: "12", offset: String(offset) })}`;
+export function homeVideosPath(
+  q = "",
+  topic = "",
+  offset = 0,
+  filters?: Pick<HomeVideoFilters, "ordering" | "days">,
+) {
+  const params = new URLSearchParams({ q, topic, limit: "12", offset: String(offset) });
+  if (filters?.ordering && filters.ordering !== "latest") params.set("ordering", filters.ordering);
+  if (filters?.days && filters.days !== "all") params.set("days", filters.days);
+  return `matching/videos/?${params}`;
 }
 
 export function discoveryTabPath(tab: string, search: string, channelId = "") {
   const params = new URLSearchParams(search);
   if (tab === "home") {
-    const q = params.get("home_q") || "";
-    const topic = params.get("home_topic") || "";
-    return q || topic ? homeVideosPath(q, topic) : HOME_FEED_PATH;
+    const filters = readHomeVideoFilters(params);
+    return hasHomeVideoFilters(filters)
+      ? homeVideosPath(filters.q, filters.topic, 0, filters)
+      : HOME_FEED_PATH;
   }
   if (tab !== "market") return "";
   const filters = readAdvertiserParams(params);

@@ -64,6 +64,9 @@ export function HomeVideoSlots({ count, reserve = false }: { count: number; rese
       <p className="home-card-meta">
         <Placeholder />
       </p>
+      <p className="home-card-meta">
+        <Placeholder />
+      </p>
       <ul className="home-card-tags">
         <li>
           <span className="home-card-tag">

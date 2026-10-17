@@ -37,6 +37,7 @@ def remember_candidates(user, groups, metadata):
 def current_video_groups(user, video_ids, *, category=""):
     """선택 영상에 새로 추가된 관계까지 포함해 공개 정책과 원문을 다시 조회한다."""
     from .home import feed_evidence
+    from .home_video_filters import visible_video_views
 
     if not video_ids:
         return []
@@ -56,6 +57,7 @@ def current_video_groups(user, video_ids, *, category=""):
         feed_evidence(entries)
         .filter(pk__in=[pk for pk, _ in candidates])
         .annotate(_video_id=CanonicalVideoId(identity.corrections))
+        .annotate(view_count=visible_video_views())
     )
     if category:
         selected = selected.annotate(

@@ -33,6 +33,8 @@ import { LoadingCount } from "./loading-state";
 import { HomeVideoPlaceholders, HomeVideoSlots, HomeTitle } from "./home-loading-parts";
 import { HomeCategoryFilters } from "./home-category-filters";
 import { HomeMarketAnalysis } from "./home-market-analysis";
+import { HomeVideoFilters } from "./home-video-filters";
+import { hasHomeVideoFilters, readHomeVideoFilters } from "@/lib/home-video-params";
 import { usePanelPerformance } from "./use-panel-performance";
 import { useHomeLoadPerformance } from "./use-home-load-performance";
 
@@ -75,7 +77,7 @@ function readSelected() {
 
 function readFilters() {
   const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
-  return { q: params.get("home_q") || "", topic: params.get("home_topic") || "" };
+  return readHomeVideoFilters(params);
 }
 
 export function CreatorHome({
@@ -108,7 +110,7 @@ export function CreatorHome({
   const [analysisRetry, setAnalysisRetry] = useState(0);
   const [detailRetry, setDetailRetry] = useState(0);
   const [filter, setFilter] = useState(() => readFilters());
-  const filtered = !!filter.q || !!filter.topic;
+  const filtered = hasHomeVideoFilters(filter);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [wide, setWide] = useState(false);
   useEffect(() => {
@@ -121,7 +123,7 @@ export function CreatorHome({
   const [topicsRetry, setTopicsRetry] = useState(0);
   const summary = useDiscoverySummary();
   const filterCount = useDiscoveryData<{ total: number }>(
-    filtered ? `${homeVideosPath(filter.q, filter.topic)}&counts_only=1` : null,
+    filtered ? `${homeVideosPath(filter.q, filter.topic, 0, filter)}&counts_only=1` : null,
     csrf,
     videosRetry,
   );
@@ -145,11 +147,11 @@ export function CreatorHome({
   const [query, setQuery] = useState(filter.q);
   const [offset, setOffset] = useState(0);
   const [results, setResults] = useState<{ videos: PplVideo[]; total?: number } | null>(() =>
-    filter.q || filter.topic
-      ? (peekDiscovery(homeVideosPath(filter.q, filter.topic), csrf) ?? null)
+    hasHomeVideoFilters(filter)
+      ? (peekDiscovery(homeVideosPath(filter.q, filter.topic, 0, filter), csrf) ?? null)
       : null,
   );
-  const [videosLoading, setVideosLoading] = useState((!!filter.q || !!filter.topic) && !results);
+  const [videosLoading, setVideosLoading] = useState(filtered && !results);
   const [videosError, setVideosError] = useState("");
   const primaryReady = filtered || offset ? !!results : !!data;
   // Hidden mobile analysis waits; failed topics may need the older combined response.
@@ -204,30 +206,30 @@ export function CreatorHome({
         setSelected(nextSelected);
       }
       const next = readFilters();
-      if (next.q !== filter.q || next.topic !== filter.topic) {
+      if (JSON.stringify(next) !== JSON.stringify(filter)) {
         setFilter(next);
         setQuery(next.q);
         setOffset(0);
         setVisibleCount(advertiserPageSize());
         const cached = peekDiscovery<{ videos: PplVideo[]; total: number }>(
-          homeVideosPath(next.q, next.topic),
+          homeVideosPath(next.q, next.topic, 0, next),
           csrf,
         );
         setResults(cached ?? null);
         setVideosError("");
-        setVideosLoading((!!next.q || !!next.topic) && !cached);
+        setVideosLoading(hasHomeVideoFilters(next) && !cached);
       }
     };
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, [filter, selected, csrf]);
   useEffect(() => {
-    if (!filter.q && !filter.topic && !offset) return;
+    if (!hasHomeVideoFilters(filter) && !offset) return;
     const force = videosAttempt.current !== videosRetry;
     videosAttempt.current = videosRetry;
     const controller = new AbortController();
     void readDiscovery<{ videos: PplVideo[]; total: number }>(
-      homeVideosPath(filter.q, filter.topic, offset),
+      homeVideosPath(filter.q, filter.topic, offset, filter),
       csrf,
       controller.signal,
       undefined,
@@ -326,28 +328,31 @@ export function CreatorHome({
     setSelected("");
   }
 
-  function applyFilter(q: string, topic: string) {
+  function applyFilter(q: string, topic: string, selection = filter) {
+    const next = { ...selection, q, topic };
     focusAfterFilter.current = analysisOpen;
     const url = new URL(window.location.href);
     for (const [key, value] of [
       ["home_q", q],
       ["home_topic", topic],
+      ["home_ordering", next.ordering === "latest" ? "" : next.ordering],
+      ["home_days", next.days === "all" ? "" : next.days],
     ]) {
       if (value) url.searchParams.set(key, value);
       else url.searchParams.delete(key);
     }
     window.history.pushState({ ...window.history.state, homeDetails: false }, "", url);
-    setFilter({ q, topic });
+    setFilter(next);
     setQuery(q);
     setOffset(0);
     setVisibleCount(batchSize);
     const cached = peekDiscovery<{ videos: PplVideo[]; total: number }>(
-      homeVideosPath(q, topic),
+      homeVideosPath(q, topic, 0, next),
       csrf,
     );
-    setResults(q || topic ? (cached ?? null) : null);
+    setResults(hasHomeVideoFilters(next) ? (cached ?? null) : null);
     setVideosError("");
-    setVideosLoading((!!q || !!topic) && !cached);
+    setVideosLoading(hasHomeVideoFilters(next) && !cached);
     setAnalysisOpen(false);
   }
   function retryFeed() {
@@ -356,18 +361,18 @@ export function CreatorHome({
       setVideosRetry((value) => value + 1);
     } else setRetry((value) => value + 1);
   }
-  const items = results?.videos || (!filter.q && !filter.topic ? data?.feed.items || [] : []);
+  const items = results?.videos || (!filtered ? data?.feed.items || [] : []);
   const total =
     results?.total ??
     filterCount.data?.total ??
-    (!filter.q && !filter.topic
+    (!filtered
       ? (summary?.market.videos ?? data?.total ?? insights?.market?.videos ?? data?.market?.videos)
-      : !filter.q && filter.topic.startsWith("category:")
+      : !filter.q && filter.days === "all" && filter.topic.startsWith("category:")
         ? summary?.categories.find((row) => `category:${row.id}` === filter.topic)?.videos
         : undefined);
   const hasMore =
     items.length > visibleCount ||
-    (total !== undefined ? items.length < total : !filter.q && !filter.topic && !!data?.has_more);
+    (total !== undefined ? items.length < total : !filtered && !!data?.has_more);
   // A previous server may return the combined home response for analysis and
   // lack the new topics route. Current slots use only the independent response.
   const categories = summary?.categories ?? topics?.categories ?? insights?.market?.categories;
@@ -462,7 +467,7 @@ export function CreatorHome({
         topic={filter.topic}
         query={filter.q}
         onSelect={applyFilter}
-        onPrefetch={(topic) => prefetchDiscovery(homeVideosPath(filter.q, topic), csrf)}
+        onPrefetch={(topic) => prefetchDiscovery(homeVideosPath(filter.q, topic, 0, filter), csrf)}
       />
       <div className="home-mobile-analysis">
         <button
@@ -477,13 +482,22 @@ export function CreatorHome({
         {analysisOpen ? <div id="home-mobile-analysis-content">{analysis("mobile")}</div> : null}
       </div>
       <section className="home-section" aria-labelledby="home-feed-title" aria-busy={feedLoading}>
+        <HomeVideoFilters
+          ordering={filter.ordering}
+          days={filter.days}
+          onChange={(ordering, days) =>
+            applyFilter(filter.q, filter.topic, { ...filter, ordering, days })
+          }
+        />
         <div className="home-section-head">
           <h3 ref={feedTitle} id="home-feed-title" tabIndex={-1}>
             {filter.q
               ? `${fieldLabel ? `${fieldLabel} 분야의 ` : ""}“${filter.q}” 검색 결과`
               : filter.topic
                 ? `${topicLabel} PPL 영상`
-                : "최근 PPL 영상"}
+                : filter.ordering === "views"
+                  ? "조회수 높은 PPL 영상"
+                  : "최근 PPL 영상"}
           </h3>
           {total !== undefined || (!feedError && feedLoading) ? (
             <span
@@ -543,8 +557,8 @@ export function CreatorHome({
               </p>
             ) : (
               <p className="home-empty home-feed-message">
-                {filter.q || filter.topic
-                  ? "일치하는 PPL 영상이 없어요. 다른 검색어를 입력하거나 전체 영상을 둘러보세요."
+                {filtered
+                  ? "조건에 맞는 PPL 영상이 없어요. 게시 기간을 넓히거나 검색·분야 조건을 바꿔 보세요."
                   : "공개된 PPL 영상이 아직 없어요. 확인된 영상이 준비되면 이곳에 표시돼요."}
               </p>
             )}
@@ -572,11 +586,11 @@ export function CreatorHome({
             disabled={videosLoading}
             onPointerEnter={() =>
               visibleCount >= items.length &&
-              prefetchDiscovery(homeVideosPath(filter.q, filter.topic, items.length), csrf)
+              prefetchDiscovery(homeVideosPath(filter.q, filter.topic, items.length, filter), csrf)
             }
             onFocus={() =>
               visibleCount >= items.length &&
-              prefetchDiscovery(homeVideosPath(filter.q, filter.topic, items.length), csrf)
+              prefetchDiscovery(homeVideosPath(filter.q, filter.topic, items.length, filter), csrf)
             }
             onClick={() => {
               setVisibleCount((current) => current + batchSize);

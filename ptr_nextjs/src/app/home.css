@@ -96,6 +96,33 @@
   align-items: baseline;
   gap: var(--space-1) var(--space-2);
 }
+.home-video-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.home-video-controls .advertiser-sort-options {
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
+}
+.home-video-controls .advertiser-sort-options button,
+.home-video-period > span {
+  flex: none;
+  white-space: nowrap;
+}
+.home-video-period {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.home-video-period select {
+  width: auto;
+  min-height: 36px;
+}
 .home-section-head h3 {
   margin: 0;
   font-size: var(--text-lg);

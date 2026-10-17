@@ -111,7 +111,7 @@ def video_page_plan(evidence, *, offset=0, limit=9, matches=None):
     return {"total": total, "video_ids": video_ids}
 
 
-def video_membership_plan(evidence, *, matches=None):
+def video_membership_plan(evidence, *, matches=None, publication_window=None):
     """Cache membership/date buckets; confirmation timestamps stay in the DB.
 
     A video's representative is its greatest visible publication date followed
@@ -132,6 +132,9 @@ def video_membership_plan(evidence, *, matches=None):
     ]
     annotations = ", " + ", ".join(filters) if filters else ""
     membership = " AND ".join(f"matched_{index}" for index in range(len(filters))) or "TRUE"
+    if publication_window:
+        membership += " AND best_published BETWEEN %s AND %s"
+        parameters = (*parameters, *publication_window)
     statement = f"""
         WITH eligible AS MATERIALIZED ({sql}),
         ranked AS (
@@ -152,7 +155,7 @@ def video_membership_plan(evidence, *, matches=None):
     }
 
 
-def current_video_page_ids(plan, *, offset=0, limit=9, using="default"):
+def current_video_page_ids(plan, *, offset=0, limit=9, using="default", ordering="latest"):
     """Read the current representative/order for only the requested date buckets."""
     from django.db.models import DateTimeField
     from django.db.models.expressions import RawSQL
@@ -163,7 +166,7 @@ def current_video_page_ids(plan, *, offset=0, limit=9, using="default"):
     relation_ids, positions = [], []
     remaining, skip, local_offset = limit, offset, 0
     for position, bucket in enumerate(plan["buckets"]):
-        if skip >= bucket["size"]:
+        if ordering == "latest" and skip >= bucket["size"]:
             skip -= bucket["size"]
             continue
         if not relation_ids:
@@ -172,7 +175,7 @@ def current_video_page_ids(plan, *, offset=0, limit=9, using="default"):
         positions.extend([position] * len(bucket["relations"]))
         remaining -= bucket["size"] - skip
         skip = 0
-        if remaining <= 0:
+        if ordering == "latest" and remaining <= 0:
             break
     if not relation_ids:
         return []
@@ -192,19 +195,26 @@ def current_video_page_ids(plan, *, offset=0, limit=9, using="default"):
         )
         .values(video_key=F("_video_id"), relation_pk=F("pk"), confirmed=F("confirmed"))
     )
+    if ordering == "views":
+        from .home_video_filters import visible_video_views
+
+        relations = relations.annotate(view_count=visible_video_views())
+        local_offset = offset
+    views_column = ", r.view_count" if ordering == "views" else ""
+    views_order = "view_count DESC NULLS LAST, " if ordering == "views" else ""
     sql, parameters = relations.query.get_compiler(using=using).as_sql()
     statement = f"""
         WITH ordering_rows AS ({sql}),
         representatives AS (
-            SELECT DISTINCT ON (r.video_key) r.video_key, b.position, r.confirmed, r.relation_pk
+            SELECT DISTINCT ON (r.video_key) r.video_key, b.position, r.confirmed, r.relation_pk{views_column}
             FROM ordering_rows r
             JOIN unnest(%s::bigint[], %s::integer[]) b(relation_pk, position)
                 ON b.relation_pk = r.relation_pk
             WHERE r.video_key IS NOT NULL
-            ORDER BY r.video_key, r.confirmed DESC, r.relation_pk DESC
+            ORDER BY r.video_key, {views_order}r.confirmed DESC, r.relation_pk DESC
         )
         SELECT video_key FROM representatives
-        ORDER BY position, confirmed DESC, relation_pk DESC LIMIT %s OFFSET %s
+        ORDER BY {views_order}position, confirmed DESC, relation_pk DESC LIMIT %s OFFSET %s
     """
     with connections[using].cursor() as cursor:
         cursor.execute(statement, (*parameters, relation_ids, positions, limit, local_offset))

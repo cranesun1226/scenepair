@@ -15,6 +15,8 @@ import { ChannelMetrics } from "./channel-summary-metrics";
 import { PplPriceRows } from "./fee-exact";
 import { advertiserPageSize } from "@/lib/advertiser-params";
 import { HomeTitle, HomeVideoPlaceholders } from "./home-loading-parts";
+import { HomeVideoFilters } from "./home-video-filters";
+import { readHomeVideoFilters } from "@/lib/home-video-params";
 import { HomeCategoryFilters } from "./home-category-filters";
 import { HomeMarketAnalysis } from "./home-market-analysis";
 import { useDiscoverySummary, useDiscoverySummaryParams } from "./discovery-summary-provider";
@@ -934,12 +936,14 @@ export function ChannelManagementLoading() {
 export function HomeLoading() {
   const summary = useDiscoverySummary();
   const params = useDiscoverySummaryParams();
+  const videoFilters = readHomeVideoFilters(params);
   const topic = params.get("home_topic");
-  const count = params.get("home_q")
-    ? undefined
-    : topic
-      ? summary?.categories.find((row) => `category:${row.id}` === topic)?.videos
-      : summary?.market.videos;
+  const count =
+    params.get("home_q") || videoFilters.days !== "all"
+      ? undefined
+      : topic
+        ? summary?.categories.find((row) => `category:${row.id}` === topic)?.videos
+        : summary?.market.videos;
   const noop = () => {};
   return (
     <section className="creator-home" aria-label="홈" aria-busy="true">
@@ -972,8 +976,14 @@ export function HomeLoading() {
         </button>
       </div>
       <section className="home-section">
+        <HomeVideoFilters
+          ordering={videoFilters.ordering}
+          days={videoFilters.days}
+          onChange={noop}
+          disabled
+        />
         <div className="home-section-head">
-          <h3>최근 PPL 영상</h3>
+          <h3>{videoFilters.ordering === "views" ? "조회수 높은 PPL 영상" : "최근 PPL 영상"}</h3>
           <span className="home-feed-status">
             {count !== undefined ? `${number(count)}편` : <LoadingCount />}
           </span>
