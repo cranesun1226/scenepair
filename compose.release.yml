@@ -82,7 +82,8 @@ services:
     healthcheck:
       test: [CMD, python, -c, "import pathlib,time; assert time.time()-float(pathlib.Path('/tmp/collector-progress').read_text())<240"]
       interval: 30s
-      start_period: 30s
+      # The preserved SQLite ledger is purged before the first claim/heartbeat.
+      start_period: 5m
       start_interval: 1s
       retries: 4
     stop_grace_period: 180s
