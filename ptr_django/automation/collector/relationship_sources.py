@@ -9,7 +9,7 @@ from automation.collector.research_store import stamp
 from automation.youtube_advertiser_contract import PAID_DISCLOSURE, URL_PATTERN
 
 
-def creator_comments(record, client, cache=None):
+def creator_comments(record, client, cache=None, max_requests=None):
     key = "creator-comment-scan:v1:" + record["video_id"]
     state = (cache.get(key) if cache else None) or {
         "sources": [],
@@ -27,6 +27,9 @@ def creator_comments(record, client, cache=None):
     class ScanPending(Exception):
         pass
 
+    class ScanLimited(Exception):
+        pass
+
     def save():
         if cache:
             state["seen_ids"] = list(seen_ids)
@@ -36,10 +39,34 @@ def creator_comments(record, client, cache=None):
 
     def fetch(request):
         nonlocal fetched
+        if max_requests is not None and state.get("requests", 0) >= max_requests:
+            raise ScanLimited()
         # 한 단계 뒤 coordinator로 돌아가 uploads·검색·결과 회수가 진행된다.
         # 다음 페이지는 영속 커서에서 이어 읽으며 전체 페이지 수 상한은 없다.
         if cache and fetched:
             raise ScanPending()
+        if max_requests is not None:
+            original = request
+
+            class BoundedRequest:
+                automatic_budget = getattr(original, "automatic_budget", None)
+                resource_name = getattr(original, "resource_name", None)
+
+                def execute(self):
+                    if state.get("requests", 0) >= max_requests:
+                        raise ScanLimited()
+                    # HTTP 재시도도 실제 전송마다 영상별 예산에 포함한다.
+                    state["requests"] = state.get("requests", 0) + 1
+                    save()
+                    try:
+                        return original.execute()
+                    except APIError:
+                        # LimitedClient의 사전 예산/circuit 거절은 전송이 아니다.
+                        state["requests"] -= 1
+                        save()
+                        raise
+
+            request = BoundedRequest()
         value = execute(request)
         fetched = True
         return value
@@ -125,6 +152,9 @@ def creator_comments(record, client, cache=None):
             save()
     except ScanPending:
         errors.append("source_scan_pending")
+    except ScanLimited:
+        errors.append("source_scan_limited")
+        save()
     except APIError as exc:
         if exc.reason in {
             "keyInvalid",

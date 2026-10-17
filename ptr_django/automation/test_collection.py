@@ -25,6 +25,7 @@ CAPABILITIES = {
     "automatic_ready": True,
     "advertiser_identity_version": VERSION,
     "refresh_feed_version": 1,
+    "paid_discovery_version": 1,
 }
 
 

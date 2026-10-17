@@ -1,6 +1,8 @@
-"""내부 총량 상한 없이 사용량을 기록하고 실제 YouTube 할당량 소진만 기억한다."""
+"""재시작에도 유지되는 일일 수집 예산과 제공자 bucket별 대기."""
 
+import os
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from automation.collector.research import APIError
 from automation.collector.research_store import utcnow
@@ -15,6 +17,19 @@ class AutomaticBudget:
 
     def bind_cache(self, cache):
         self.cache = cache
+        self.limits = {
+            "search": int(os.getenv("RESEARCH_YOUTUBE_DAILY_SEARCH_CALLS", "40")),
+            "other": int(os.getenv("RESEARCH_YOUTUBE_DAILY_OTHER_CALLS", "1000")),
+            "comments": int(os.getenv("RESEARCH_YOUTUBE_DAILY_COMMENT_CALLS", "200")),
+        }
+        if any(value < 0 for value in self.limits.values()):
+            raise ValueError("YouTube 일일 예산은 0 이상이어야 합니다.")
+        cache.db.execute(
+            "CREATE TABLE IF NOT EXISTS youtube_daily_usage ("
+            "day TEXT NOT NULL,bucket TEXT NOT NULL,calls INTEGER NOT NULL,"
+            "PRIMARY KEY(day,bucket))"
+        )
+        cache.db.commit()
         now = utcnow()
         deadline = now + timedelta(minutes=15)
         for bucket in ("search", "other"):
@@ -35,6 +50,49 @@ class AutomaticBudget:
     def check(self):
         self.heartbeat(self.stats)
 
+    def reserve(self, resource):
+        if self.cache is None:
+            return
+        local = utcnow().astimezone(ZoneInfo("America/Los_Angeles"))
+        day = local.date().isoformat()
+        reset = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        reset = reset.astimezone(ZoneInfo("UTC"))
+        buckets = ["search" if resource == "search" else "other"]
+        if resource in {"commentThreads", "comments"}:
+            buckets.append("comments")
+        db = self.cache.db
+        blocked = None
+        # 같은 저장소를 쓰는 모든 run/프로세스의 예약을 한 트랜잭션에서 차감한다.
+        # API 전송 전에 예약을 디스크에 확정한다. 저장소는 worker 주 스레드가 소유한다.
+        db.commit()
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            for bucket in buckets:
+                row = db.execute(
+                    "SELECT calls FROM youtube_daily_usage WHERE day=? AND bucket=?", (day, bucket)
+                ).fetchone()
+                if (row[0] if row else 0) >= self.limits[bucket]:
+                    blocked = bucket
+                    break
+            if blocked is None:
+                for bucket in buckets:
+                    db.execute(
+                        "INSERT INTO youtube_daily_usage VALUES (?,?,1) "
+                        "ON CONFLICT(day,bucket) DO UPDATE SET calls=calls+1",
+                        (day, bucket),
+                    )
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        if blocked:
+            self.cache.set(
+                "youtube-budget-pause:" + blocked,
+                {"reason": "budget_exhausted", "retry_at": reset.isoformat()},
+                expires=reset,
+            )
+            raise APIError("budget_exhausted", resource=resource)
+
     def before(self, resource, parameters):
         self.check()
         bucket = "search" if resource == "search" else "other"
@@ -48,6 +106,7 @@ class AutomaticBudget:
             and datetime.fromisoformat(circuit["retry_at"]) > utcnow()
         ):
             raise APIError("circuit_open", resource=resource)
+        self.reserve(resource)
         self.stats["api_calls"] += 1
         if resource != "search":
             metric = (

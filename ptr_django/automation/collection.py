@@ -79,6 +79,8 @@ def supports_automatic(body):
         and body["advertiser_identity_version"] == 2
         and type(body.get("refresh_feed_version")) is int
         and body["refresh_feed_version"] == 1
+        and type(body.get("paid_discovery_version")) is int
+        and body["paid_discovery_version"] == 1
     )
 
 
@@ -207,8 +209,9 @@ def claim(automatic_capabilities=None):
         return None
     job.options.update(version=VERSION, advertiser_identity_version=VERSION, refresh_feed_version=1)
     if job.kind == "automatic":
-        job.options["channel_discovery_version"] = 1
-        job.options["source_collection_version"] = 1
+        job.options.pop("channel_discovery_version", None)
+        job.options["paid_discovery_version"] = 1
+        job.options["source_collection_version"] = 2
         job.options["title_source_version"] = 1
     job.status, job.lease_token = "RUNNING", uuid.uuid4()
     job.lease_until = now + timedelta(seconds=LEASE_SECONDS)

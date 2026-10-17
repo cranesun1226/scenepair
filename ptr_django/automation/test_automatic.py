@@ -118,6 +118,7 @@ class AutomaticTests(TestCase):
             "automatic_ready": True,
             "advertiser_identity_version": VERSION,
             "refresh_feed_version": 1,
+            "paid_discovery_version": 1,
         }
 
     def test_canonical_supply_uses_receipt_identity_and_replay_does_not_add_supply(self):
@@ -883,7 +884,11 @@ class AutomaticTests(TestCase):
             schedule_if_due()
             schedule_if_due()
         self.assertEqual(CollectionJob.objects.filter(kind="automatic").count(), 2)
-        self.assertEqual(CollectionJob.objects.get(active_key=1).checkpoint, self.job.checkpoint)
+        current = CollectionJob.objects.get(active_key=1)
+        self.assertEqual(current.checkpoint, self.job.checkpoint)
+        self.assertEqual(current.options["paid_discovery_version"], 1)
+        self.assertEqual(current.options["source_collection_version"], 2)
+        self.assertNotIn("channel_discovery_version", current.options)
 
 
 class YouTubeSourceContractTests(TestCase):

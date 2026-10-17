@@ -212,7 +212,6 @@ def replay(case, index, directory):
             for name in (
                 "extend_window",
                 "schedule_refresh",
-                "collect_known_uploads",
                 "discover",
                 "refresh_step",
             )

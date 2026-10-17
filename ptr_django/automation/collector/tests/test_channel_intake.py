@@ -93,17 +93,18 @@ def test_search_retains_page_until_server_ack(tmp_path):
         assert cache.get("channel-search-state:v1")["pages"]["0"]["token"] == "next"
 
 
-def test_search_has_no_internal_daily_limit_even_after_restart(tmp_path):
-    with Store(tmp_path) as store:
-        _, budget, _ = setup(store)
-        for _ in range(1200):
-            budget.before("search", {})
+def test_search_budget_survives_restart_and_keeps_non_search_available(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCH_YOUTUBE_DAILY_SEARCH_CALLS", "2")
     with Store(tmp_path) as store:
         _, budget, _ = setup(store)
         budget.before("search", {"type": "channel"})
         budget.before("search", {"type": "video"})
+    with Store(tmp_path) as store:
+        _, budget, _ = setup(store)
+        with pytest.raises(APIError, match="budget_exhausted"):
+            budget.before("search", {"type": "video"})
         budget.before("videos", {"part": "snippet", "id": VIDEO})
-        assert budget.stats["api_calls"] == 3
+        assert budget.stats["api_calls"] == 1
 
 
 def test_daily_429_is_not_retried(tmp_path):

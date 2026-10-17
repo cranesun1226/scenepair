@@ -22,7 +22,7 @@ def independent_schedulers(monkeypatch):
     monkeypatch.setattr(
         "automation.collector.automatic_worker.needs_comment_probe", lambda *args: True
     )
-    for name in ("extend_window", "schedule_refresh", "collect_known_uploads", "refresh_step"):
+    for name in ("extend_window", "schedule_refresh", "refresh_step"):
         monkeypatch.setattr("automation.collector.automatic_worker." + name, lambda *args: "")
     monkeypatch.setattr(
         "automation.collector.automatic_worker.discover", lambda *args: "circuit_open"
@@ -297,6 +297,7 @@ def test_real_schedulers_keep_eight_llm_requests_while_youtube_is_blocked(tmp_pa
             Mock(status=403, reason="Forbidden"),
             json.dumps({"error": {"errors": [{"reason": "quotaExceeded"}]}}).encode(),
         )
+        client.commentThreads.return_value.list.return_value.execute.return_value = {"items": []}
         client.search.return_value.list.return_value.execute.side_effect = HttpError(
             Mock(status=429, reason="Too Many Requests", get=lambda *args: "0"), b"{}"
         )
@@ -314,8 +315,8 @@ def test_real_schedulers_keep_eight_llm_requests_while_youtube_is_blocked(tmp_pa
         )
         assert result[0] == "PARTIAL" and calls == 9
         assert budget.stats["analysis_peak_inflight"] == 8
-        assert cache.get("youtube-pause:other")["reason"] == "quotaExceeded"
+        assert cache.get("youtube-pause:other") is None
         assert cache.get("youtube-circuit:search")["diagnostics"]["http_status"] == 429
-        client.commentThreads.assert_not_called()
-        assert store.queue_totals(target["id"])[2] >= 9
+        assert client.commentThreads.return_value.list.return_value.execute.call_count == 9
+        assert store.queue_totals(target["id"])[1] == 0
         llm.client.close()

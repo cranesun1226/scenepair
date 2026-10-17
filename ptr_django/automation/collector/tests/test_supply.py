@@ -201,7 +201,7 @@ def new_run(store):
     return store.new_run(utcnow() - timedelta(days=90), utcnow(), store.directory / "exports")
 
 
-def test_persistent_three_sort_cursors_and_scope_fairness_without_watermark_narrowing(tmp_path):
+def test_two_lane_cursors_persist_across_runs_with_bounded_windows(tmp_path):
     client = empty_client()
     client.search.return_value.list.return_value.execute.return_value = {
         "items": [],
@@ -215,13 +215,13 @@ def test_persistent_three_sort_cursors_and_scope_fairness_without_watermark_narr
         )
         cache.set("watermark", {"covered_until": utcnow().isoformat()})
         extend_window(store, run, {"days": 90}, cache)
-        for _ in range(3):
+        for _ in range(2):
             discover(store, run, client, budget, lambda *args: None, {"days": 90}, cache)
         visited = [p for p in store.jobs(run["id"]) if p.get("visited_at")]
-        assert {p["scope"] for p in visited} == {"recent", "month", "archive"}
+        assert {p["scope"] for p in visited} == {"recent", "popular"}
         assert all(p["token"] == "second" for p in visited)
-        archive = next(p for p in visited if p["scope"] == "archive")
-        assert datetime.fromisoformat(archive["since"]) < utcnow() - timedelta(days=89)
+        archive = next(p for p in visited if p["scope"] == "popular")
+        assert datetime.fromisoformat(archive["since"]) < utcnow() - timedelta(days=29)
         another = new_run(store)
         extend_window(store, another, {"days": 90}, cache)
         assert store.job(another["id"], archive["key"])["token"] == "second"
@@ -230,10 +230,10 @@ def test_persistent_three_sort_cursors_and_scope_fairness_without_watermark_narr
         third = new_run(store)
         extend_window(store, third, {"days": 90}, cache)
         assert store.job(third["id"], archive["key"])["done"]
-        assert {p["order"] for p in store.jobs(third["id"])} == {"date", "relevance", "viewCount"}
+        assert {p["order"] for p in store.jobs(third["id"])} == {"date", "viewCount"}
 
 
-def test_ninety_day_boundary_and_language_all_and_deduplication(tmp_path):
+def test_direct_window_boundary_language_all_and_deduplication(tmp_path):
     client = empty_client()
     now = utcnow()
     ids = ["DAY089VIDEO", "DAY091VIDEO"]
@@ -250,21 +250,22 @@ def test_ninety_day_boundary_and_language_all_and_deduplication(tmp_path):
                 },
                 "paidProductPlacementDetails": {"hasPaidProductPlacement": True},
             }
-            for v, age in zip(ids, [89, 91], strict=True)
+            for v, age in zip(ids, [6, 31], strict=True)
         ]
     }
     with Store(tmp_path) as store:
         run, budget = new_run(store), AutomaticBudget(lambda *args: None)
-        for order in ("date", "relevance", "viewCount"):
+        for order in ("date", "viewCount"):
             store.save_job(
                 run["id"],
                 {
-                    "key": "scan:" + order,
-                    "since": run["since"],
+                    "key": "scan:paid-v1:" + order,
+                    "since": (now - timedelta(days=30)).isoformat(),
                     "until": run["until"],
+                    "max_pages": 3,
                     "order": order,
                     "language": "all",
-                    "scope": "archive",
+                    "scope": "recent" if order == "date" else "popular",
                     "done": False,
                 },
             )
@@ -276,7 +277,7 @@ def test_ninety_day_boundary_and_language_all_and_deduplication(tmp_path):
         assert all(
             "relevanceLanguage" not in call.kwargs
             and "q" not in call.kwargs
-            and "regionCode" not in call.kwargs
+            and call.kwargs["regionCode"] == "KR"
             for call in client.search.return_value.list.call_args_list
         )
 
@@ -317,11 +318,14 @@ def test_failed_latest_page_does_not_block_next_scope(tmp_path):
     ]
     with Store(tmp_path) as store:
         run, budget = new_run(store), AutomaticBudget(lambda *args: None)
-        for scope in ("recent", "month"):
+        for scope in ("recent", "popular"):
             store.save_job(
                 run["id"],
                 {
-                    "key": "scan:" + scope,
+                    "key": "scan:paid-v1:" + scope,
+                    "order": "date" if scope == "recent" else "viewCount",
+                    "language": "ko",
+                    "max_pages": 3,
                     "scope": scope,
                     "since": run["since"],
                     "until": run["until"],
@@ -330,7 +334,7 @@ def test_failed_latest_page_does_not_block_next_scope(tmp_path):
             )
         assert discover(store, run, client, budget, lambda *args: None) == "network_error"
         assert discover(store, run, client, budget, lambda *args: None) == ""
-        assert store.job(run["id"], "scan:month")["done"]
+        assert store.job(run["id"], "scan:paid-v1:popular")["done"]
 
 
 def test_independent_refresh_schedules_twice_in_unfinished_run_and_batches_fifty(
@@ -496,7 +500,7 @@ def test_complete_worker_interleaves_search_analysis_and_second_route_uses_cache
         assert sequence.index("automatic-results") < sequence.index(
             "search", sequence.index("search") + 1
         )
-        assert len(requests) == 1 and client.search.return_value.list.call_count >= 270
+        assert len(requests) == 1 and client.search.return_value.list.call_count == 2
 
 
 def test_raw_expiry_does_not_reset_dispatch_limit_or_keep_expired_outbox(tmp_path):
@@ -542,7 +546,12 @@ def test_raw_expiry_does_not_reset_dispatch_limit_or_keep_expired_outbox(tmp_pat
 
 @pytest.mark.parametrize(
     "reason,empty",
-    [("commentsDisabled", True), ("network_error", False), ("circuit_open", False), ("forbidden", False)],
+    [
+        ("commentsDisabled", True),
+        ("network_error", False),
+        ("circuit_open", False),
+        ("forbidden", False),
+    ],
 )
 def test_terminal_comment_empty_and_transient_cache_are_distinct(tmp_path, reason, empty):
     video = record()

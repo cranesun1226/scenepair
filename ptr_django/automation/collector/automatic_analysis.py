@@ -29,6 +29,7 @@ TRANSIENT_SOURCES = {
     "network_error",
     "temporary_api_error",
     "circuit_open",
+    "budget_exhausted",
 }
 
 
@@ -125,6 +126,12 @@ def cached_comments(record, cache, fetch, blocked_reason="", *, expanded=False, 
     )
     if pause:
         next_at = min(next_at, pause["retry_at"])
+    if "budget_exhausted" in errors:
+        pause = cache.get("youtube-budget-pause:other") or cache.get(
+            "youtube-budget-pause:comments"
+        )
+        if pause:
+            next_at = pause["retry_at"]
     value = {
         "sources": sources,
         "errors": errors,
