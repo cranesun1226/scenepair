@@ -41,6 +41,7 @@ class AutomaticCycleTests(TestCase):
             "automatic_ready": True,
             "advertiser_identity_version": 2,
             "refresh_feed_version": 1,
+            "paid_discovery_version": 1,
         }
 
     def post(self, operation, body):
@@ -57,6 +58,16 @@ class AutomaticCycleTests(TestCase):
         self.assertEqual(response.status_code, 200)
         result = response.json()
         return {"job_id": result["id"], "lease_token": result["lease_token"]}, result
+
+    def test_channel_first_worker_cannot_claim_selective_collection(self):
+        legacy = {k: v for k, v in self.caps.items() if k != "paid_discovery_version"}
+        self.assertEqual(self.post("claim", legacy).status_code, 204)
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status, "QUEUED")
+        lease, job = self.leased()
+        self.assertEqual(job["options"]["paid_discovery_version"], 1)
+        self.assertEqual(job["options"]["source_collection_version"], 2)
+        self.assertNotIn("channel_discovery_version", job["options"])
 
     @override_settings(ADVERTISER_AUTOMATIC_PUBLISH_ENABLED=True)
     def test_publication_status_uses_public_visibility_and_preserves_receipts(self):

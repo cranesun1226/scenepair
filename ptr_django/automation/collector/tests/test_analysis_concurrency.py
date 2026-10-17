@@ -19,7 +19,6 @@ def isolated_analysis(monkeypatch):
     for name in (
         "extend_window",
         "schedule_refresh",
-        "collect_known_uploads",
         "discover",
         "refresh_step",
     ):
@@ -266,7 +265,7 @@ def test_initial_backfill_keeps_acquiring_while_ready_results_are_published(
 
         def acquire(*args):
             acquired.append(len(published))
-            args[5].stats["discovery_steps"] = len(acquired)
+            args[3].stats["discovery_steps"] = len(acquired)
             assert len(acquired) < 500, "initial acquisition starved ready analysis"
             return ""
 
@@ -288,7 +287,7 @@ def test_initial_backfill_keeps_acquiring_while_ready_results_are_published(
             "synthetic", lambda _: None, httpx.Client(transport=httpx.MockTransport(handler))
         )
         monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
-        monkeypatch.setattr("automation.collector.automatic_worker.collect_candidates", acquire)
+        monkeypatch.setattr("automation.collector.automatic_worker.discover", acquire)
         remote = Mock()
         remote.post.side_effect = accept
         with pytest.raises(Interrupted):

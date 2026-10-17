@@ -21,24 +21,30 @@ def inherit_analysis(store, run, algorithm_version, progress=lambda: None):
             with db:
                 for sequence, key, payload in rows:
                     page = json.loads(payload)
+                    direct_scan = key.startswith("scan:paid-v1:")
                     if (
                         page.get("done")
                         or page.get("transferred_to")
                         or key.startswith("scan:")
+                        and not direct_scan
                         or not (
                             "records" in page
                             or page.get("outbox")
                             or page.get("pending_record")
                             or key.startswith("refresh:")
                             and page.get("ids")
+                            or direct_scan
                         )
                     ):
                         continue
                     # 충돌한 새 원문/영수증을 덮어쓰지 않는다. 같은 영상은 원장 지문으로 재사용한다.
                     target = key
                     if store.job(run["id"], key) is not None:
-                        prefix = "refresh:" if key.startswith("refresh:") else "analysis:"
-                        target = prefix + "inherited:" + source["id"] + ":" + key
+                        if direct_scan:
+                            target = key + ":inherited:" + source["id"]
+                        else:
+                            prefix = "refresh:" if key.startswith("refresh:") else "analysis:"
+                            target = prefix + "inherited:" + source["id"] + ":" + key
                     current = {**page, "key": target}
                     db.execute(
                         "INSERT INTO jobs VALUES (?,?,?)",
@@ -66,6 +72,18 @@ def inherit_analysis(store, run, algorithm_version, progress=lambda: None):
                         (json.dumps(page, ensure_ascii=False), source["id"], key),
                     )
                     store._index_job(source["id"], page)
+                    if (
+                        direct_scan
+                        and db.execute(
+                            "SELECT 1 FROM sqlite_master WHERE name='automatic_cache'"
+                        ).fetchone()
+                    ):
+                        # 새 run에서 같은 검색을 cache로 다시 복제하지 않는다.
+                        db.execute(
+                            "UPDATE automatic_cache SET payload=json_set(payload,'$.done',json('true')) "
+                            "WHERE key=?",
+                            ("discovery:" + key,),
+                        )
                     count += 1
             cursor = rows[-1][0]
     return count

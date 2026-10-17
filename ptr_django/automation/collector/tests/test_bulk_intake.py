@@ -81,7 +81,7 @@ def test_model_failure_does_not_wait_for_every_channel_to_be_collected(tmp_path,
         )
 
         def unavailable(self, *args):
-            assert store.get_run(run["id"])["uploads_intake"]["completed_channels"] == 1
+            assert "uploads_intake" not in store.get_run(run["id"])
             raise LLMError("llm_auth_failed")
 
         monkeypatch.setattr(ResearchLLM, "advertisers", unavailable)
@@ -95,7 +95,7 @@ def test_model_failure_does_not_wait_for_every_channel_to_be_collected(tmp_path,
             remote, job, store, api, AutomaticBudget(lambda *args: None), lambda *args: None
         ) == ("FAILED", "llm_auth_failed")
         assert not store.job(run["id"], "analysis:seed")["done"]
-        assert api.playlistItems.return_value.list.call_count == 1
+        assert api.playlistItems.return_value.list.call_count == 0
 
 
 def test_two_pages_cutoff_and_unpaid_filter_with_restart(tmp_path):

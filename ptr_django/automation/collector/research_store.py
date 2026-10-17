@@ -574,8 +574,11 @@ class Store:
                     "next_token",
                     "source_fetched_at",
                     "playlist_id",
+                    "date_cursor",
                 ):
                     job.pop(name, None)
+            if job.get("date_cursor", {}).get("fetched_at", stamp()) <= cutoff:
+                job.pop("date_cursor", None)
             if job != original:
                 self.save_job(run_id, job)
         for path, expires in self.connection.execute(

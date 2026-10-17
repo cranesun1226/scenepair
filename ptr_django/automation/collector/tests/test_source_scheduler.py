@@ -97,7 +97,6 @@ def test_worker_allocates_comments_before_intake_and_keeps_receipts_and_calls(
         "schedule_refresh",
         "discover",
         "refresh_step",
-        "search_channels",
     ):
         monkeypatch.setattr("automation.collector.automatic_worker." + name, lambda *args: "")
     with Store(tmp_path) as store:
@@ -136,7 +135,7 @@ def test_worker_allocates_comments_before_intake_and_keeps_receipts_and_calls(
                 events.append("intake")
             return ""
 
-        monkeypatch.setattr("automation.collector.automatic_worker.collect_candidates", acquire)
+        monkeypatch.setattr("automation.collector.automatic_worker.discover", acquire)
         llm, requests = model([raw()])
         monkeypatch.setattr("automation.collector.automatic_worker.ResearchLLM", lambda *args: llm)
         remote = Mock()

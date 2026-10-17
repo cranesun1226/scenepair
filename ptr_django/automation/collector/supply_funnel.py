@@ -37,6 +37,17 @@ def intake_reason(record, options):
         return "unavailable"
     if record.get("paid_promotion") is not True:
         return "paid_marker_unknown" if record.get("paid_promotion") is None else "not_paid"
+    if options.get("since"):
+        try:
+            published = datetime.fromisoformat(record["published_at"].replace("Z", "+00:00"))
+            if (
+                not datetime.fromisoformat(options["since"])
+                <= published
+                <= datetime.fromisoformat(options["until"])
+            ):
+                return "outside_window"
+        except (KeyError, TypeError, ValueError):
+            return "outside_window"
     if record.get("published_at") and datetime.fromisoformat(
         record["published_at"].replace("Z", "+00:00")
     ) < utcnow() - timedelta(days=options.get("days", 90)):

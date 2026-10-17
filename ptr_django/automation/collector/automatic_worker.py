@@ -26,16 +26,17 @@ from automation.collector.automatic_analysis import (
 )
 from automation.collector.automatic_backlog import inherit_analysis
 from automation.collector.automatic_batch import BatchQueue
-from automation.collector.automatic_discovery import discover, extend_window, resumable_reason
-from automation.collector.automatic_intake import collect_known_uploads
+from automation.collector.automatic_discovery import (
+    discover,
+    extend_window,
+    resumable_reason,
+    retire_broad_discovery,
+)
 from automation.collector.automatic_llm import CallOutcome, LLMError, ResearchLLM
 from automation.collector.automatic_refresh import refresh_step, schedule_refresh
-from automation.collector.automatic_uploads import uploads_step
 from automation.collector.automatic_usage import TOKEN_FIELDS, CallLedger, clean_measurement
 from automation.collector.candidate_recovery import schedule_recovery
-from automation.collector.channel_discovery import search_channels
-from automation.collector.channel_intake import collect_candidates
-from automation.collector.config import analysis_concurrency, uploads_steps
+from automation.collector.config import analysis_concurrency
 from automation.collector.publication_priority import PublicationPriority
 from automation.collector.relationship_sources import creator_comments
 from automation.collector.research import APIError
@@ -45,7 +46,7 @@ from automation.collector.supply_funnel import observe as observe_supply
 from automation.collector.supply_funnel import totals as funnel_totals
 from automation.youtube_advertiser_contract import VERSION
 
-RUN_VERSION = 4
+RUN_VERSION = 5
 CACHE_VERSION = 19
 
 
@@ -54,7 +55,6 @@ def needs_comment_probe(record, analyzed):
         not any(item["kind"] in {"PAID", "PROMOTION"} for item in analyzed["advertisers"])
         or bool(analyzed.get("diagnostics", {}).get("rejected_count"))
         or bool(re.search(r"댓글|comment", record.get("description", ""), re.I))
-        or int(fingerprint(record["video_id"])[:8], 16) % 10 == 0
         or bool(record.get("supplemental_sources"))
     )
 
@@ -235,8 +235,11 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         run.update(algorithm_version=CACHE_VERSION, automatic_version=RUN_VERSION)
         store.save_run(run)
         heartbeat(budget.stats, {"run_id": run["id"]})
-    if run.get("automatic_version", 1) not in {1, 2, 3, RUN_VERSION}:
+    if run.get("automatic_version", 1) not in {1, 2, 3, 4, RUN_VERSION}:
         raise LLMError("policy_changed")
+    # 판정 지문 버전이 같아도 새 탐색 상태는 이전 수집기가 재개하지 않게 한다.
+    run["automatic_version"] = RUN_VERSION
+    store.save_run(run)
     _upgrade_queue(store, run)
     inherit_analysis(store, run, CACHE_VERSION, budget.check)
     run["collection_options"] = {
@@ -244,6 +247,8 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
         for k, default in (("days", 90), ("target_language", "ko"), ("min_views", 0))
     }
     store.save_run(run)
+    if options.get("paid_discovery_version") == 1:
+        retire_broad_discovery(store, run)
     schedule_recovery(store, run, cache, CACHE_VERSION, options, budget.stats, budget.check)
     if options["min_views"] == 0 and not cache.get("below-views-requeued:v4"):
         for (payload,) in store.connection.execute("SELECT payload FROM videos"):
@@ -305,8 +310,6 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
 
     llm.observe = observe
     next_schedule = utcnow()
-    next_intake = utcnow()
-    next_candidates = utcnow()
     next_progress = utcnow()
     discovery_reason = ""
 
@@ -561,7 +564,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                         original_source, record, previous_completed, analyzed
                     )
                     persist_result(record, analyzed)
-                # 기본은 설명 먼저. 미식별·부분 실패·댓글 안내·10% 표본은 댓글을 확장한다.
+                # 설명에서 확인한 광고는 바로 접수하고 미식별·댓글 안내만 제한 보강한다.
                 probe = not source_first and (
                     source_pending or (not reused and needs_comment_probe(record, analyzed))
                 )
@@ -570,9 +573,10 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     sources, errors, source_retry_at = cached_comments(
                         record,
                         cache,
-                        lambda: creator_comments(record, client),
+                        lambda: creator_comments(record, client, cache, 4),
                         blocked,
                         expanded=True,
+                        source_version=3,
                     )
                 if "videoNotFound" in errors:
                     store.save_job(
@@ -879,15 +883,13 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             if utcnow() >= next_schedule:
                 cache.set("collector-protocol:v3", True, days=30)
                 cache.set("collector-protocol:v4", True, days=30)
-                if options.get("channel_discovery_version") != 1:
-                    extend_window(store, run, options, cache)
+                extend_window(store, run, options, cache)
                 next_schedule = utcnow() + timedelta(hours=1)
             if utcnow() >= next_progress:
                 _, analysis_pending, retrying = store.queue_totals(run["id"])
                 budget.stats.update(analysis_pending=analysis_pending, analysis_retrying=retrying)
                 save_source_usage()
                 next_progress = utcnow() + timedelta(seconds=30)
-            acquisition_progress = False
             youtube_pause = cache.get("youtube-pause:other")
             if youtube_pause:
                 discovery_reason = youtube_pause["reason"]
@@ -906,56 +908,12 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                 and store.sources_waiting(run["id"], prepared=True, excluded=excluded),
                 blocked=bool(youtube_pause),
             )
-            if (
-                acquisition_due
-                and options.get("channel_discovery_version") == 1
-                and utcnow() >= next_candidates
-            ):
-                before_intake = budget.stats.get("discovery_steps", 0)
-                before_completed = budget.stats.get("channel_seed_completed", 0)
-                candidate_reason = collect_candidates(
-                    store, run, remote, job, client, budget, cache, uploads_steps()
-                )
-                discovery_reason = candidate_reason or discovery_reason
-                acquisition_progress = (
-                    budget.stats.get("discovery_steps", 0) > before_intake
-                    or budget.stats.get("channel_seed_completed", 0) > before_completed
-                )
-                next_candidates = utcnow()
-            # 확보는 한 단계씩 교대한다. 진행 중인 LLM HTTP는 수집 완료를 기다리지 않는다.
-            if (
-                acquisition_due
-                and options.get("channel_discovery_version") != 1
-                and utcnow() >= next_intake
-            ):
-                intake_reason = collect_known_uploads(
-                    store, run, client, budget, cache, options["days"], uploads_step, 1
-                )
-                discovery_reason = intake_reason or discovery_reason
-                next_intake = utcnow() + (
-                    timedelta(minutes=15)
-                    if intake_reason or not run.get("uploads_intake", {}).get("pending_channels")
-                    else timedelta(seconds=5)
-                )
             steps_before = budget.stats.get("discovery_steps", 0)
-            initial_backfill = cache.get("channel-backfill-pending") is True
-            if (
-                not initial_backfill
-                and acquisition_due
-                and not acquisition_progress
-                and (concurrency == 1 or utcnow() >= next_discovery)
-            ):
+            if acquisition_due and (concurrency == 1 or utcnow() >= next_discovery):
+                # 기존 공개 자료 갱신은 신규 검색 예산과 분리해 계속 처리한다.
                 schedule_refresh(store, run, remote, job, cache)
-                reason = (
-                    (
-                        ""
-                        if initial_backfill
-                        else search_channels(store, run, client, budget, remote, job, cache)
-                    )
-                    if options.get("channel_discovery_version") == 1
-                    else discover(store, run, client, budget, heartbeat, options, cache)
-                )
                 other_reason = refresh_step(store, run, client, budget, cache)
+                reason = discover(store, run, client, budget, heartbeat, options, cache)
                 discovery_reason = reason or other_reason or discovery_reason
                 next_discovery = utcnow()
             # 초기 확보도 한 단계 뒤 분석에 실행 기회를 준다. 확보 완료를 기다리지 않고
@@ -1008,9 +966,6 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                     continue
                 if llm_blocked and concurrency == 1:
                     return "PARTIAL", pause["reason"]
-                if options.get("channel_discovery_version") == 1:
-                    time.sleep(0.2)
-                    continue
                 break
             records = page.get("records", [])
             index = page.get("index", 0)

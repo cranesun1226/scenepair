@@ -20,14 +20,15 @@ def acquisition_off(monkeypatch):
     for name in (
         "extend_window",
         "schedule_refresh",
-        "collect_known_uploads",
         "discover",
         "refresh_step",
     ):
         monkeypatch.setattr(automatic_worker, name, lambda *args: "")
 
 
-@pytest.mark.parametrize("reason", ["forbidden", "keyInvalid", "authError", "insufficientPermissions"])
+@pytest.mark.parametrize(
+    "reason", ["forbidden", "keyInvalid", "authError", "insufficientPermissions"]
+)
 def test_comment_forbidden_is_retryable_but_credentials_still_fail(tmp_path, monkeypatch, reason):
     from automation.collector import relationship_sources
     from automation.collector.research import APIError
@@ -346,14 +347,11 @@ def test_initial_channel_uploads_allow_analysis_before_search(tmp_path, monkeypa
             budget.stats["discovery_steps"] = budget.stats.get("discovery_steps", 0) + 1
         return ""
 
-    monkeypatch.setattr(automatic_worker, "collect_candidates", intake)
+    monkeypatch.setattr(automatic_worker, "discover", intake)
     for name in ("schedule_refresh", "refresh_step"):
         monkeypatch.setattr(
             automatic_worker, name, lambda *args, name=name: events.append(name) or ""
         )
-    monkeypatch.setattr(
-        automatic_worker, "search_channels", lambda *args: events.append("search") or ""
-    )
     monkeypatch.setattr(automatic_worker, "creator_comments", lambda *args: ([], []))
     llm, calls = model([raw()])
     monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)

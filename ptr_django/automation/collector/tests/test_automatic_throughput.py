@@ -7,7 +7,7 @@ import pytest
 from googleapiclient.errors import HttpError
 
 from automation.collector.automatic_discovery import discover as discover_step
-from automation.collector.automatic_discovery import extend_window
+from automation.collector.automatic_discovery import extend_window, retire_broad_discovery
 from automation.collector.automatic_limits import AutomaticBudget
 from automation.collector.automatic_llm import LLMError, ResearchLLM
 from automation.collector.automatic_refresh import refresh_step
@@ -22,11 +22,12 @@ from automation.collector.tests.test_automatic import record
 def separate_schedulers(monkeypatch):
     # These tests exercise legacy run migration/provider waits. New scheduler integration
     # and fairness are covered in test_supply.py with the complete worker.
-    for name in ("schedule_refresh", "uploads_step", "extend_window", "collect_known_uploads"):
+    for name in ("schedule_refresh", "extend_window"):
         monkeypatch.setattr("automation.collector.automatic_worker." + name, lambda *args: "")
 
 
 def discover(store, run, client, budget, heartbeat):
+    retire_broad_discovery(store, run)
     reason = refresh_step(store, run, client, budget, None)
     return discover_step(store, run, client, budget, heartbeat, {"days": 7}) or reason
 
@@ -43,7 +44,16 @@ def seed(store):
     run = store.new_run(now - timedelta(days=1), now, store.directory / "exports")
     store.save_job(
         run["id"],
-        {"key": "paid:first", "since": run["since"], "until": run["until"], "done": False},
+        {
+            "key": "scan:paid-v1:recent:test:ko:KR",
+            "since": run["since"],
+            "until": run["until"],
+            "done": False,
+            "scope": "recent",
+            "order": "date",
+            "language": "ko",
+            "max_pages": 3,
+        },
     )
     return run
 
@@ -324,12 +334,12 @@ def test_resuming_old_run_prioritizes_new_window_and_skips_expired_search(tmp_pa
         for _ in range(40):
             discover(store, run, client, budget, lambda *args: None)
         ranges = [c.kwargs for c in client.search.return_value.list.call_args_list]
-        assert len(ranges) >= 21
+        assert len(ranges) == 2
         assert ranges[0]["order"] in {"date", "relevance", "viewCount"}
         assert all(
             datetime.fromisoformat(p["publishedBefore"]) > now - timedelta(days=7) for p in ranges
         )
-        assert store.job(run["id"], "scan:paid:old")["expired_window"]
+        assert store.job(run["id"], "paid:old")["retired_discovery"]
 
 
 @pytest.mark.parametrize(
@@ -357,6 +367,10 @@ def test_crash_between_scan_creation_and_legacy_page_transition_is_recoverable(t
     client.search.return_value.list.return_value.execute.return_value = {"items": []}
     with Store(tmp_path) as store:
         run = seed(store)
+        for page in store.jobs(run["id"]):
+            page["done"] = True
+            store.save_job(run["id"], page)
+        store.save_job(run["id"], {"key": "paid:first", "done": False})
         store.save_job(
             run["id"],
             {"key": "scan:paid:first", "since": run["since"], "until": run["until"], "done": False},
@@ -384,7 +398,16 @@ def test_latest_details_requeue_completed_video_without_replacing_unknown_receip
         store.save_job(run["id"], {**page, "outbox": {"key": "unknown-receipt", "result": {}}})
         store.save_job(
             run["id"],
-            {"key": "scan:again", "since": run["since"], "until": run["until"], "done": False},
+            {
+                "key": "scan:paid-v1:popular:again:ko:KR",
+                "since": run["since"],
+                "until": run["until"],
+                "done": False,
+                "scope": "popular",
+                "order": "viewCount",
+                "language": "ko",
+                "max_pages": 5,
+            },
         )
         discover(store, run, client, AutomaticBudget(lambda *args: None), lambda *args: None)
         page = next(p for p in store.jobs(run["id"]) if p["key"].startswith("analysis:"))
@@ -478,7 +501,7 @@ def test_long_analysis_collects_new_window_without_waiting_for_entire_backlog(
 
     def relations(self, value):
         calls.append(value["video_id"])
-        now[0] += timedelta(hours=2)
+        now[0] += timedelta(hours=7)
         return {"advertisers": [], "diagnostics": {}}
 
     monkeypatch.setattr(ResearchLLM, "advertisers", relations)
@@ -585,7 +608,10 @@ def test_reclaim_preserves_provider_wait_and_resumes_after_deadline(
         assert len(external) == 2
 
 
-def test_new_checkpoint_version_is_durable_before_discovery_failure(tmp_path, monkeypatch):
+@pytest.mark.parametrize("old_version", [1, 4])
+def test_new_checkpoint_version_is_durable_before_discovery_failure(
+    tmp_path, monkeypatch, old_version
+):
     from automation.collector import automatic_worker
 
     monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
@@ -593,7 +619,8 @@ def test_new_checkpoint_version_is_durable_before_discovery_failure(tmp_path, mo
     monkeypatch.setattr(automatic_worker, "discover", Mock(side_effect=APIError("invalid_api_key")))
     with Store(tmp_path) as store:
         run = seed(store)
-        run["automatic_version"] = 1
+        run["automatic_version"] = old_version
+        run["algorithm_version"] = automatic_worker.CACHE_VERSION
         store.save_run(run)
         job = {
             "id": "job",
@@ -605,8 +632,8 @@ def test_new_checkpoint_version_is_durable_before_discovery_failure(tmp_path, mo
             run_automatic(
                 Mock(), job, store, api(), AutomaticBudget(lambda *args: None), lambda *args: None
             )
-        assert store.get_run(run["id"])["automatic_version"] == 4
-        run["automatic_version"] = 5
+        assert store.get_run(run["id"])["automatic_version"] == automatic_worker.RUN_VERSION
+        run["automatic_version"] = automatic_worker.RUN_VERSION + 1
         store.save_run(run)
         with pytest.raises(LLMError, match="policy_changed"):
             run_automatic(
@@ -666,10 +693,16 @@ def test_expired_window_drains_buffered_ids_without_searching_old_pages(tmp_path
             == ""
         )
         client.search.assert_not_called()
-        assert store.job(run["id"], "analysis:ABCDEFGHIJK")["done"] is False
+        assert (
+            next(p for p in store.jobs(run["id"]) if p["key"].startswith("refresh:buffered:"))[
+                "done"
+            ]
+            is False
+        )
         scan = store.job(run["id"], "scan:paid:old")
-        assert scan["done"] and scan["expired_window"]
-        assert "ids" not in scan
+        assert scan["done"] and scan["retired_discovery"]
+        assert scan["ids"] == ["ABCDEFGHIJK"]
+        assert scan["next_token"] == "next"
 
 
 @pytest.mark.parametrize(("status", "text"), [("incomplete", "{}"), ("completed", "invalid json")])

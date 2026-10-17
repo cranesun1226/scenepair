@@ -177,8 +177,8 @@ def schedule_if_due():
         "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
         "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,
         "title_source_version": 1,
-        "channel_discovery_version": 1,
-        "source_collection_version": 1,
+        "paid_discovery_version": 1,
+        "source_collection_version": 2,
     }
     CollectionJob.objects.create(
         requested_by=actor, kind="automatic", options=options, checkpoint=checkpoint

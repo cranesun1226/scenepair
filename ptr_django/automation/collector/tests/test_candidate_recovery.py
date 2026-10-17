@@ -87,14 +87,14 @@ def test_language_all_reaches_known_channel_uploads_and_exclusions_are_counted(t
         )
 
 
-def test_backfill_rescans_due_completion_and_keeps_pending_cursor(tmp_path, monkeypatch):
+def test_new_generation_keeps_completed_history_and_pending_cursor(tmp_path, monkeypatch):
     now = utcnow()
     monkeypatch.setattr("automation.collector.automatic_discovery.utcnow", lambda: now)
     with Store(tmp_path) as store:
         cache = AutomaticCache(store)
         run = store.new_run(now - timedelta(days=7), now, tmp_path / "exports")
         extend_window(store, run, {"days": 7}, cache)
-        old = next(p for p in store.jobs(run["id"], "scan:") if p["scope"] == "month")
+        old = next(p for p in store.jobs(run["id"], "scan:") if p["scope"] == "popular")
         old.update(done=True)
         save_scan(store, run, old, cache)
         pending = next(p for p in store.jobs(run["id"], "scan:") if p["scope"] == "recent")
@@ -103,33 +103,30 @@ def test_backfill_rescans_due_completion_and_keeps_pending_cursor(tmp_path, monk
         now += timedelta(hours=25)
         extend_window(store, run, {"days": 7}, cache)
         resumed = store.job(run["id"], old["key"])
-        assert not resumed["done"] and resumed["rescan"]
+        assert resumed["done"]
+        assert len(store.jobs(run["id"], "scan:")) == 4
         assert store.job(run["id"], pending["key"])["ids"] == ["ABCDEFGHIJK"]
         assert store.job(run["id"], pending["key"])["token"] == "keep"
 
 
-def test_same_generation_extends_completed_today_without_resetting_active_page(
-    tmp_path, monkeypatch
-):
+def test_same_generation_keeps_immutable_window_and_completion(tmp_path, monkeypatch):
     now = utcnow().replace(hour=1)
     monkeypatch.setattr("automation.collector.automatic_discovery.utcnow", lambda: now)
     with Store(tmp_path) as store:
         run = store.new_run(now, now, tmp_path / "exports")
         extend_window(store, run, {"days": 7})
-        today = next(
-            p for p in store.jobs(run["id"], "scan:") if p["since"][:10] == now.isoformat()[:10]
-        )
+        today = next(p for p in store.jobs(run["id"], "scan:") if p["scope"] == "recent")
         today["done"] = True
         save_scan(store, run, today)
         now += timedelta(hours=1)
         extend_window(store, run, {"days": 7})
         extended = store.job(run["id"], today["key"])
-        assert not extended["done"] and extended["until"] == now.isoformat()
+        assert extended["done"] and extended["until"] == today["until"]
         assert extended["since"] < today["until"]
 
 
-def test_three_search_orders_reuse_details_without_extending_source_age(tmp_path):
-    video = record()
+def test_two_search_lanes_reuse_details_without_extending_source_age(tmp_path):
+    video = {**record(), "published_at": utcnow().isoformat()}
     client = Mock()
     client.search().list().execute.return_value = {
         "items": [{"id": {"videoId": video["video_id"]}}]
@@ -137,14 +134,16 @@ def test_three_search_orders_reuse_details_without_extending_source_age(tmp_path
     with Store(tmp_path) as store:
         store.save_video(video)
         run = store.new_run(utcnow() - timedelta(days=7), utcnow(), tmp_path / "exports")
-        for order in ("date", "relevance", "viewCount"):
+        for order in ("date", "viewCount"):
             store.save_job(
                 run["id"],
                 dict(
-                    key="scan:" + order,
+                    key="scan:paid-v1:" + order,
                     since=run["since"],
                     until=run["until"],
-                    scope="month",
+                    scope="recent" if order == "date" else "popular",
+                    language="ko",
+                    max_pages=3,
                     order=order,
                     done=False,
                 ),
@@ -154,7 +153,7 @@ def test_three_search_orders_reuse_details_without_extending_source_age(tmp_path
             discover(store, run, client, budget, lambda *args: None, {"days": 7})
         client.videos.assert_not_called()
         assert store.video(video["video_id"])["fetched_at"] == video["fetched_at"]
-        assert budget.stats["detail_cache_hits"] == 3
+        assert budget.stats["detail_cache_hits"] == 2
         assert len(list(store.jobs(run["id"], "analysis:"))) == 1
 
 
@@ -359,7 +358,6 @@ def test_completed_analysis_only_retries_pending_comments_without_paying_again(
     for name in (
         "extend_window",
         "schedule_refresh",
-        "collect_known_uploads",
         "discover",
         "refresh_step",
     ):
@@ -402,6 +400,4 @@ def test_completed_analysis_only_retries_pending_comments_without_paying_again(
         assert len(calls) == ledger.totals()["llm_calls"] == 1
         sent = remote.post.call_args.args[1]["result"]
         assert sent["advertisers"] == initial["advertisers"]
-        assert sent["diagnostics"]["comments"]["scope"] == (
-            "expanded" if pending else "reused"
-        )
+        assert sent["diagnostics"]["comments"]["scope"] == ("expanded" if pending else "reused")

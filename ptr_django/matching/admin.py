@@ -33,6 +33,8 @@ from .models import (
     ChannelAudienceSlice,
     ChatArchive,
     ChatPin,
+    ChatSession,
+    ChatSessionMember,
     CollaborationPrice,
     CollaborationProfile,
     CompanyDirectoryEntry,
@@ -917,6 +919,22 @@ class MessageAdmin(ProtectedAdmin):
             exclude=request.user,
             text="포투런이 협업 대화에 새 안내를 남겼습니다.",
         )
+
+
+@admin.register(ChatSession)
+class ChatSessionAdmin(ReadOnlyAdmin):
+    list_display = ["id", "first", "second", "created_at"]
+    search_fields = ["=id", "first__username", "second__username"]
+    list_select_related = ["first", "second"]
+    date_hierarchy = "created_at"
+
+
+@admin.register(ChatSessionMember)
+class ChatSessionMemberAdmin(ReadOnlyAdmin):
+    list_display = ["session", "user", "last_read_id", "archived"]
+    list_filter = ["archived"]
+    search_fields = ["=session__id", "user__username"]
+    list_select_related = ["session", "user"]
 
 
 @admin.register(ChatPin)
