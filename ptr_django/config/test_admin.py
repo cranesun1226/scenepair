@@ -41,6 +41,8 @@ from matching.models import (
     Brief,
     BusinessAccount,
     ChatArchive,
+    ChatSession,
+    ChatSessionMember,
     CollaborationPrice,
     CollaborationProfile,
     MatchOffer,
@@ -133,9 +135,9 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
             Notification.objects.filter(user=self.business_user, target="profile").exists()
         )
 
-    def test_prices_and_personal_archives_are_viewable_but_immutable_for_operator_roles(self):
+    def test_prices_and_chat_state_are_viewable_but_immutable_for_operator_roles(self):
         sync_operator_roles(using="default")
-        for model in (CollaborationPrice, ChatArchive):
+        for model in (CollaborationPrice, ChatArchive, ChatSession, ChatSessionMember):
             handler = admin.site._registry[model]
             for group in [OPERATIONS_MANAGER, OPERATIONS_VIEWER]:
                 user = get_user_model().objects.create_user(
@@ -148,6 +150,33 @@ class AdminCoverageTests(AdminFixtureMixin, TestCase):
                 self.assertFalse(handler.has_add_permission(request))
                 self.assertFalse(handler.has_change_permission(request))
                 self.assertFalse(handler.has_delete_permission(request))
+
+    def test_chat_admin_supports_lookup_but_rejects_even_superuser_writes(self):
+        first, second = sorted([self.business_user, self.creator_user], key=lambda user: user.pk)
+        session = ChatSession.objects.create(first=first, second=second)
+        member = ChatSessionMember.objects.create(
+            session=session, user=first, last_read_id=42, archived=True
+        )
+        client = Client()
+        force_admin_login(client, self.operator)
+        for obj in (session, member):
+            with self.subTest(model=obj._meta.label):
+                model = type(obj)
+                prefix = f"admin:matching_{obj._meta.model_name}"
+                before = model.objects.filter(pk=obj.pk).values().get()
+                for query in (first.username, str(session.pk)):
+                    response = client.get(reverse(f"{prefix}_changelist"), {"q": query})
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(list(response.context["cl"].queryset), [obj])
+                detail_url = reverse(f"{prefix}_change", args=[obj.pk])
+                self.assertEqual(client.get(detail_url).status_code, 200)
+                for url in (
+                    reverse(f"{prefix}_add"),
+                    detail_url,
+                    reverse(f"{prefix}_delete", args=[obj.pk]),
+                ):
+                    self.assertEqual(client.post(url, {"post": "yes"}).status_code, 403)
+                self.assertEqual(model.objects.filter(pk=obj.pk).values().get(), before)
 
     def test_every_service_model_is_registered(self):
         service_models = [
