@@ -59,6 +59,24 @@ def needs_comment_probe(record, analyzed):
     )
 
 
+def priority_intake(store, run, client, budget, heartbeat, options, cache, remote, job):
+    reason = discover(store, run, client, budget, heartbeat, options, cache)
+    pending = any(
+        not p["done"]
+        and (
+            p.get("ids")
+            or not p.get("retry_at")
+            or datetime.fromisoformat(p["retry_at"]) <= utcnow()
+        )
+        for p in store.jobs(run["id"], "scan:paid-v1:")
+    )
+    if not pending and (not hasattr(budget, "allowance") or budget.allowance("videos", "refresh")):
+        schedule_refresh(store, run, remote, job, cache)
+        maintenance = refresh_step(store, run, client, budget, cache)
+        reason = reason or maintenance
+    return reason
+
+
 class AutomaticCache:
     def __init__(self, store):
         self.store = store
@@ -271,6 +289,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             store.save_job(run["id"], {"key": key, "records": [record], "index": 0, "done": False})
         cache.set("below-views-requeued:v4", True, days=3650)
     credentials = {"job_id": job["id"], "lease_token": job["lease_token"]}
+    budget.request_run_id = run["id"]
     budget.stats.update(llm_calls=0, llm_search_calls=0, completed=0, held=0, analysis_failed=0)
 
     def reserve(search):
@@ -910,11 +929,10 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             )
             steps_before = budget.stats.get("discovery_steps", 0)
             if acquisition_due and (concurrency == 1 or utcnow() >= next_discovery):
-                # 기존 공개 자료 갱신은 신규 검색 예산과 분리해 계속 처리한다.
-                schedule_refresh(store, run, remote, job, cache)
-                other_reason = refresh_step(store, run, client, budget, cache)
-                reason = discover(store, run, client, budget, heartbeat, options, cache)
-                discovery_reason = reason or other_reason or discovery_reason
+                reason = priority_intake(
+                    store, run, client, budget, heartbeat, options, cache, remote, job
+                )
+                discovery_reason = reason or discovery_reason
                 next_discovery = utcnow()
             # 초기 확보도 한 단계 뒤 분석에 실행 기회를 준다. 확보 완료를 기다리지 않고
             # 준비된 원문을 분석·접수하며 진행 중인 HTTP/Batch 결과도 계속 회수한다.

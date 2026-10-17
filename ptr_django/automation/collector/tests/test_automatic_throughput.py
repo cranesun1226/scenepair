@@ -467,7 +467,15 @@ def test_temporary_provider_error_is_a_server_accepted_resumable_reason(tmp_path
             client.videos.return_value.list.return_value.execute.side_effect = APIError(
                 "temporary_api_error"
             )
-            store.save_job(run["id"], {"key": "refresh:0", "ids": ["ABCDEFGHIJK"], "done": False})
+            store.save_job(
+                run["id"],
+                {
+                    "key": "refresh:0",
+                    "ids": ["ABCDEFGHIJK"],
+                    "public_validation": True,
+                    "done": False,
+                },
+            )
         assert (
             discover(store, run, client, AutomaticBudget(lambda *args: None), lambda *args: None)
             == "network_error"
@@ -480,7 +488,10 @@ def test_invalid_key_during_refresh_is_failed_instead_of_retrying_every_five_min
     client.videos.return_value.list.return_value.execute.side_effect = APIError("keyInvalid")
     with Store(tmp_path) as store:
         run = seed(store)
-        store.save_job(run["id"], {"key": "refresh:0", "ids": ["ABCDEFGHIJK"], "done": False})
+        store.save_job(
+            run["id"],
+            {"key": "refresh:0", "ids": ["ABCDEFGHIJK"], "public_validation": True, "done": False},
+        )
         with pytest.raises(APIError, match="keyInvalid"):
             discover(store, run, client, AutomaticBudget(lambda *args: None), lambda *args: None)
 
@@ -549,7 +560,10 @@ def test_search_quota_cannot_hide_authentication_failure_in_refresh(tmp_path):
     client.videos.return_value.list.return_value.execute.side_effect = APIError("authError")
     with Store(tmp_path) as store:
         run = seed(store)
-        store.save_job(run["id"], {"key": "refresh:0", "ids": ["ABCDEFGHIJK"], "done": False})
+        store.save_job(
+            run["id"],
+            {"key": "refresh:0", "ids": ["ABCDEFGHIJK"], "public_validation": True, "done": False},
+        )
         with pytest.raises(APIError, match="authError"):
             discover(store, run, client, AutomaticBudget(lambda *args: None), lambda *args: None)
 
@@ -660,7 +674,10 @@ def test_existing_refresh_gets_details_before_new_discovery_quota(tmp_path):
     }
     with Store(tmp_path) as store:
         run = seed(store)
-        store.save_job(run["id"], {"key": "refresh:0", "ids": ["OLDVIDEO123"], "done": False})
+        store.save_job(
+            run["id"],
+            {"key": "refresh:0", "ids": ["OLDVIDEO123"], "public_validation": True, "done": False},
+        )
         assert (
             discover(store, run, client, AutomaticBudget(lambda *args: None), lambda *args: None)
             == "quotaExceeded"
@@ -697,7 +714,7 @@ def test_expired_window_drains_buffered_ids_without_searching_old_pages(tmp_path
             next(p for p in store.jobs(run["id"]) if p["key"].startswith("refresh:buffered:"))[
                 "done"
             ]
-            is False
+            is True
         )
         scan = store.job(run["id"], "scan:paid:old")
         assert scan["done"] and scan["retired_discovery"]

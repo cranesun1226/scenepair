@@ -169,8 +169,16 @@ class LimitedClient:
                         resource_name = name
 
                         def execute(self):
-                            budget.before(name, parameters)
-                            return request.execute()
+                            request_id = budget.before(name, parameters)
+                            try:
+                                value = request.execute()
+                            except Exception as exc:
+                                if hasattr(budget, "finish_request"):
+                                    budget.finish_request(request_id, exc)
+                                raise
+                            if hasattr(budget, "finish_request"):
+                                budget.finish_request(request_id)
+                            return value
 
                     return Request()
 

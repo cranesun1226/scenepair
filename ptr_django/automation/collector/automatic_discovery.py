@@ -8,6 +8,7 @@ from automation.collector.research import APIError, execute
 from automation.collector.research_store import utcnow
 from automation.collector.source_details import cached_details
 from automation.collector.supply_funnel import record_intake
+from automation.collector.youtube_requests import purpose
 
 SCAN_PREFIX = "scan:paid-v1:"
 LANES = (("recent", "date", 7, 6, 3), ("popular", "viewCount", 30, 12, 5))
@@ -278,7 +279,8 @@ def discover(store, run, client, budget, heartbeat, options=None, cache=None):
                 params["relevanceLanguage"] = scan["language"]
             if scan.get("token"):
                 params["pageToken"] = scan["token"]
-            response = execute(client.search().list(**params))
+            with purpose(budget, "paid_" + scan["scope"], run["id"]):
+                response = execute(client.search().list(**params))
             scan["ids"] = list(
                 dict.fromkeys(
                     item["id"]["videoId"]
@@ -290,11 +292,12 @@ def discover(store, run, client, budget, heartbeat, options=None, cache=None):
             scan["source_fetched_at"] = utcnow().isoformat()
             save_scan(store, run, scan, cache)
         previous_ids = {video_id for video_id in scan["ids"] if store.video(video_id)}
-        records = (
-            cached_details(store, client, scan["ids"], [scan["key"]], budget.stats)
-            if scan["ids"]
-            else []
-        )
+        with purpose(budget, "paid_" + scan["scope"], run["id"]):
+            records = (
+                cached_details(store, client, scan["ids"], [scan["key"]], budget.stats)
+                if scan["ids"]
+                else []
+            )
         counter = "search_new_ids_" + order
         budget.stats[counter] = budget.stats.get(counter, 0) + len(set(scan["ids"]) - previous_ids)
         record_intake(

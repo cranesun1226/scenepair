@@ -175,6 +175,35 @@ class AutomaticCycleTests(TestCase):
         self.assertEqual(response.json(), {"video_ids": ["ABCDEFGHIJK"], "next_cursor": ""})
         self.assertEqual(self.post("refresh-videos", {**lease, "cursor": "bad"}).status_code, 409)
 
+    def test_selective_refresh_excludes_old_and_rejected_but_recovers_expiring_ads(self):
+        lease, _ = self.leased()
+        for video_id, age in (("RECENT00001", 2), ("OLDVIDEO001", 90)):
+            body = self.payload(video_id)
+            body["result"]["record"]["published_on"] = (
+                timezone.localdate() - timedelta(days=age)
+            ).isoformat()
+            self.assertEqual(self.post("automatic-results", {**lease, **body}).status_code, 200)
+        rejected = self.payload("NOTPAID0001")
+        rejected["result"]["record"]["paid_promotion"] = False
+        rejected["result"]["advertisers"] = []
+        self.assertEqual(self.post("automatic-results", {**lease, **rejected}).status_code, 200)
+
+        def selected():
+            response = self.post("refresh-videos", {**lease, "selection_version": 2})
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json()["selection_version"], 2)
+            return response.json()["video_ids"]
+
+        self.assertEqual(selected(), ["RECENT00001"])
+        old = AutomaticEvidence.objects.filter(candidate__video_id="OLDVIDEO001")
+        old.update(expires_at=timezone.now() + timedelta(days=2))
+        self.assertEqual(set(selected()), {"RECENT00001", "OLDVIDEO001"})
+        old.update(expires_at=timezone.now() - timedelta(days=1), active=False)
+        self.assertIn("OLDVIDEO001", selected())
+        old.update(expires_at=timezone.now() - timedelta(days=8))
+        self.assertNotIn("OLDVIDEO001", selected())
+        self.assertEqual(CollectionBatch.objects.count(), 3)
+
     def test_partial_checkpoint_survives_fast_rescheduling(self):
         import uuid
 

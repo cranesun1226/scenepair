@@ -344,12 +344,18 @@ def test_independent_refresh_schedules_twice_in_unfinished_run_and_batches_fifty
 
     now = [utcnow()]
     monkeypatch.setattr(automatic_refresh, "utcnow", lambda: now[0])
+    monkeypatch.setattr("automation.collector.automatic_worker.utcnow", lambda: now[0])
+    monkeypatch.setattr("automation.collector.research_store.utcnow", lambda: now[0])
     with Store(tmp_path) as store:
         cache, run = AutomaticCache(store), new_run(store)
         video = {**record(), "fetched_at": (now[0] - timedelta(days=2)).isoformat()}
         store.save_video(video)
         remote = Mock()
-        remote.post.return_value = {"video_ids": [video["video_id"]], "next_cursor": ""}
+        remote.post.return_value = {
+            "selection_version": 2,
+            "video_ids": [video["video_id"]],
+            "next_cursor": "",
+        }
         job = {"id": "job", "lease_token": "lease", "options": {"refresh_feed_version": 1}}
         schedule_refresh(store, run, remote, job, cache)
         schedule_refresh(store, run, remote, job, cache)
@@ -367,9 +373,13 @@ def test_refresh_cursors_follow_server_collation_and_reject_cycles(tmp_path, cyc
     first, second, final = "aaaaaaaaaaa", "BBBBBBBBBBB", "CCCCCCCCCCC"
     remote = Mock()
     remote.post.side_effect = [
-        {"video_ids": [first], "next_cursor": first},
-        {"video_ids": [second], "next_cursor": second},
-        {"video_ids": [first if cycle else final], "next_cursor": first if cycle else ""},
+        {"selection_version": 2, "video_ids": [first], "next_cursor": first},
+        {"selection_version": 2, "video_ids": [second], "next_cursor": second},
+        {
+            "selection_version": 2,
+            "video_ids": [first if cycle else final],
+            "next_cursor": first if cycle else "",
+        },
     ]
     job = {"id": "job", "lease_token": "lease", "options": {"refresh_feed_version": 1}}
     with Store(tmp_path) as store:

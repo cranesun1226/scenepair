@@ -4,6 +4,7 @@ import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from automation.collector import youtube_requests
 from automation.collector.research import APIError
 from automation.collector.research_store import utcnow
 
@@ -30,6 +31,7 @@ class AutomaticBudget:
             "PRIMARY KEY(day,bucket))"
         )
         cache.db.commit()
+        youtube_requests.initialize(cache.db)
         now = utcnow()
         deadline = now + timedelta(minutes=15)
         for bucket in ("search", "other"):
@@ -50,7 +52,40 @@ class AutomaticBudget:
     def check(self):
         self.heartbeat(self.stats)
 
-    def reserve(self, resource):
+    def allowance(self, resource, route=None):
+        """Maintenance cannot consume the remaining search/detail retry reserve."""
+        if self.cache is None:
+            return True
+        local = utcnow().astimezone(ZoneInfo("America/Los_Angeles"))
+        used = dict(
+            self.cache.db.execute(
+                "SELECT bucket,calls FROM youtube_daily_usage WHERE day=?",
+                (local.date().isoformat(),),
+            )
+        )
+        route = route or getattr(self, "request_purpose", "other")
+        if resource != "search" and (
+            route == "refresh" or resource in {"comments", "commentThreads"}
+        ):
+            pending = 0
+            run_id = getattr(self, "request_run_id", "")
+            if run_id:
+                pending = self.cache.db.execute(
+                    "SELECT count(*) FROM jobs WHERE run_id=? AND key>=? AND key<? "
+                    "AND json_extract(payload,'$.done')=0 AND json_array_length(payload,'$.ids')>0",
+                    (run_id, "scan:paid-v1:", "scan:paid-v1:\uffff"),
+                ).fetchone()[0]
+            reserved = min(
+                self.limits["other"],
+                3 * (max(0, self.limits["search"] - used.get("search", 0)) + pending),
+            )
+            if used.get("other", 0) >= self.limits["other"] - reserved:
+                return False
+        if route == "refresh" and used.get("refresh", 0) >= min(100, self.limits["other"] // 10):
+            return False
+        return True
+
+    def reserve(self, resource, parameters=None):
         if self.cache is None:
             return
         local = utcnow().astimezone(ZoneInfo("America/Los_Angeles"))
@@ -60,6 +95,10 @@ class AutomaticBudget:
         buckets = ["search" if resource == "search" else "other"]
         if resource in {"commentThreads", "comments"}:
             buckets.append("comments")
+        route = getattr(self, "request_purpose", "other")
+        if route == "refresh":
+            buckets.append("refresh")
+        limits = {**self.limits, "refresh": min(100, self.limits["other"] // 10)}
         db = self.cache.db
         blocked = None
         # 같은 저장소를 쓰는 모든 run/프로세스의 예약을 한 트랜잭션에서 차감한다.
@@ -67,11 +106,15 @@ class AutomaticBudget:
         db.commit()
         db.execute("BEGIN IMMEDIATE")
         try:
+            if not self.allowance(resource):
+                blocked = "refresh" if route == "refresh" else "maintenance"
             for bucket in buckets:
+                if blocked:
+                    break
                 row = db.execute(
                     "SELECT calls FROM youtube_daily_usage WHERE day=? AND bucket=?", (day, bucket)
                 ).fetchone()
-                if (row[0] if row else 0) >= self.limits[bucket]:
+                if (row[0] if row else 0) >= limits[bucket]:
                     blocked = bucket
                     break
             if blocked is None:
@@ -81,6 +124,18 @@ class AutomaticBudget:
                         "ON CONFLICT(day,bucket) DO UPDATE SET calls=calls+1",
                         (day, bucket),
                     )
+                request_id = youtube_requests.start(
+                    db,
+                    day,
+                    resource,
+                    route
+                    if route != "other"
+                    else "comments"
+                    if resource in {"comments", "commentThreads"}
+                    else "other",
+                    getattr(self, "request_run_id", ""),
+                    parameters or {},
+                )
             db.commit()
         except BaseException:
             db.rollback()
@@ -92,6 +147,11 @@ class AutomaticBudget:
                 expires=reset,
             )
             raise APIError("budget_exhausted", resource=resource)
+        return request_id
+
+    def finish_request(self, request_id, error=None):
+        if self.cache:
+            youtube_requests.finish(self.cache.db, request_id, error)
 
     def before(self, resource, parameters):
         self.check()
@@ -106,7 +166,7 @@ class AutomaticBudget:
             and datetime.fromisoformat(circuit["retry_at"]) > utcnow()
         ):
             raise APIError("circuit_open", resource=resource)
-        self.reserve(resource)
+        request_id = self.reserve(resource, parameters)
         self.stats["api_calls"] += 1
         if resource != "search":
             metric = (
@@ -120,6 +180,7 @@ class AutomaticBudget:
         if resource == "videos" and "snippet" in parameters.get("part", ""):
             self.ids.update(filter(None, parameters.get("id", "").split(",")))
             self.stats["videos"] = len(self.ids)
+        return request_id
 
     def succeeded(self, resource):
         if self.cache:
