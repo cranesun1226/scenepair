@@ -19,7 +19,7 @@ scripts/production deploy
 
 환경 파일은 기존 비밀값을 유지하며 필요한 키만 갱신하고 권한 600으로 보관한다. 공개 URL은 `PUBLIC_SITE_URL=INFLUENCER_SITE_URL=https://porturun.com`, `ADVERTISER_SITE_URL=https://advertiser.porturun.com`이다. 환경 변경은 정상 재배포로 반영한다. 암호화·서명 키 교체는 저장된 데이터와 별도로 계획한다.
 
-운영 환경 파일은 Compose 치환 입력이며 컨테이너에 통째로 주입하지 않는다. Django·worker는 [릴리스 Compose](../compose.release.yml)에 명시한 설정만 받으며 수집기 전용 `RESEARCH_OPENAI_API_KEY`·`YOUTUBE_API_KEY`는 수집기에만 전달한다. 검수에는 별도 `VIDEO_REVIEW_OPENAI_API_KEY`를 등록하고 `VIDEO_REVIEW_ENABLED=True`를 설정한다. `NEXT_PUBLIC_*`는 브라우저 공개 값이며 서버 비밀키를 넣지 않는다. 개발 `.env` 동기화 도구는 운영 환경 파일에 적용하지 않는다.
+운영 환경 파일은 Compose 치환 입력이며 컨테이너에 통째로 주입하지 않는다. Django·worker는 [릴리스 Compose](../compose.release.yml)에 명시한 설정만 받으며 수집기 전용 `RESEARCH_OPENAI_API_KEY`·`YOUTUBE_API_KEY`는 수집기에만 전달한다. 검수에는 별도 `VIDEO_REVIEW_OPENAI_API_KEY`를 등록하고 `VIDEO_REVIEW_ENABLED=True`를 설정한다. 검수 볼륨에는 `VIDEO_REVIEW_STORAGE_LIMIT_BYTES`(기본 20GiB)를 넘는 신규 제출을 거절하는 상한을 두며, 볼륨이 놓인 디스크의 여유가 이 값보다 충분히 커야 한다. `matching-worker`는 FFmpeg 때문에 CPU 1.5개·메모리 1.5GiB·프로세스 192개로 제한하고, SIGTERM에서 진행 중인 검수를 즉시 풀어 90초 종료 유예 안에 끝낸다. `NEXT_PUBLIC_*`는 브라우저 공개 값이며 서버 비밀키를 넣지 않는다. 개발 `.env` 동기화 도구는 운영 환경 파일에 적용하지 않는다.
 
 ## 복구
 

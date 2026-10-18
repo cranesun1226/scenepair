@@ -7,6 +7,7 @@ import {
   REVIEW_CATEGORY_LABELS,
   REVIEW_ERRORS,
   REVIEW_STATE_LABELS,
+  canRetryReview,
   reviewTime,
   validReviewRanges,
   type Review,
@@ -783,7 +784,7 @@ export function VideoReviewWorkspace({
               </p>
               <button
                 className="button"
-                disabled={busy || selectedReview.attempts >= 2 || !collection?.available}
+                disabled={busy || !canRetryReview(selectedReview) || !collection?.available}
                 onClick={() => void act("retry")}
               >
                 저장된 단계부터 재시도

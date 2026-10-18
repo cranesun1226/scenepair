@@ -152,11 +152,18 @@ export const REVIEW_ERRORS: Record<string, string> = {
     "추출한 자막의 시각과 내용을 확인하지 못했습니다. 음질과 영상 길이를 확인해 주세요.",
   AI_UNAVAILABLE: "AI 서비스에 연결하지 못했습니다. 저장된 단계부터 다시 시도할 수 있습니다.",
   WORKER_INTERRUPTED: "처리가 중단됐습니다. 저장된 단계부터 다시 시도해 주세요.",
+  WORKER_RESTARTED:
+    "서비스 점검·업데이트로 처리가 중단됐습니다. 저장된 단계부터 다시 시도해 주세요. 이 재시도는 횟수에 포함되지 않습니다.",
   REVIEW_BUSY: "현재 처리 중입니다. 상태가 바뀐 뒤 다시 시도해 주세요.",
   RETRY_LIMIT:
     "재시도 횟수를 모두 사용했습니다. 파일과 광고 구간을 확인해 새 검수를 시작해 주세요.",
   NOT_FOUND: "검수를 찾을 수 없습니다. 보관 기간이 지났거나 삭제되었을 수 있습니다.",
 };
+// Mirrors the server: a restart the worker caused does not use up one of the two retries.
+export const REVIEW_FREE_RETRY = ["WORKER_RESTARTED"];
+export function canRetryReview(review: Pick<Review, "attempts" | "error_code">) {
+  return review.attempts < 2 || REVIEW_FREE_RETRY.includes(review.error_code);
+}
 export function reviewTime(seconds: number) {
   const value = Math.max(0, Math.floor(seconds));
   return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;

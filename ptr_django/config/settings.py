@@ -335,6 +335,8 @@ VIDEO_REVIEW_TRANSCRIPTION_MODEL = (
     env("VIDEO_REVIEW_TRANSCRIPTION_MODEL", default="whisper-1").strip() or "whisper-1"
 )
 VIDEO_REVIEW_ROOT = env("VIDEO_REVIEW_ROOT", default=str(BASE_DIR / "private-video-reviews"))
+# New submissions are refused above this many bytes on the review volume (20 GiB).
+VIDEO_REVIEW_STORAGE_LIMIT_BYTES = env.int("VIDEO_REVIEW_STORAGE_LIMIT_BYTES", default=20 * 1024**3)
 DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"

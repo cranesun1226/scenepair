@@ -20,6 +20,7 @@ x-backend: &backend
     VIDEO_REVIEW_OPENAI_API_KEY: ${VIDEO_REVIEW_OPENAI_API_KEY:-}
     VIDEO_REVIEW_MODEL: ${VIDEO_REVIEW_MODEL:-gpt-6-luna}
     VIDEO_REVIEW_TRANSCRIPTION_MODEL: ${VIDEO_REVIEW_TRANSCRIPTION_MODEL:-whisper-1}
+    VIDEO_REVIEW_STORAGE_LIMIT_BYTES: ${VIDEO_REVIEW_STORAGE_LIMIT_BYTES:-21474836480}
     ADVERTISER_RESEARCH_ENABLED: ${ADVERTISER_RESEARCH_ENABLED:-False}
     ADVERTISER_RESEARCH_TOKEN: ${ADVERTISER_RESEARCH_TOKEN:-}
     ADVERTISER_AUTOMATIC_ENABLED: ${ADVERTISER_AUTOMATIC_ENABLED:-false}
@@ -244,6 +245,11 @@ services:
     <<: *backend
     command: python manage.py matching_worker
     profiles: [workers]
+    # FFmpeg decodes untrusted video here. Without a cap one 4K review can take the 4 vCPU·8GB
+    # host's CPU, memory or process table from the web tier and database.
+    cpus: 1.5
+    mem_limit: 1536m
+    pids_limit: 192
 
 secrets:
   sentry_auth_token:

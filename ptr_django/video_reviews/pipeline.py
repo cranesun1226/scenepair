@@ -1,5 +1,7 @@
 import logging
 import math
+import shutil
+import threading
 import time
 import traceback
 import uuid
@@ -8,7 +10,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db import transaction
+from django.db import close_old_connections, connections, transaction
 from django.utils import timezone
 
 from . import batching, media, provider
@@ -17,11 +19,20 @@ from .guidelines import check_coverage, materialize_audit, materialize_requireme
 from .models import PROCESSING, ReviewUsage, VideoReview
 from .policy import LIMITATIONS, POLICY_VERSION, SOURCES
 from .prompts import GUIDELINE_AUDIT_PROMPT, PLAN_PROMPT, PROMPT_VERSION, REPORT_PROMPT
-from .storage import directory, remove_files
+from .storage import directory, refresh_usage, remove_files
 
 logger = logging.getLogger(__name__)
 # Billing or credential faults need an operator; other ReviewErrors are expected outcomes.
 OPERATOR_CODES = {"AI_CONFIGURATION_ERROR", "AI_QUOTA_EXCEEDED"}
+# A live worker renews its lease every HEARTBEAT_SECONDS, so a dead one frees its review after
+# LEASE instead of after the longest stage. One FFmpeg pass or provider call can outlast any
+# fixed lease that is only renewed between stages.
+LEASE = timedelta(minutes=5)
+HEARTBEAT_SECONDS = 60
+# Set on SIGTERM: no new review is claimed and the ones this process holds are failed at once.
+stopping = threading.Event()
+held = {}
+held_lock = threading.Lock()
 
 
 def failure_location(exc):
@@ -57,13 +68,98 @@ def ranges(value, duration):
 def checkpoint(review, **values):
     now = timezone.now()
     if "lease_until" not in values:
-        values["lease_until"] = now + timedelta(minutes=40)
+        values["lease_until"] = now + LEASE
     if not review.lease_token or not VideoReview.objects.filter(
         pk=review.pk, lease_token=review.lease_token, lease_until__gt=now, expires_at__gt=now
     ).update(updated_at=now, **values):
         raise ReviewError("LEASE_LOST")
     for key, value in values.items():
         setattr(review, key, value)
+
+
+def renew(pk, token):
+    now = timezone.now()
+    return VideoReview.objects.filter(
+        pk=pk, lease_token=token, lease_until__gt=now, expires_at__gt=now
+    ).update(lease_until=now + LEASE, updated_at=now)
+
+
+class Heartbeat(threading.Thread):
+    """Keeps the lease alive while a stage blocks inside FFmpeg or a provider call."""
+
+    def __init__(self, review, interval=None):
+        super().__init__(name="video-review-heartbeat", daemon=True)
+        self.pk, self.token, self.interval = review.pk, review.lease_token, interval
+        self.finished = threading.Event()
+
+    def run(self):
+        try:
+            while not self.finished.wait(self.interval or HEARTBEAT_SECONDS):
+                try:
+                    close_old_connections()
+                    if not renew(self.pk, self.token):
+                        return  # released, expired or finished: nothing left to keep alive
+                except Exception as exc:
+                    # A transient database fault must not end the lease early; keep trying.
+                    logger.warning(
+                        "Video review %s lease renewal failed: type=%s",
+                        self.pk,
+                        type(exc).__name__,
+                    )
+        finally:
+            connections.close_all()
+
+    def close(self):
+        self.finished.set()
+        if self.ident is not None:  # start() fails when the container's pid limit is reached
+            self.join(timeout=10)
+
+
+def release_held(code="WORKER_RESTARTED"):
+    """Fail this process's reviews now instead of leaving them leased after a stop signal.
+
+    The stop is not the input's fault, so WORKER_RESTARTED retries are free (see views). The
+    paid call in flight has no receipt yet, so the review is failed, never requeued.
+    """
+    with held_lock:
+        leases = dict(held)
+    now = timezone.now()
+    for pk, token in leases.items():
+        VideoReview.objects.filter(pk=pk, lease_token=token).update(
+            status="FAILED",
+            error_code=code,
+            lease_token=None,
+            lease_until=None,
+            updated_at=now,
+        )
+
+
+def prune_runs(review, keep_current=True):
+    """Delete run folders that no committed frame or overview image refers to.
+
+    Every claim writes under its own runs/<lease>/, so retries would otherwise pile up until
+    the 7-day expiry. Only the live lease holder prunes; a stale worker cannot commit anyway.
+    """
+    row = (
+        VideoReview.objects.filter(
+            pk=review.pk, lease_token=review.lease_token, lease_until__gt=timezone.now()
+        )
+        .values_list("frames", "proposal__overview")
+        .first()
+    )
+    if row is None:
+        return
+    keep = {str(review.lease_token)} if keep_current else set()
+    for image in [*(row[0] or []), *(row[1] or [])]:
+        parts = Path(image.get("file", "")).parts
+        if len(parts) > 2 and parts[0] == "runs":
+            keep.add(parts[1])
+    try:
+        for child in (directory(review.pk) / "runs").iterdir():
+            if child.name not in keep and child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child, ignore_errors=True)
+    except OSError:
+        pass
 
 
 def receipt(review, stage, record, **values):
@@ -439,6 +535,7 @@ def process(review):
                 review, "audit", prompt, payload, schema
             ),
         )
+        prune_runs(review, keep_current=False)
         checkpoint(
             review,
             proposal={**plan, "batch_cache": review.proposal.get("batch_cache", {})},
@@ -464,6 +561,7 @@ def process(review):
     report, record = inspect_video(review)
     receipt(review, "review", record)
     report = validate_report(provider.normalize_report(report, review), review)
+    prune_runs(review, keep_current=False)
     receipt(
         review,
         "review",
@@ -502,7 +600,7 @@ def claim():
             return None
         review.status = "EXTRACTING" if review.segments else "PREPARING"
         review.lease_token = uuid.uuid4()
-        review.lease_until = now + timedelta(minutes=40)
+        review.lease_until = now + LEASE
         review.save(update_fields=["status", "lease_token", "lease_until", "updated_at"])
         return review
 
@@ -511,12 +609,22 @@ def run_one():
     if not settings.VIDEO_REVIEW_ENABLED or not settings.VIDEO_REVIEW_OPENAI_API_KEY:
         recover_interrupted()
         return False
+    if stopping.is_set():
+        return False
     review = claim()
     if not review:
         return False
     token = review.lease_token
+    with held_lock:
+        held[review.pk] = token
+    heartbeat = Heartbeat(review)
     try:
-        process(review)
+        heartbeat.start()
+        if stopping.is_set():
+            # Stop arrived between the claim and registration; nothing has run or been paid.
+            release_held()
+        else:
+            process(review)
     except Exception as exc:
         # Do not log provider responses, filenames, captions or documents.
         code = exc.code if isinstance(exc, ReviewError) else "PROCESSING_FAILED"
@@ -530,6 +638,13 @@ def run_one():
             type(exc).__name__,
             failure_location(exc),
         )
+        try:
+            # Partial output of a failed run is never reused; retries write to a new folder.
+            prune_runs(review, keep_current=False)
+        except Exception as cleanup:
+            logger.warning(
+                "Video review %s run cleanup failed: type=%s", review.pk, type(cleanup).__name__
+            )
         VideoReview.objects.filter(pk=review.pk, lease_token=token).update(
             status="FAILED",
             error_code=code,
@@ -537,6 +652,10 @@ def run_one():
             lease_until=None,
             updated_at=timezone.now(),
         )
+    finally:
+        heartbeat.close()
+        with held_lock:
+            held.pop(review.pk, None)
     return True
 
 
@@ -545,6 +664,9 @@ def expire():
     now = timezone.now()
     VideoReview.objects.filter(expires_at__lte=now).exclude(lease_until__gt=now).delete()
     ReviewUsage.objects.filter(day__lt=timezone.localdate() - timedelta(days=2)).delete()
+    # The walk is too slow for a request; the web tier admits uploads from this measurement.
+    if cache.add("video-review-usage-refresh", True, timeout=600):
+        refresh_usage()
     root = directory(uuid.uuid4()).parent
     if root.exists() and cache.add("video-review-orphan-sweep", True, timeout=3600):
         for child in root.iterdir():

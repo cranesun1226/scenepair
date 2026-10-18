@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import re
 import uuid
 from datetime import timedelta
@@ -8,7 +9,9 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Sum
 from django.http import FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
@@ -20,7 +23,9 @@ from .errors import ReviewError
 from .models import ACTIVE, PROCESSING, ReviewUsage, VideoReview
 from .pipeline import ranges
 from .policy import CATEGORIES, LIMITATIONS, POLICY_VERSION, SOURCES
-from .storage import directory, remove_files, save_upload
+from .storage import USAGE_KEY, directory, remove_files, save_upload
+
+logger = logging.getLogger(__name__)
 
 VIDEO_LIMIT = 200 * 1024 * 1024
 DOCUMENT_LIMIT = 10 * 1024 * 1024
@@ -28,6 +33,8 @@ DOCUMENT_LIMIT = 10 * 1024 * 1024
 SUMMARY_FIELDS = ("id", "title", "status", "created_at", "expires_at", "error_code")
 # Real QuickTime files may start with a free-space or wide atom; ffprobe is the real validation.
 CONTAINER_ATOMS = {b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot"}
+# A stop or restart is not the input's fault, so the retry it forces is not counted.
+FREE_RETRY = {"WORKER_RESTARTED"}
 
 
 def available():
@@ -112,6 +119,25 @@ def check_limit(user):
         raise ReviewError("REVIEW_LIMIT")
 
 
+def check_capacity(incoming):
+    # The worker's disk walk lags behind uploads, so also count every upload row at once.
+    used = max(
+        cache.get(USAGE_KEY) or 0,
+        VideoReview.objects.aggregate(total=Sum("upload_bytes"))["total"] or 0,
+    )
+    if used + incoming > settings.VIDEO_REVIEW_STORAGE_LIMIT_BYTES:
+        logger.warning("Video review storage limit reached; new submissions are refused")
+        raise ReviewError("REVIEW_UNAVAILABLE")
+
+
+def spend_retry(row):
+    if row.error_code in FREE_RETRY:
+        return
+    if row.attempts >= 2:
+        raise ReviewError("RETRY_LIMIT")
+    row.attempts += 1
+
+
 def collection_view(side):
     @api(side, ["GET", "POST"])
     def view(request, side):
@@ -163,6 +189,7 @@ def collection_view(side):
             vs != ".webm" and header[4:8] not in CONTAINER_ATOMS
         ):
             raise ReviewError("INVALID_VIDEO")
+        check_capacity(guideline.size + video.size)
         category = request.POST.get("category", "general")
         title = request.POST.get("title", "").strip() or Path(video.name).stem
         if category not in CATEGORIES or len(title) > 120:
@@ -232,17 +259,13 @@ def review_view(side):
                 if row.status not in {"AWAITING_SEGMENT", "FAILED"} or not row.requirements:
                     raise ReviewError("REVIEW_BUSY")
                 if row.status == "FAILED":
-                    if row.attempts >= 2:
-                        raise ReviewError("RETRY_LIMIT")
-                    row.attempts += 1
+                    spend_retry(row)
                 row.segments = selected
                 row.frames = []
                 row.result = {}
                 row.status = "QUEUED_REVIEW"
             elif action == "retry" and row.status == "FAILED":
-                if row.attempts >= 2:
-                    raise ReviewError("RETRY_LIMIT")
-                row.attempts += 1
+                spend_retry(row)
                 row.status = "QUEUED_REVIEW" if row.segments else "QUEUED"
             else:
                 raise ReviewError("INVALID_REQUEST")

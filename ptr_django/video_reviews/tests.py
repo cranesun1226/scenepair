@@ -2,21 +2,26 @@ import copy
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import timedelta
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event, Thread
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.db import close_old_connections, connection, connections
 from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -26,10 +31,10 @@ from compliance.test_factories import member
 from creators.models import Channel, CreatorProfile
 from matching.tests_discovery import make_business
 
-from . import media, pipeline, provider
+from . import media, pipeline, provider, worker
 from .errors import ReviewError
 from .models import ReviewUsage, VideoReview
-from .storage import directory
+from .storage import USAGE_KEY, directory
 
 GUIDELINE = "제품을 3초 이상 노출하고 유료광고임을 명확히 표시하세요. 효과를 과장하지 마세요."
 TRANSCRIPT = [{"start": 0, "end": 4, "text": "이 영상에는 유료광고가 포함되어 있습니다."}]
@@ -622,6 +627,180 @@ class ReviewTests(TestCase):
         with self.assertRaisesMessage(ReviewError, "TOO_MANY_REQUIREMENTS"):
             pipeline.validate_plan(plan, row, complete=False)
 
+    def failed(self, code, attempts):
+        row = self.create()
+        row.status, row.error_code, row.attempts = "FAILED", code, attempts
+        row.segments, row.requirements, row.duration = PLAN["segments"], PLAN["requirements"], 4
+        row.save()
+        return row
+
+    def test_restart_failures_do_not_spend_a_retry_but_other_failures_do(self):
+        for code, attempts, action, status, expected in [
+            ("WORKER_RESTARTED", 2, "retry", 200, 2),
+            ("WORKER_RESTARTED", 0, "retry", 200, 0),
+            ("WORKER_RESTARTED", 2, "confirm_segments", 200, 2),
+            ("WORKER_INTERRUPTED", 0, "retry", 200, 1),
+            ("WORKER_INTERRUPTED", 2, "retry", 409, 2),
+            ("MEDIA_PROCESSING_FAILED", 2, "confirm_segments", 409, 2),
+        ]:
+            row = self.failed(code, attempts)
+            response = self.post(row, action=action, segments=PLAN["segments"])
+            self.assertEqual(response.status_code, status, (code, attempts, action))
+            row.refresh_from_db()
+            self.assertEqual(row.attempts, expected, (code, attempts, action))
+            self.assertEqual(row.status, "QUEUED_REVIEW" if status == 200 else "FAILED")
+            row.delete()
+
+    def test_storage_cap_refuses_new_submissions_until_space_is_freed(self):
+        self.addCleanup(cache.delete, USAGE_KEY)
+        key = uuid.uuid4()
+        with override_settings(VIDEO_REVIEW_STORAGE_LIMIT_BYTES=10_000):
+            self.assertEqual(self.upload(key).status_code, 201)
+            # Derived clips and images count, not just the uploads recorded in the database.
+            stray = Path(self.temp.name) / "stray.bin"
+            stray.write_bytes(b"0" * 20_000)
+            cache.delete("video-review-usage-refresh")
+            pipeline.expire()
+            self.assertGreaterEqual(cache.get(USAGE_KEY), 20_000)
+            response = self.upload()
+            self.assertEqual(
+                (response.status_code, response.json()["error"]), (503, "REVIEW_UNAVAILABLE")
+            )
+            self.assertEqual(VideoReview.objects.count(), 1)
+            self.assertEqual(ReviewUsage.objects.get(owner=self.user).submissions, 1)
+            # Existing work and replays of a stored submission are unaffected.
+            self.assertEqual(self.upload(key).status_code, 200)
+            self.assertTrue(self.client.get(self.base).json()["available"])
+            stray.unlink()
+            cache.delete("video-review-usage-refresh")
+            pipeline.expire()
+            self.assertEqual(self.upload().status_code, 201)
+
+    def test_uploads_are_counted_before_the_disk_measurement_catches_up(self):
+        self.addCleanup(cache.delete, USAGE_KEY)
+        cache.delete(USAGE_KEY)
+        row = self.create()
+        VideoReview.objects.filter(pk=row.pk).update(upload_bytes=9_000)
+        with override_settings(VIDEO_REVIEW_STORAGE_LIMIT_BYTES=9_100):
+            self.assertEqual(self.upload().status_code, 503)
+
+    def committed_run(self, root, name="frame-0.jpg"):
+        run = root / "runs" / str(uuid.uuid4())
+        run.mkdir(parents=True)
+        (run / name).write_bytes(b"committed")
+        return run
+
+    def test_completed_review_removes_superseded_runs_and_keeps_committed_files(self):
+        row = self.create()
+        root = directory(row.pk)
+        saved, stale = self.committed_run(root), self.committed_run(root, "clip-0.mp4")
+        row.frames = [
+            {
+                "id": 0,
+                "time": 2,
+                "start": 1,
+                "end": 3,
+                "scope": "ad",
+                "file": str((saved / "frame-0.jpg").relative_to(root)),
+            }
+        ]
+        row.guideline_text = GUIDELINE
+        row.segments, row.requirements, row.duration = PLAN["segments"], PLAN["requirements"], 4
+        row.status = "FAILED"
+        row.save()
+        self.assertEqual(self.post(row, action="retry").status_code, 200)
+        with patch("video_reviews.provider.structured", return_value=(raw_report(row.frames), {})):
+            pipeline.run_one()
+        row.refresh_from_db()
+        self.assertEqual(row.status, "COMPLETED")
+        self.assertEqual({path.name for path in (root / "runs").iterdir()}, {saved.name})
+        self.assertFalse(stale.exists())
+        self.assertEqual((saved / "frame-0.jpg").read_bytes(), b"committed")
+
+    def test_failed_run_discards_partial_output_but_keeps_what_was_committed(self):
+        row = self.create()
+        root = directory(row.pk)
+        stale = self.committed_run(root)
+        row.guideline_text = GUIDELINE
+        row.segments, row.requirements, row.duration = PLAN["segments"], PLAN["requirements"], 4
+        row.status = "QUEUED_REVIEW"
+        row.save()
+
+        def partial(review, root, output):
+            (output / "frame-0.jpg").write_bytes(b"partial")
+            raise ReviewError("MEDIA_PROCESSING_FAILED")
+
+        with patch("video_reviews.media.extract", side_effect=partial):
+            self.assertTrue(pipeline.run_one())
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.error_code), ("FAILED", "MEDIA_PROCESSING_FAILED"))
+        # Nothing is committed, so neither the partial run nor the unreferenced old run stays.
+        self.assertEqual(list((root / "runs").iterdir()), [])
+        self.assertFalse(stale.exists())
+
+    def test_first_phase_keeps_the_overview_run_that_the_plan_depends_on(self):
+        row = self.create()
+        root = directory(row.pk)
+        stale = self.committed_run(root)
+
+        def overview(review, root, output):
+            (output / "overview-0.jpg").write_bytes(b"overview")
+            return [
+                {
+                    "id": 0,
+                    "time": 0,
+                    "scope": "overview",
+                    "file": str((output / "overview-0.jpg").relative_to(root)),
+                }
+            ]
+
+        def structured(prompt, payload, schema, **kwargs):
+            value, record = plan_response(prompt, payload, schema, **kwargs)
+            if "visual_observations" in value:
+                value["visual_observations"] = [{"frame_id": 0, "related": False}]
+            return value, record
+
+        with (
+            patch("video_reviews.media.overview", side_effect=overview),
+            patch("video_reviews.media.probe", return_value=4),
+            patch("video_reviews.media.document", return_value=GUIDELINE),
+            patch("video_reviews.media.audio"),
+            patch("video_reviews.provider.transcribe", return_value=(TRANSCRIPT, {})),
+            patch("video_reviews.provider.structured", side_effect=structured),
+        ):
+            self.assertTrue(pipeline.run_one())
+        row.refresh_from_db()
+        self.assertEqual(row.status, "AWAITING_SEGMENT")
+        kept = Path(row.proposal["overview"][0]["file"]).parts[1]
+        self.assertEqual([path.name for path in (root / "runs").iterdir()], [kept])
+        self.assertFalse(stale.exists())
+
+    def test_heartbeat_that_cannot_start_fails_the_review_instead_of_leaving_it_leased(self):
+        row = self.create()
+        with (
+            patch(
+                "video_reviews.pipeline.Heartbeat.start",
+                side_effect=RuntimeError("can't start new thread"),
+            ),
+            self.assertLogs("video_reviews.pipeline", "ERROR"),
+        ):
+            self.assertTrue(pipeline.run_one())
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.error_code), ("FAILED", "PROCESSING_FAILED"))
+        self.assertIsNone(row.lease_token)
+        self.assertEqual(pipeline.held, {})
+
+    def test_a_stale_worker_cannot_prune_a_newer_run(self):
+        row = self.create()
+        root = directory(row.pk)
+        claimed = pipeline.claim()
+        VideoReview.objects.filter(pk=row.pk).update(
+            lease_token=uuid.uuid4(), lease_until=timezone.now() + timedelta(minutes=5)
+        )
+        newer = self.committed_run(root)
+        pipeline.prune_runs(claimed, keep_current=False)
+        self.assertTrue(newer.exists())
+
 
 class ProviderTests(SimpleTestCase):
     @override_settings(VIDEO_REVIEW_OPENAI_API_KEY="synthetic-review-key")
@@ -758,6 +937,162 @@ class QueueConcurrencyTests(TransactionTestCase):
         self.assertCountEqual(results, [row.pk, None])
 
 
+@override_settings(
+    VIDEO_REVIEW_ENABLED=True, VIDEO_REVIEW_OPENAI_API_KEY="synthetic-not-a-real-key"
+)
+class QueueShutdownTests(TransactionTestCase):
+    def setUp(self):
+        worker.reset()
+        self.addCleanup(worker.reset)
+        self.addCleanup(pipeline.held.clear)
+        self.user = get_user_model().objects.create_user(username="review-shutdown")
+
+    def review(self):
+        return VideoReview.objects.create(
+            owner=self.user,
+            side="creator",
+            client_key=uuid.uuid4(),
+            title="종료 검수",
+            guideline_name="guide.txt",
+            video_name="video.mp4",
+            guideline_suffix=".txt",
+            video_suffix=".mp4",
+            consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+
+    def test_stop_fails_the_review_in_flight_at_once_without_spending_a_retry(self):
+        row, other = self.review(), self.review()
+        entered, proceed = Event(), Event()
+
+        def blocked(review):
+            entered.set()
+            proceed.wait(10)
+            pipeline.checkpoint(review, status="REVIEWING")
+
+        def work():
+            close_old_connections()
+            try:
+                with patch("video_reviews.pipeline.process", side_effect=blocked):
+                    pipeline.run_one()
+            finally:
+                connections.close_all()
+
+        thread = Thread(target=work)
+        thread.start()
+        self.assertTrue(entered.wait(10))
+        worker.stop()
+        worker.wait_released()
+        row.refresh_from_db()
+        self.assertEqual(
+            (row.status, row.error_code, row.attempts), ("FAILED", "WORKER_RESTARTED", 0)
+        )
+        self.assertIsNone(row.lease_token)
+        self.assertIsNone(row.lease_until)
+        # A stopping worker claims nothing, even with queued work waiting.
+        self.assertFalse(pipeline.run_one())
+        other.refresh_from_db()
+        self.assertEqual(other.status, "QUEUED")
+        # The interrupted worker's late write loses the lease and cannot undo the release.
+        proceed.set()
+        thread.join(10)
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.error_code), ("FAILED", "WORKER_RESTARTED"))
+        self.assertEqual(pipeline.held, {})
+
+    def test_stop_between_claim_and_start_fails_the_review_before_any_work(self):
+        row = self.review()
+        real_claim = pipeline.claim
+
+        def claim_then_stop():
+            claimed = real_claim()
+            pipeline.stopping.set()
+            return claimed
+
+        with (
+            patch("video_reviews.pipeline.claim", side_effect=claim_then_stop),
+            patch("video_reviews.pipeline.process") as process,
+        ):
+            pipeline.run_one()
+        process.assert_not_called()
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.error_code), ("FAILED", "WORKER_RESTARTED"))
+
+    def test_heartbeat_extends_a_long_stage_and_cannot_revive_a_lost_lease(self):
+        row = self.review()
+        claimed = pipeline.claim()
+        soon = timezone.now() + timedelta(seconds=30)
+        VideoReview.objects.filter(pk=row.pk).update(lease_until=soon)
+        beat = pipeline.Heartbeat(claimed, interval=0.05)
+        beat.start()
+        try:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                row.refresh_from_db()
+                if row.lease_until > soon + timedelta(minutes=1):
+                    break
+                time.sleep(0.05)
+            self.assertGreater(row.lease_until, soon + timedelta(minutes=1))
+        finally:
+            VideoReview.objects.filter(pk=row.pk).update(
+                status="FAILED", lease_token=None, lease_until=None
+            )
+            beat.join(10)
+        self.assertFalse(beat.is_alive())
+        VideoReview.objects.filter(pk=row.pk).update(
+            lease_token=claimed.lease_token, lease_until=timezone.now() - timedelta(seconds=1)
+        )
+        self.assertEqual(pipeline.renew(row.pk, claimed.lease_token), 0)
+
+    def test_a_claim_holds_a_short_lease_that_only_the_heartbeat_extends(self):
+        self.review()
+        claimed = pipeline.claim()
+        # A crashed worker must free its review within minutes, not the old forty.
+        self.assertLessEqual(claimed.lease_until - timezone.now(), timedelta(minutes=6))
+
+    def test_matching_worker_stops_on_sigterm_and_releases_the_review_in_flight(self):
+        row = self.review()
+        claimed = pipeline.claim()
+        pipeline.held[row.pk] = claimed.lease_token
+        cycles = []
+
+        def terminate():
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        def finish_cycle():
+            cycles.append(1)
+            if len(cycles) > 1:
+                raise AssertionError("the worker kept running after SIGTERM")
+
+        module = "matching.management.commands.matching_worker."
+        previous = signal.getsignal(signal.SIGTERM)
+        with ExitStack() as stack:
+            for name in [
+                "refresh_summaries",
+                "housekeeping",
+                "expire_research_records",
+                "dispatch_slack_alerts",
+                "dispatch_security_alerts",
+                "refresh_publications",
+                "reconcile",
+            ]:
+                stack.enter_context(patch(module + name))
+            stack.enter_context(patch(module + "dispatch_notifications", side_effect=terminate))
+            stack.enter_context(patch(module + "completed_cycle", side_effect=finish_cycle))
+            stack.enter_context(
+                patch(
+                    module + "start_video_reviews",
+                    return_value=SimpleNamespace(is_alive=lambda: True),
+                )
+            )
+            call_command("matching_worker")
+        self.assertEqual(len(cycles), 1)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.error_code), ("FAILED", "WORKER_RESTARTED"))
+        self.assertTrue(pipeline.stopping.is_set())
+
+
 class MediaTests(SimpleTestCase):
     def test_docx_rejects_encoded_dtd_and_deeply_nested_markup(self):
         with tempfile.TemporaryDirectory() as root:
@@ -794,6 +1129,12 @@ class MediaTests(SimpleTestCase):
         self.assertIn("PATH=", inherited)
         self.assertNotIn("synthetic-secret", inherited)
         self.assertNotIn("synthetic-key", inherited)
+
+    def test_decoders_run_at_a_lower_priority_than_the_worker(self):
+        niceness = int(
+            media.run([sys.executable, "-c", "import os; print(os.nice(0))"]).stdout.decode()
+        )
+        self.assertEqual(niceness, min(19, os.nice(0) + 10))
 
     def test_webm_without_container_duration_has_a_specific_error(self):
         if not shutil.which("ffmpeg"):

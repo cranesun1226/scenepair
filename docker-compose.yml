@@ -5,6 +5,7 @@ x-django-environment: &django-environment
   VIDEO_REVIEW_OPENAI_API_KEY: ${VIDEO_REVIEW_OPENAI_API_KEY:-}
   VIDEO_REVIEW_MODEL: ${VIDEO_REVIEW_MODEL:-gpt-6-luna}
   VIDEO_REVIEW_TRANSCRIPTION_MODEL: ${VIDEO_REVIEW_TRANSCRIPTION_MODEL:-whisper-1}
+  VIDEO_REVIEW_STORAGE_LIMIT_BYTES: ${VIDEO_REVIEW_STORAGE_LIMIT_BYTES:-21474836480}
   VIDEO_REVIEW_ROOT: /state/video-reviews
   ADVERTISER_RESEARCH_ENABLED: ${ADVERTISER_RESEARCH_ENABLED:-False}
   ADVERTISER_RESEARCH_TOKEN: ${ADVERTISER_RESEARCH_TOKEN:-}
@@ -295,6 +296,10 @@ services:
       django:
         condition: service_healthy
     restart: unless-stopped
+    # Same caps as release so FFmpeg limits and OOM behavior match what is deployed.
+    cpus: 1.5
+    mem_limit: 1536m
+    pids_limit: 192
 
   gateway:
     image: nginx:1.28-alpine

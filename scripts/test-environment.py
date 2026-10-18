@@ -198,6 +198,19 @@ class ComposeEnvironmentTests(unittest.TestCase):
                     "",
                 )
 
+    def test_matching_worker_decoding_cannot_starve_the_web_tier_or_database(self):
+        for filename in ("docker-compose.yml", "compose.release.yml"):
+            with self.subTest(filename=filename):
+                config, values = self.render(filename)
+                worker = config["services"]["matching-worker"]
+                self.assertEqual(float(worker["cpus"]), 1.5)
+                self.assertEqual(int(worker["mem_limit"]), 1536 * 1024**2)
+                self.assertEqual(int(worker["pids_limit"]), 192)
+                self.assertEqual(
+                    worker["environment"]["VIDEO_REVIEW_STORAGE_LIMIT_BYTES"],
+                    str(20 * 1024**3),
+                )
+
     def test_release_explicitly_forwards_every_backend_setting(self):
         config, _ = self.render("compose.release.yml")
         expected = {"DATABASE_URL", "WEB_CONCURRENCY"}
