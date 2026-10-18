@@ -32,7 +32,7 @@ class BatchReviewTests(SimpleTestCase):
                 value = {k: v for k, v in observations[0].items() if k != "id"}
                 value.update(
                     state=(states or {}).get(key, value["state"]),
-                    observation_ids=[r["id"] for r in observations],
+                    observation_ids={r["id"]: True for r in observations},
                     frame_ids=sorted({i for r in observations for i in r["frame_ids"]}),
                     transcript_indices=sorted(
                         {i for r in observations for i in r["transcript_indices"]}
@@ -184,9 +184,11 @@ class BatchReviewTests(SimpleTestCase):
 
         def omit_issue(key, value, observations):
             if key == "R1":
-                value["observation_ids"] = [observations[0]["id"]]
+                value["observation_ids"] = {
+                    r["id"]: r["id"] == observations[0]["id"] for r in observations
+                }
 
-        with self.assertRaisesMessage(ReviewError, "INCOMPLETE_AI_RESULT"):
+        with self.assertRaisesMessage(ReviewError, "INVALID_AI_RESULT"):
             self.combine(results, review, transform=omit_issue)
 
         def invent(key, value, observations):

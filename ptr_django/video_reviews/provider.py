@@ -189,6 +189,8 @@ def normalize_report(value, review):
 
 def validate(value, schema):
     kind = schema["type"]
+    if "enum" in schema and value not in schema["enum"]:
+        raise ReviewError("INVALID_AI_RESULT")
     if kind == "object":
         if not isinstance(value, dict) or set(value) != set(schema["properties"]):
             raise ReviewError("INVALID_AI_RESULT")

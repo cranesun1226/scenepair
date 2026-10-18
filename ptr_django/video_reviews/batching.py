@@ -188,8 +188,19 @@ def combine_reports(results, review, decide, payload):
                             "frame_ids": evidence_schema(rows, "frame_ids"),
                             "transcript_indices": evidence_schema(rows, "transcript_indices"),
                         },
-                        observation_ids=provider.array(
-                            {"type": "string", "enum": [r["id"] for r in rows]}, len(rows)
+                        observation_ids=provider.obj(
+                            **{
+                                r["id"]: {
+                                    "type": "boolean",
+                                    **(
+                                        {"enum": [True]}
+                                        if r["state"] == "issue"
+                                        and r["evidence_kind"] == "observed"
+                                        else {}
+                                    ),
+                                }
+                                for r in rows
+                            }
                         ),
                     )
                     for (category, key), rows in items
@@ -224,7 +235,7 @@ def combine_reports(results, review, decide, payload):
         receipts.append(receipt)
         for (category, key), rows in group:
             value = raw["findings"][key]
-            selected = set(value["observation_ids"])
+            selected = {key for key, used in value["observation_ids"].items() if used}
             by_id = {r["id"]: r for r in rows}
             mandatory = {
                 r["id"] for r in rows if r["state"] == "issue" and r["evidence_kind"] == "observed"
@@ -237,6 +248,7 @@ def combine_reports(results, review, decide, payload):
                     raise ReviewError("INVALID_EVIDENCE_REFERENCE")
             decisions[(category, key)] = {
                 **value,
+                "observation_ids": sorted(selected),
                 "observations": rows,
             }
     shots = {}
