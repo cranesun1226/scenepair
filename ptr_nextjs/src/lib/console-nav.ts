@@ -26,6 +26,7 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
         { key: "home", label: "홈", caption: "새로 확인된 PPL과 광고주 흐름" },
         { key: "market", label: "탐색", caption: "광고주를 탐색하고 협업 역제안" },
         { key: "workspace", label: "채팅", caption: "제안·협의 채팅방" },
+        { key: "review", label: "검수", caption: "AI로 광고 영상·가이드라인 검수" },
         { key: "channel", label: "채널", caption: "조건·성과·시청자·연결 관리" },
       ],
     },
@@ -42,6 +43,7 @@ export const CONSOLE_NAV: Record<ConsoleRole, ConsoleNavSection[]> = {
       items: [
         { key: "workspace", label: "채팅", caption: "인플루언서와 협의 채팅방" },
         { key: "creators", label: "탐색", caption: "협업할 인플루언서를 탐색하고 제안" },
+        { key: "review", label: "검수", caption: "AI로 광고 영상·가이드라인 검수" },
         { key: "company", label: "광고주 정보", caption: "기업 프로필·인증·담당자 정보" },
         { key: "credits", label: "크레딧", caption: "충전·사용·환불 내역" },
       ],
@@ -80,6 +82,7 @@ export function consoleTabMeta(role: ConsoleRole, key: string): ConsoleNavItem |
 }
 
 export const SELECTION_PARAMS = [
+  "review",
   "thread",
   "chatView",
   "chatContext",
@@ -91,6 +94,7 @@ export const SELECTION_PARAMS = [
 
 export const TAB_SELECTION_PARAMS: Record<ConsoleRole, Record<string, string[]>> = {
   creator: {
+    review: ["review"],
     home: ["advertiser"],
     market: ["opportunity", "advertiser"],
     workspace: ["thread", "chatContext"],
@@ -98,6 +102,7 @@ export const TAB_SELECTION_PARAMS: Record<ConsoleRole, Record<string, string[]>>
     settings: [],
   },
   business: {
+    review: ["review"],
     creators: ["creator"],
     workspace: ["thread", "chatContext"],
     company: [],

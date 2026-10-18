@@ -1,12 +1,14 @@
 from django.urls import path
 
+from video_reviews.urls import routes as video_review_routes
+
 from . import advertisers, chat_sessions, home, inquiries, logos, views
 from .chat_archive import archive_view
 from .chat_records import records_view
 from .discovery_summary import summary_view
 from .workspace_api import offer_detail_view, workspace_view
 
-urlpatterns = [
+urlpatterns = video_review_routes("creator") + [
     path("chat-sessions/resolve/", chat_sessions.resolve_view("creator")),
     path("chat-sessions/<uuid:session_id>/room/", chat_sessions.room_view("creator")),
     path(

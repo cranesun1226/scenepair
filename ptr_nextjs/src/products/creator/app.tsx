@@ -1,5 +1,7 @@
 "use client";
 
+import { VideoReviewWorkspace } from "@/components/video-review";
+
 import { ChannelSyncStatus, CHANNEL_PERIODS } from "@/components/channel-report-ui";
 import { ConsolePageHeader } from "@/components/console-page-header";
 import { DiscoverySummaryProvider } from "@/components/discovery-summary-provider";
@@ -1208,6 +1210,13 @@ export function CreatorApp({
                       setTab("channel");
                       replaceSub("manage");
                     }}
+                  />
+                ) : null}
+                {tab === "review" ? (
+                  <VideoReviewWorkspace
+                    key={session.csrf_token}
+                    side="creator"
+                    csrf={session.csrf_token}
                   />
                 ) : null}
                 {tab === "workspace" ? (

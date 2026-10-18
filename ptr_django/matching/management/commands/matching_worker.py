@@ -17,6 +17,7 @@ from matching.services import (
     refresh_publications,
 )
 from matching.slack import dispatch_slack_alerts
+from video_reviews.worker import start as start_video_reviews
 
 
 def expire_research_records():
@@ -35,7 +36,10 @@ class Command(BaseCommand):
         parser.add_argument("--once", action="store_true")
 
     def handle(self, *args, **options):
+        review_thread = None if options["once"] else start_video_reviews()
         while True:
+            if review_thread and not review_thread.is_alive():
+                review_thread = start_video_reviews()
             try:
                 refresh_summaries()
             except Exception:

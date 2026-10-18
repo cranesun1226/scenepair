@@ -29,6 +29,14 @@ server {
         proxy_pass $backend;
     }
     location ^~ /internal/ { return 404; }
+    # Large bodies are allowed only on the authenticated review upload endpoint.
+    location ~ ^/api/(business|matching)/video-reviews/$ {
+        client_max_body_size 212m;
+        client_body_timeout 300s;
+        limit_req zone=api burst=20 nodelay;
+        limit_req_status 429;
+        proxy_pass $backend;
+    }
     location ~ ^/admin(/|$) { return 404; }
     location ~ ^/(api|vhxnfjsqnwkehlwk!)(/|$) {
         limit_req zone=api burst=40 nodelay;

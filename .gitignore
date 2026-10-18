@@ -35,3 +35,6 @@ ptr_manage/
 ptr_nextjs/apps/*/next-env.d.ts
 ptr_nextjs/runtime/
 ptr_nextjs/apps/*/app/favicon.ico
+# Private review inputs and derived media must never enter source control.
+ptr_django/private-video-reviews/
+output/playwright/

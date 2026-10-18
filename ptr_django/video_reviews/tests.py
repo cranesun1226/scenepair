@@ -1,0 +1,610 @@
+import copy
+import json
+import shutil
+import sys
+import tempfile
+import uuid
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from pathlib import Path
+from threading import Barrier
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from asgiref.sync import async_to_sync
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import close_old_connections, connection, connections
+from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
+
+from compliance.test_factories import member
+from creators.models import Channel, CreatorProfile
+from matching.tests_discovery import make_business
+
+from . import media, pipeline, provider
+from .errors import ReviewError
+from .models import ReviewUsage, VideoReview
+from .storage import directory
+
+GUIDELINE = "제품을 3초 이상 노출하고 유료광고임을 명확히 표시하세요. 효과를 과장하지 마세요."
+TRANSCRIPT = [{"start": 0, "end": 4, "text": "이 영상에는 유료광고가 포함되어 있습니다."}]
+PLAN = {
+    "requirements": [
+        {"id": "R1", "quote": "제품을 3초 이상 노출", "requirement": "제품을 3초 이상 노출한다"}
+    ],
+    "segments": [{"start": 1, "end": 3}],
+    "reason": "합성 광고 구간",
+}
+
+
+def report(frames):
+    item = {
+        "state": "uncertain",
+        "evidence": "업로드 영상에서 확인한 합성 근거",
+        "start": 1,
+        "end": 3,
+        "suggestion": "담당자가 원본을 확인하세요.",
+    }
+    return {
+        "summary": "합성 검수 결과",
+        "checklist": [{**item, "requirement_id": "R1"}],
+        "shots": [
+            {"frame_id": f["id"], "state": "met", "observation": "합성 장면", "suggestion": ""}
+            for f in frames
+        ],
+        "checks": [
+            {**item, "category": category, "source_ids": []}
+            for category in ["flow", "disclosure", "claims", "rights", "safety", "sector"]
+        ],
+    }
+
+
+@override_settings(
+    VIDEO_REVIEW_ENABLED=True,
+    VIDEO_REVIEW_OPENAI_API_KEY="synthetic-not-a-real-key",
+    INFLUENCER_SITE_URL="http://localhost:3000",
+    ADVERTISER_SITE_URL="http://localhost:3200",
+)
+class ReviewTests(TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = self.settings(VIDEO_REVIEW_ROOT=self.temp.name)
+        self.root.enable()
+        self.addCleanup(self.root.disable)
+        self.user = member(get_user_model().objects.create_user(username="review-creator"))
+        CreatorProfile.objects.create(user=self.user, consented_at=timezone.now())
+        Channel.objects.create(
+            user=self.user,
+            youtube_id="synthetic-review-channel",
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        self.client = Client(HTTP_HOST="localhost:3000")
+        self.client.force_login(self.user)
+        self.base = "/api/matching/video-reviews/"
+
+    def upload(self, key=None, **changes):
+        data = {
+            "guideline": SimpleUploadedFile("brief.txt", GUIDELINE.encode()),
+            "video": SimpleUploadedFile("draft.mp4", b"\x00\x00\x00\x18ftypmp42" + b"0" * 20),
+            "client_key": str(key or uuid.uuid4()),
+            "consent": "true",
+            "title": "합성 검수",
+        }
+        data.update(changes)
+        return self.client.post(self.base, data)
+
+    def create(self):
+        response = self.upload()
+        self.assertEqual(response.status_code, 201, response.content)
+        return VideoReview.objects.get(pk=response.json()["review"]["id"])
+
+    def post(self, row, **data):
+        return self.client.post(
+            f"{self.base}{row.pk}/", json.dumps(data), content_type="application/json"
+        )
+
+    def test_required_inputs_consent_formats_and_disabled_are_enforced(self):
+        for changes, code in [
+            ({"video": ""}, "REVIEW_INPUTS_REQUIRED"),
+            ({"guideline": ""}, "REVIEW_INPUTS_REQUIRED"),
+            ({"consent": "false"}, "REVIEW_CONSENT_REQUIRED"),
+            ({"video": SimpleUploadedFile("video.mp4", b"not-a-video")}, "INVALID_VIDEO"),
+        ]:
+            response = self.upload(**changes)
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json()["error"], code)
+        with override_settings(VIDEO_REVIEW_ENABLED=False):
+            self.assertFalse(self.client.get(self.base).json()["available"])
+            self.assertEqual(self.upload().status_code, 503)
+        self.assertEqual(VideoReview.objects.count(), 0)
+
+    def test_collection_key_cannot_enable_or_fund_the_review_queue(self):
+        with (
+            override_settings(
+                VIDEO_REVIEW_OPENAI_API_KEY="", RESEARCH_OPENAI_API_KEY="synthetic-collector-key"
+            ),
+            patch("video_reviews.pipeline.process") as process,
+        ):
+            self.assertFalse(self.client.get(self.base).json()["available"])
+            self.assertEqual(self.upload().status_code, 503)
+            self.assertFalse(pipeline.run_one())
+            process.assert_not_called()
+
+    def test_owner_surface_and_csrf_isolation(self):
+        row = self.create()
+        other = member(get_user_model().objects.create_user(username="review-other"))
+        CreatorProfile.objects.create(user=other, consented_at=timezone.now())
+        Channel.objects.create(
+            user=other,
+            youtube_id="synthetic-other-review",
+            next_sync_at=timezone.now() + timedelta(days=100),
+        )
+        client = Client(HTTP_HOST="localhost:3000")
+        client.force_login(other)
+        for suffix in ["", "files/video/", "files/guideline/", "files/captions/"]:
+            self.assertEqual(client.get(f"{self.base}{row.pk}/{suffix}").status_code, 404)
+        self.assertEqual(client.get(self.base).json()["reviews"], [])
+        business = member(get_user_model().objects.create_user(username="review-business"))
+        make_business(business, "합성 광고주")
+        brand = Client(HTTP_HOST="localhost:3200")
+        brand.force_login(business)
+        brand.cookies["porturun_business_session"] = brand.cookies[
+            "porturun_influencer_session"
+        ].value
+        self.assertEqual(brand.get("/api/business/video-reviews/").status_code, 200)
+        self.assertEqual(
+            brand.get(f"/api/business/video-reviews/{row.pk}/files/video/").status_code, 404
+        )
+        self.assertEqual(brand.get(self.base).status_code, 404)
+        csrf = Client(enforce_csrf_checks=True, HTTP_HOST="localhost:3000")
+        csrf.force_login(self.user)
+        self.assertEqual(
+            csrf.post(self.base, {}, HTTP_X_CSRFTOKEN="synthetic-invalid-csrf").status_code, 403
+        )
+        self.assertEqual(Client(HTTP_HOST="localhost:3000").get(self.base).status_code, 401)
+
+    def test_idempotency_and_daily_budget_survive_deletion(self):
+        key = uuid.uuid4()
+        self.assertEqual(self.upload(key).status_code, 201)
+        self.assertEqual(self.upload(key).status_code, 200)
+        self.assertEqual(VideoReview.objects.count(), 1)
+        self.assertEqual(ReviewUsage.objects.get(owner=self.user).submissions, 1)
+        row = VideoReview.objects.get()
+        folder = directory(row.pk)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(row, action="delete").status_code, 200)
+        self.assertFalse(folder.exists())
+        usage = ReviewUsage.objects.get(owner=self.user)
+        usage.submissions = 10
+        usage.save()
+        self.assertEqual(self.upload().status_code, 429)
+
+    def test_busy_delete_and_invalid_ranges_do_not_mutate(self):
+        row = self.create()
+        row.status = "REVIEWING"
+        row.save()
+        self.assertEqual(self.post(row, action="delete").status_code, 409)
+        row.status, row.duration, row.requirements = "AWAITING_SEGMENT", 1000, PLAN["requirements"]
+        row.save()
+        for segments in [
+            [{"start": 1, "end": 1001}],
+            [{"start": 1, "end": 650}],
+            [{"start": 1, "end": 5}, {"start": 4, "end": 6}],
+            [{"start": True, "end": 5}],
+        ]:
+            self.assertEqual(
+                self.post(row, action="confirm_segments", segments=segments).status_code, 400
+            )
+        segments = [{"start": 1, "end": 3}]
+        self.assertEqual(
+            self.post(row, action="confirm_segments", segments=segments).status_code, 200
+        )
+        self.assertEqual(
+            self.post(row, action="confirm_segments", segments=segments).status_code, 200
+        )
+        row.refresh_from_db()
+        self.assertEqual(row.status, "QUEUED_REVIEW")
+
+    def test_private_video_ranges_and_captions(self):
+        row = self.create()
+        url = f"{self.base}{row.pk}/files/"
+        row.transcript = TRANSCRIPT
+        row.save()
+
+        async def consume(response):
+            return b"".join([chunk async for chunk in response.streaming_content])
+
+        response = self.client.get(url + "video/", HTTP_RANGE="bytes=4-7")
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual(async_to_sync(consume)(response), b"ftyp")
+        response = self.client.get(url + "video/", HTTP_RANGE="bytes=-2")
+        self.assertEqual(async_to_sync(consume)(response), b"00")
+        self.assertEqual(self.client.get(url + "video/", HTTP_RANGE="bytes=900-").status_code, 416)
+        self.assertContains(self.client.get(url + "captions/"), "WEBVTT")
+        row.expires_at = timezone.now() - timedelta(seconds=1)
+        row.save()
+        self.assertEqual(self.client.get(url + "video/").status_code, 404)
+        folder = directory(row.pk)
+        with self.captureOnCommitCallbacks(execute=True):
+            pipeline.expire()
+        self.assertFalse(folder.exists())
+
+    def test_pipeline_requires_human_segment_then_returns_grounded_complete_report(self):
+        row = self.create()
+        with (
+            patch("video_reviews.media.probe", return_value=4),
+            patch("video_reviews.media.document", return_value=GUIDELINE),
+            patch("video_reviews.media.audio"),
+            patch(
+                "video_reviews.provider.transcribe",
+                return_value=(TRANSCRIPT, {"request_id": "stt-synthetic"}),
+            ) as stt,
+            patch(
+                "video_reviews.provider.structured",
+                return_value=(copy.deepcopy(PLAN), {"request_id": "plan-synthetic"}),
+            ),
+        ):
+            self.assertTrue(pipeline.run_one())
+            self.assertFalse(pipeline.run_one())
+            stt.assert_called_once()
+        row.refresh_from_db()
+        self.assertEqual(row.status, "AWAITING_SEGMENT")
+        self.assertEqual(row.segments, [])
+        self.post(row, action="confirm_segments", segments=PLAN["segments"])
+        frames = [{"id": 0, "time": 2, "start": 1, "end": 3, "scope": "ad", "file": "frame-0.jpg"}]
+        with (
+            patch("video_reviews.media.extract", return_value=frames),
+            patch("video_reviews.provider.transcribe") as stt,
+            patch(
+                "video_reviews.provider.structured",
+                return_value=(report(frames), {"request_id": "review-synthetic"}),
+            ),
+        ):
+            self.assertTrue(pipeline.run_one())
+            stt.assert_not_called()
+        row.refresh_from_db()
+        self.assertEqual(row.status, "COMPLETED")
+        self.assertTrue(row.result["human_review_required"])
+        self.assertEqual(set(row.receipts), {"transcription", "plan", "review"})
+
+    def test_invalid_or_partial_ai_results_cannot_be_completed_and_retry_reuses_stt(self):
+        row = self.create()
+        row.duration, row.guideline_text, row.transcript = 4, GUIDELINE, TRANSCRIPT
+        row.save()
+        invalid = copy.deepcopy(PLAN)
+        invalid["requirements"][0]["quote"] = "문서에 존재하지 않는 내용"
+        with (
+            patch("video_reviews.provider.structured", return_value=(invalid, {})),
+            patch("video_reviews.provider.transcribe") as stt,
+        ):
+            pipeline.run_one()
+            stt.assert_not_called()
+        row.refresh_from_db()
+        self.assertEqual(row.error_code, "UNGROUNDED_GUIDELINE")
+        self.assertEqual(row.status, "FAILED")
+        self.assertEqual(self.post(row, action="retry").status_code, 200)
+        with (
+            patch("video_reviews.provider.structured", return_value=(copy.deepcopy(PLAN), {})),
+            patch("video_reviews.provider.transcribe") as stt,
+        ):
+            pipeline.run_one()
+            stt.assert_not_called()
+        row.refresh_from_db()
+        row.frames = [{"id": 0}]
+        row.requirements = PLAN["requirements"]
+        incomplete = report(row.frames)
+        incomplete["checklist"] = []
+        with self.assertRaises(ReviewError):
+            pipeline.validate_report(incomplete, row)
+
+    def test_expired_lease_fails_without_replaying_paid_calls_and_stale_worker_cannot_write(self):
+        row = self.create()
+        row.status, row.lease_token = "TRANSCRIBING", uuid.uuid4()
+        row.lease_until = timezone.now() - timedelta(seconds=1)
+        row.save()
+        self.assertIsNone(pipeline.claim())
+        with self.assertRaises(ReviewError):
+            pipeline.checkpoint(row, status="COMPLETED")
+        row.refresh_from_db()
+        self.assertEqual(row.error_code, "WORKER_INTERRUPTED")
+        self.assertEqual(row.status, "FAILED")
+
+    def test_disabled_queue_recovers_interrupted_work_without_making_paid_calls(self):
+        row = self.create()
+        row.status, row.lease_token = "EXTRACTING", uuid.uuid4()
+        row.lease_until = timezone.now() - timedelta(seconds=1)
+        row.save()
+        with (
+            override_settings(VIDEO_REVIEW_ENABLED=False),
+            patch("video_reviews.pipeline.process") as process,
+        ):
+            self.assertFalse(pipeline.run_one())
+            process.assert_not_called()
+        row.refresh_from_db()
+        self.assertEqual(row.status, "FAILED")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.post(row, action="delete").status_code, 200)
+
+    def test_expired_worker_cannot_renew_its_own_lease(self):
+        row = self.create()
+        claimed = pipeline.claim()
+        VideoReview.objects.filter(pk=row.pk).update(
+            lease_until=timezone.now() - timedelta(seconds=1)
+        )
+        with self.assertRaisesMessage(ReviewError, "LEASE_LOST"):
+            pipeline.checkpoint(claimed, status="COMPLETED")
+
+    def test_transcript_cannot_be_clamped_to_an_inverted_time_range(self):
+        row = self.create()
+        row.duration, row.guideline_text = 4, GUIDELINE
+        row.save()
+        with (
+            patch("video_reviews.media.audio"),
+            patch(
+                "video_reviews.provider.transcribe",
+                return_value=([{"start": 4.1, "end": 4.3, "text": "영상 밖 자막"}], {}),
+            ),
+            patch("video_reviews.provider.structured") as structured,
+        ):
+            pipeline.run_one()
+            structured.assert_not_called()
+        row.refresh_from_db()
+        self.assertEqual(row.error_code, "INVALID_TRANSCRIPT")
+        self.assertEqual(row.transcript, [])
+
+    def test_derived_assets_use_only_the_committed_run_and_retry_reuses_saved_frames(self):
+        row = self.create()
+        root = directory(row.pk)
+        saved = root / "runs" / str(uuid.uuid4())
+        saved.mkdir(parents=True)
+        (saved / "frame-0.jpg").write_bytes(b"committed-frame")
+        (saved / "clip-0.mp4").write_bytes(b"committed-clip")
+        (root / "frame-0.jpg").write_bytes(b"stale-frame")
+        row.frames = [
+            {
+                "id": 0,
+                "time": 2,
+                "start": 1,
+                "end": 3,
+                "scope": "ad",
+                "file": str((saved / "frame-0.jpg").relative_to(root)),
+            }
+        ]
+        row.segments, row.requirements, row.duration = PLAN["segments"], PLAN["requirements"], 4
+        row.status = "FAILED"
+        row.save()
+        url = f"{self.base}{row.pk}/files/"
+        response = self.client.get(url + "frame-0/")
+        self.assertEqual(b"".join(response.streaming_content), b"committed-frame")
+
+        async def consume(response):
+            return b"".join([chunk async for chunk in response.streaming_content])
+
+        self.assertEqual(
+            async_to_sync(consume)(self.client.get(url + "clip-0/")), b"committed-clip"
+        )
+        self.assertEqual(self.post(row, action="retry").status_code, 200)
+        with (
+            patch("video_reviews.media.extract") as extract,
+            patch("video_reviews.provider.structured", return_value=(report(row.frames), {})),
+        ):
+            pipeline.run_one()
+            extract.assert_not_called()
+        row.refresh_from_db()
+        self.assertEqual(row.status, "COMPLETED")
+        self.assertEqual(row.frames[0]["file"], str((saved / "frame-0.jpg").relative_to(root)))
+
+    def test_database_owner_cascade_supports_code_without_review_models(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("Production uses PostgreSQL database cascades")
+        row = self.create()
+        owner = get_user_model().objects.create_user(username="review-legacy-delete")
+        row.owner = owner
+        row.save()
+        ReviewUsage.objects.create(owner=owner, day=timezone.localdate(), submissions=1)
+        # This is the deletion boundary of an older ORM that cannot collect the new tables.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"DELETE FROM {connection.ops.quote_name(owner._meta.db_table)} WHERE id = %s",
+                [owner.pk],
+            )
+        self.assertFalse(VideoReview.objects.filter(pk=row.pk).exists())
+        self.assertFalse(ReviewUsage.objects.filter(owner_id=owner.pk).exists())
+
+    def test_empty_summary_or_missing_fix_in_an_issue_cannot_complete_review(self):
+        row = self.create()
+        row.duration, row.requirements, row.frames = 4, PLAN["requirements"], [{"id": 0}]
+        result = report(row.frames)
+        result["summary"] = ""
+        with self.assertRaises(ReviewError):
+            pipeline.validate_report(result, row)
+        result = report(row.frames)
+        result["shots"][0].update(state="issue", suggestion="")
+        with self.assertRaises(ReviewError):
+            pipeline.validate_report(result, row)
+
+
+class ProviderTests(SimpleTestCase):
+    @override_settings(VIDEO_REVIEW_OPENAI_API_KEY="synthetic-review-key")
+    def test_billing_limits_are_distinct_from_temporary_rate_limits(self):
+        for code, expected in [
+            ("project_spend_limit_exceeded", "AI_QUOTA_EXCEEDED"),
+            ("insufficient_quota", "AI_QUOTA_EXCEEDED"),
+            ("rate_limit_exceeded", "AI_RATE_LIMIT"),
+        ]:
+            with patch("video_reviews.provider.requests.post") as post:
+                response = post.return_value.__enter__.return_value
+                response.status_code = 429
+                response.iter_content.return_value = [
+                    json.dumps({"error": {"code": code}}).encode()
+                ]
+                with self.assertRaisesMessage(ReviewError, expected):
+                    provider.post("responses", json={})
+                self.assertEqual(
+                    post.call_args.kwargs["headers"]["Authorization"], "Bearer synthetic-review-key"
+                )
+
+    def test_blank_or_out_of_order_transcript_is_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            audio = Path(root) / "audio.mp3"
+            audio.touch()
+            for rows in [
+                [{"start": 0, "end": 1, "text": " "}],
+                [{"start": 2, "end": 3, "text": "나중"}, {"start": 0, "end": 1, "text": "이전"}],
+            ]:
+                with (
+                    patch(
+                        "video_reviews.provider.post",
+                        return_value=({"segments": rows}, "synthetic"),
+                    ),
+                    self.assertRaisesMessage(ReviewError, "INVALID_TRANSCRIPT"),
+                ):
+                    provider.transcribe(audio)
+
+    @override_settings(VIDEO_REVIEW_OPENAI_API_KEY="synthetic", VIDEO_REVIEW_MODEL="gpt-4.1")
+    def test_provider_contract_is_strict_private_and_refusal_fails(self):
+        response = {
+            "status": "completed",
+            "model": "synthetic",
+            "output": [
+                {"type": "message", "content": [{"type": "output_text", "text": json.dumps(PLAN)}]}
+            ],
+        }
+        with patch(
+            "video_reviews.provider.post", return_value=(response, "request-synthetic")
+        ) as post:
+            value, receipt = provider.structured(
+                "합성 지시", {"guideline": GUIDELINE}, provider.PLAN
+            )
+        self.assertEqual(value, PLAN)
+        self.assertEqual(receipt["request_id"], "request-synthetic")
+        payload = post.call_args.kwargs["json"]
+        self.assertFalse(payload["store"])
+        self.assertTrue(payload["text"]["format"]["strict"])
+        response["output"][0]["content"] = [{"type": "refusal", "refusal": "synthetic"}]
+        with (
+            patch("video_reviews.provider.post", return_value=(response, "synthetic")),
+            self.assertRaises(ReviewError),
+        ):
+            provider.structured("", {}, provider.PLAN)
+
+
+class QueueConcurrencyTests(TransactionTestCase):
+    def test_two_workers_cannot_claim_the_same_review(self):
+        user = get_user_model().objects.create_user(username="review-concurrent")
+        row = VideoReview.objects.create(
+            owner=user,
+            side="creator",
+            client_key=uuid.uuid4(),
+            title="동시 선점 검수",
+            guideline_name="guide.txt",
+            video_name="video.mp4",
+            guideline_suffix=".txt",
+            video_suffix=".mp4",
+            consented_at=timezone.now(),
+            expires_at=timezone.now() + timedelta(days=7),
+        )
+        barrier = Barrier(2)
+
+        def claim():
+            close_old_connections()
+            try:
+                barrier.wait(timeout=10)
+                claimed = pipeline.claim()
+                return claimed.pk if claimed else None
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: claim(), range(2)))
+        self.assertCountEqual(results, [row.pk, None])
+
+
+class MediaTests(SimpleTestCase):
+    def test_docx_rejects_encoded_dtd_and_deeply_nested_markup(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "guide.docx"
+            for xml in [
+                (
+                    '<?xml version="1.0" encoding="UTF-16"?>'
+                    '<!DOCTYPE x [<!ENTITY x "내용">]><x>&x;</x>'
+                ).encode("utf-16"),
+                ("<x>" * 80 + "내용" + "</x>" * 80).encode(),
+            ]:
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("word/document.xml", xml)
+                with self.assertRaisesMessage(ReviewError, "INVALID_DOCUMENT"):
+                    media.document(path)
+
+    def test_decoder_output_and_execution_time_are_bounded(self):
+        for code, timeout in [
+            ("print('x' * (2 * 1024**2))", 10),
+            ("import time; time.sleep(10)", 0.1),
+        ]:
+            with self.assertRaisesMessage(ReviewError, "MEDIA_PROCESSING_FAILED"):
+                media.run([sys.executable, "-c", code], timeout=timeout)
+
+    def test_text_and_docx_require_readable_bounded_text(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "guide.txt"
+            path.write_text(GUIDELINE)
+            self.assertEqual(media.document(path), GUIDELINE)
+            path.write_text("가" * 30001)
+            with self.assertRaises(ReviewError):
+                media.document(path)
+            path = Path(root) / "guide.docx"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr(
+                    "word/document.xml",
+                    f'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>{GUIDELINE}</w:t></w:r></w:p></w:document>',
+                )
+            self.assertEqual(media.document(path), GUIDELINE)
+
+    def test_real_media_extracts_timed_audio_clip_scene_frames_and_context(self):
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg is installed in the Docker verification image")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            video = root / "video.mp4"
+            media.ffmpeg(
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=red:s=320x180:r=10:d=2[r];color=c=blue:s=320x180:r=10:d=2[b];[r][b]concat=n=2:v=1:a=0",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=4",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+                video,
+            )
+            duration = media.probe(video)
+            self.assertAlmostEqual(duration, 4, delta=0.3)
+            media.audio(video, root / "audio.mp3")
+            self.assertGreater((root / "audio.mp3").stat().st_size, 1000)
+            output = root / "runs" / str(uuid.uuid4())
+            output.mkdir(parents=True)
+            frames = media.extract(
+                SimpleNamespace(
+                    video_suffix=".mp4", duration=duration, segments=[{"start": 1, "end": 3}]
+                ),
+                root,
+                output,
+            )
+            ad = [f for f in frames if f["scope"] == "ad"]
+            self.assertGreaterEqual(len(ad), 2)
+            self.assertTrue(all(1 <= f["time"] <= 3 for f in ad))
+            self.assertTrue(any(f["scope"] == "context" for f in frames))
+            self.assertTrue(all((root / f["file"]).is_file() for f in frames))
+            self.assertFalse((root / "clip-0.mp4").exists())
+            self.assertAlmostEqual(media.probe(output / "clip-0.mp4"), 2, delta=0.3)

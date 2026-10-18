@@ -1,13 +1,17 @@
 name: porturun
 
 x-django-environment: &django-environment
+  VIDEO_REVIEW_ENABLED: ${VIDEO_REVIEW_ENABLED:-False}
+  VIDEO_REVIEW_OPENAI_API_KEY: ${VIDEO_REVIEW_OPENAI_API_KEY:-}
+  VIDEO_REVIEW_MODEL: ${VIDEO_REVIEW_MODEL:-gpt-4.1}
+  VIDEO_REVIEW_ROOT: /state/video-reviews
   ADVERTISER_RESEARCH_ENABLED: ${ADVERTISER_RESEARCH_ENABLED:-False}
   ADVERTISER_RESEARCH_TOKEN: ${ADVERTISER_RESEARCH_TOKEN:-}
   ADVERTISER_AUTOMATIC_ENABLED: ${ADVERTISER_AUTOMATIC_ENABLED:-false}
   ADVERTISER_AUTOMATIC_PUBLISH_ENABLED: ${ADVERTISER_AUTOMATIC_PUBLISH_ENABLED:-false}
   ADVERTISER_AUTOMATIC_ACTOR_ID: ${ADVERTISER_AUTOMATIC_ACTOR_ID:-0}
-  ADVERTISER_AUTOMATIC_LOOKBACK_DAYS: ${ADVERTISER_AUTOMATIC_LOOKBACK_DAYS:-90}
-  ADVERTISER_AUTOMATIC_MIN_VIEWS: ${ADVERTISER_AUTOMATIC_MIN_VIEWS:-10000}
+  ADVERTISER_AUTOMATIC_LOOKBACK_DAYS: ${ADVERTISER_AUTOMATIC_LOOKBACK_DAYS:-30}
+  ADVERTISER_AUTOMATIC_MIN_VIEWS: ${ADVERTISER_AUTOMATIC_MIN_VIEWS:-0}
   ADVERTISER_AUTOMATIC_TARGET_LANGUAGE: ${ADVERTISER_AUTOMATIC_TARGET_LANGUAGE:-ko}
   DEBUG: "True"
   DJANGO_SECRET_KEY: porturun-local-development-only
@@ -16,6 +20,13 @@ x-django-environment: &django-environment
   SLACK_SECURITY_CHANNEL_ID: ${SLACK_SECURITY_CHANNEL_ID:-}
   DATABASE_URL: postgres://${POSTGRES_USER:-porturun}:${POSTGRES_PASSWORD:-porturun-local}@postgres:5432/${POSTGRES_DB:-porturun}
   DB_JIT: ${DB_JIT:-False}
+  DB_POOL: ${DB_POOL:-True}
+  DB_POOL_MIN_SIZE: ${DB_POOL_MIN_SIZE:-2}
+  DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-10}
+  DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+  DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
+  DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
+  DB_CONN_HEALTH_CHECKS: ${DB_CONN_HEALTH_CHECKS:-False}
   REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
   ALLOWED_HOSTS: localhost,127.0.0.1,django,next
   CSRF_TRUSTED_ORIGINS: http://localhost:3000,http://localhost:3100,http://localhost:3200
@@ -79,6 +90,12 @@ x-django-environment: &django-environment
 x-collector-environment: &collector-environment
   RESEARCH_OPENAI_API_KEY: ${RESEARCH_OPENAI_API_KEY:-}
   RESEARCH_LLM_APPROVED: ${RESEARCH_LLM_APPROVED:-false}
+  RESEARCH_ANALYSIS_CONCURRENCY: ${RESEARCH_ANALYSIS_CONCURRENCY:-1}
+  RESEARCH_BATCH_ENABLED: ${RESEARCH_BATCH_ENABLED:-false}
+  RESEARCH_BATCH_SIZE: ${RESEARCH_BATCH_SIZE:-1000}
+  RESEARCH_YOUTUBE_DAILY_SEARCH_CALLS: ${RESEARCH_YOUTUBE_DAILY_SEARCH_CALLS:-40}
+  RESEARCH_YOUTUBE_DAILY_OTHER_CALLS: ${RESEARCH_YOUTUBE_DAILY_OTHER_CALLS:-1000}
+  RESEARCH_YOUTUBE_DAILY_COMMENT_CALLS: ${RESEARCH_YOUTUBE_DAILY_COMMENT_CALLS:-200}
   YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
   RESEARCH_API_TOKEN: ${ADVERTISER_RESEARCH_TOKEN:-}
   RESEARCH_API_ORIGIN: http://django:8000
@@ -96,6 +113,7 @@ x-django-service: &django-service
   <<: *django-container
   volumes:
     - ./ptr_django:/app
+    - video_review_data:/state/video-reviews
   depends_on:
     postgres:
       condition: service_healthy
@@ -209,6 +227,8 @@ services:
     # 검사에서 로컬 운영 연동값을 사용해 외부 발송하지 않는다.
     environment:
       <<: *django-environment
+      VIDEO_REVIEW_ENABLED: "False"
+      VIDEO_REVIEW_OPENAI_API_KEY: ""
       # 구형 세 진입점 회귀 fixture와 신규 도메인 override를 함께 검사한다.
       INFLUENCER_SITE_URL: http://localhost:3100
       # 기존 경로는 기본 비활성 상태로, 통합 인증은 테스트별 override로 검사한다.
@@ -242,6 +262,7 @@ services:
 
   advertiser-check:
     <<: *django-container
+    environment: {}
     profiles: [tools]
     network_mode: none
     command: [python, -m, pytest, automation/collector/tests, -q, -p, "no:cacheprovider"]
@@ -256,6 +277,10 @@ services:
 
   youtube-worker:
     <<: *django-service
+    environment:
+      <<: *django-environment
+      VIDEO_REVIEW_ENABLED: "False"
+      VIDEO_REVIEW_OPENAI_API_KEY: ""
     command: python manage.py youtube_worker
     depends_on:
       django:
@@ -286,6 +311,7 @@ services:
         condition: service_healthy
 
 volumes:
+  video_review_data:
   advertiser_research_data:
   pgdata:
   redisdata:

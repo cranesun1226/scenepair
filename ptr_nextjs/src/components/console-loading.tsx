@@ -1,5 +1,7 @@
 "use client";
 
+import { VideoReviewLoading } from "./video-review-loading";
+
 import {
   ChannelPeriodSummary,
   ChannelSyncStatus,
@@ -1014,6 +1016,7 @@ export function ConsolePanelLoading({
   if (tab === "workspace" || tab === "requests")
     return side === "creator" ? <CreatorChatMainLoading /> : <ChatMainLoading />;
   if (tab === "home") return <HomeLoading />;
+  if (tab === "review") return <VideoReviewLoading />;
   if (tab === "market") return <AdvertiserDiscoveryLoading />;
   if (tab === "creators") return <CreatorDiscoveryLoading />;
   if (tab === "settings") return <SettingsLoading />;

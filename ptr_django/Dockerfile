@@ -13,6 +13,7 @@ COPY pyproject.toml uv.lock ./
 
 FROM base AS development
 
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg poppler-utils && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,id=porturun-uv,target=/root/.cache/uv,sharing=locked uv sync --frozen
 COPY . .
 EXPOSE 8000
@@ -20,6 +21,7 @@ CMD ["uvicorn", "config.asgi:application", "--host", "0.0.0.0", "--port", "8000"
 
 FROM base AS production
 
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg poppler-utils && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,id=porturun-uv,target=/root/.cache/uv,sharing=locked uv sync --frozen --no-dev
 COPY . .
 RUN DEBUG=False DJANGO_SECRET_KEY=build-only-placeholder-key-with-more-than-fifty-characters-0000 \
@@ -27,7 +29,7 @@ RUN DEBUG=False DJANGO_SECRET_KEY=build-only-placeholder-key-with-more-than-fift
     PUBLIC_SITE_URL=https://build.invalid INFLUENCER_SITE_URL=https://influencer.build.invalid \
     ADVERTISER_SITE_URL=https://advertiser.build.invalid python manage.py collectstatic --noinput \
     && useradd --create-home app \
-    && mkdir /state \
+    && mkdir -p /state/video-reviews \
     && chown -R app:app /app /state
 USER app
 EXPOSE 8000

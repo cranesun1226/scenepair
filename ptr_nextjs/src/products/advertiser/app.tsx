@@ -1,5 +1,7 @@
 "use client";
 
+import { VideoReviewWorkspace } from "@/components/video-review";
+
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, isLoginRequired, message } from "@/lib/creator-api";
 import { clearApiReads } from "@/lib/api-read";
@@ -685,6 +687,13 @@ function BusinessAccount({
               csrf={session.csrf_token}
               onChanged={loadWorkspace}
               onOpenThread={openThread}
+            />
+          ) : null}
+          {displayTab === "review" ? (
+            <VideoReviewWorkspace
+              key={session.csrf_token}
+              side="business"
+              csrf={session.csrf_token}
             />
           ) : null}
           {displayTab === "credits" ? (

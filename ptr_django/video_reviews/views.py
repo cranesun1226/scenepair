@@ -1,0 +1,328 @@
+import asyncio
+import json
+import re
+import uuid
+from datetime import timedelta
+from functools import wraps
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.http import FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods
+
+from matching.api import surface_api
+from matching.views import require_console_access
+
+from .errors import ReviewError
+from .models import ACTIVE, PROCESSING, ReviewUsage, VideoReview
+from .pipeline import ranges
+from .policy import CATEGORIES, LIMITATIONS, POLICY_VERSION, SOURCES
+from .storage import directory, remove_files, save_upload
+
+VIDEO_LIMIT = 200 * 1024 * 1024
+DOCUMENT_LIMIT = 10 * 1024 * 1024
+
+
+def available():
+    return settings.VIDEO_REVIEW_ENABLED and bool(settings.VIDEO_REVIEW_OPENAI_API_KEY)
+
+
+def api(side, methods):
+    def decorate(view):
+        @surface_api(side)
+        @require_http_methods(methods)
+        @wraps(view)
+        def wrapped(request, **kwargs):
+            require_console_access(request.user, side)
+            try:
+                return view(request, side=side, **kwargs)
+            except ReviewError as exc:
+                status = (
+                    503
+                    if exc.code == "REVIEW_UNAVAILABLE"
+                    else 409
+                    if exc.code in {"REVIEW_BUSY", "RETRY_LIMIT"}
+                    else 429
+                    if exc.code == "REVIEW_LIMIT"
+                    else 400
+                )
+                return JsonResponse({"error": exc.code}, status=status)
+
+        return wrapped
+
+    return decorate
+
+
+def summary(row):
+    return {
+        "id": str(row.pk),
+        "title": row.title,
+        "status": row.status,
+        "status_label": row.get_status_display(),
+        "created_at": row.created_at.isoformat(),
+        "expires_at": row.expires_at.isoformat(),
+        "error_code": row.error_code,
+    }
+
+
+def detail(row, side):
+    prefix = "matching" if side == "creator" else "business"
+    base = f"/api/{prefix}/video-reviews/{row.pk}/files/"
+    return {
+        **summary(row),
+        "duration": row.duration,
+        "category": row.category,
+        "guideline_name": row.guideline_name,
+        "video_name": row.video_name,
+        "video_url": base + "video/",
+        "guideline_url": base + "guideline/",
+        "clip_urls": [base + f"clip-{i}/" for i in range(len(row.segments))] if row.frames else [],
+        "requirements": row.requirements,
+        "transcript": row.transcript,
+        "proposal": row.proposal,
+        "segments": row.segments,
+        "frames": [{**f, "url": base + f"frame-{f['id']}/"} for f in row.frames],
+        "result": row.result,
+        "attempts": row.attempts,
+    }
+
+
+def owned(request, side):
+    return VideoReview.objects.filter(owner=request.user, side=side, expires_at__gt=timezone.now())
+
+
+def check_limit(user):
+    rows = VideoReview.objects.filter(owner=user, expires_at__gt=timezone.now())
+    if (
+        rows.filter(status__in=ACTIVE).count() >= 3
+        or ReviewUsage.objects.filter(
+            owner=user, day=timezone.localdate(), submissions__gte=10
+        ).exists()
+    ):
+        raise ReviewError("REVIEW_LIMIT")
+
+
+def collection_view(side):
+    @api(side, ["GET", "POST"])
+    def view(request, side):
+        if request.method == "GET":
+            return JsonResponse(
+                {
+                    "available": available(),
+                    "reviews": [
+                        summary(row) for row in owned(request, side).order_by("-created_at")[:50]
+                    ],
+                    "limits": {
+                        "video_bytes": VIDEO_LIMIT,
+                        "document_bytes": DOCUMENT_LIMIT,
+                        "duration_seconds": 1800,
+                        "retention_days": 7,
+                    },
+                    "policy_version": POLICY_VERSION,
+                    "sources": SOURCES,
+                    "limitations": LIMITATIONS,
+                }
+            )
+        if not available():
+            raise ReviewError("REVIEW_UNAVAILABLE")
+        if (
+            int(request.META.get("CONTENT_LENGTH") or 0)
+            > VIDEO_LIMIT + DOCUMENT_LIMIT + 1024 * 1024
+        ):
+            raise ReviewError("FILE_TOO_LARGE")
+        if request.POST.get("consent") != "true":
+            raise ReviewError("REVIEW_CONSENT_REQUIRED")
+        key = uuid.UUID(request.POST.get("client_key", ""))
+        existing = owned(request, side).filter(client_key=key).first()
+        if existing:
+            return JsonResponse({"review": detail(existing, side)})
+        guideline, video = request.FILES.get("guideline"), request.FILES.get("video")
+        if not guideline or not video:
+            raise ReviewError("REVIEW_INPUTS_REQUIRED")
+        gs, vs = Path(guideline.name).suffix.lower(), Path(video.name).suffix.lower()
+        if gs not in {".pdf", ".docx", ".txt", ".md"} or vs not in {".mp4", ".mov", ".webm"}:
+            raise ReviewError("UNSUPPORTED_FILE")
+        if not 0 < guideline.size <= DOCUMENT_LIMIT or not 0 < video.size <= VIDEO_LIMIT:
+            raise ReviewError("FILE_TOO_LARGE")
+        header = video.read(16)
+        video.seek(0)
+        if (vs == ".webm" and not header.startswith(b"\x1aE\xdf\xa3")) or (
+            vs != ".webm" and header[4:8] not in {b"ftyp", b"moov", b"mdat"}
+        ):
+            raise ReviewError("INVALID_VIDEO")
+        category = request.POST.get("category", "general")
+        title = request.POST.get("title", "").strip() or Path(video.name).stem
+        if category not in CATEGORIES or len(title) > 120:
+            raise ReviewError("INVALID_REQUEST")
+        review_id = uuid.uuid4()
+        try:
+            with transaction.atomic():
+                # Serialize submissions across both roles for this account.
+                get_user_model().objects.select_for_update().get(pk=request.user.pk)
+                existing = owned(request, side).filter(client_key=key).first()
+                if existing:
+                    return JsonResponse({"review": detail(existing, side)})
+                check_limit(request.user)
+                usage, _ = ReviewUsage.objects.get_or_create(
+                    owner=request.user, day=timezone.localdate()
+                )
+                size = save_upload(review_id, "guideline" + gs, guideline, DOCUMENT_LIMIT)
+                size += save_upload(review_id, "video" + vs, video, VIDEO_LIMIT)
+                row = VideoReview.objects.create(
+                    id=review_id,
+                    owner=request.user,
+                    side=side,
+                    client_key=key,
+                    title=title,
+                    guideline_name=Path(guideline.name).name[:180],
+                    video_name=Path(video.name).name[:180],
+                    guideline_suffix=gs,
+                    video_suffix=vs,
+                    upload_bytes=size,
+                    category=category,
+                    consented_at=timezone.now(),
+                    expires_at=timezone.now() + timedelta(days=7),
+                )
+                usage.submissions += 1
+                usage.save(update_fields=["submissions"])
+        except Exception:
+            remove_files(review_id)
+            raise
+        return JsonResponse({"review": detail(row, side)}, status=201)
+
+    return view
+
+
+def review_view(side):
+    @api(side, ["GET", "POST"])
+    def view(request, side, review_id):
+        if request.method == "GET":
+            return JsonResponse({"review": detail(owned(request, side).get(pk=review_id), side)})
+        data = json.loads(request.body)
+        if not isinstance(data, dict):
+            raise ReviewError("INVALID_REQUEST")
+        with transaction.atomic():
+            row = owned(request, side).select_for_update().get(pk=review_id)
+            action = data.get("action")
+            if row.status in PROCESSING:
+                raise ReviewError("REVIEW_BUSY")
+            if action == "delete":
+                row.delete()
+                return JsonResponse({"deleted": True})
+            if not available():
+                raise ReviewError("REVIEW_UNAVAILABLE")
+            if action == "confirm_segments":
+                # Lost responses are safe to resubmit once queued; no second provider task is created.
+                selected = ranges(data.get("segments"), row.duration or 0)
+                if row.status == "QUEUED_REVIEW" and selected == row.segments:
+                    return JsonResponse({"review": detail(row, side)})
+                if row.status not in {"AWAITING_SEGMENT", "FAILED"} or not row.requirements:
+                    raise ReviewError("REVIEW_BUSY")
+                if row.status == "FAILED":
+                    if row.attempts >= 2:
+                        raise ReviewError("RETRY_LIMIT")
+                    row.attempts += 1
+                row.segments = selected
+                row.frames = []
+                row.result = {}
+                row.status = "QUEUED_REVIEW"
+            elif action == "retry" and row.status == "FAILED":
+                if row.attempts >= 2:
+                    raise ReviewError("RETRY_LIMIT")
+                row.attempts += 1
+                row.status = "QUEUED_REVIEW" if row.segments else "QUEUED"
+            else:
+                raise ReviewError("INVALID_REQUEST")
+            row.error_code = ""
+            row.save()
+        return JsonResponse({"review": detail(row, side)})
+
+    return view
+
+
+def file_view(side):
+    @api(side, ["GET"])
+    def view(request, side, review_id, asset):
+        row = owned(request, side).get(pk=review_id)
+        if asset == "captions":
+
+            def stamp(value):
+                millis = round(value * 1000)
+                return f"{millis // 3600000:02}:{millis // 60000 % 60:02}:{millis // 1000 % 60:02}.{millis % 1000:03}"
+
+            text = "WEBVTT\n\n" + "\n\n".join(
+                f"{stamp(item['start'])} --> {stamp(item['end'])}\n{item['text'].replace(chr(10), ' ').replace('-->', '→').replace('<', '&lt;')}"
+                for item in row.transcript
+            )
+            return HttpResponse(text, content_type="text/vtt; charset=utf-8")
+        filename, mime, attachment = "", "", False
+        if asset == "guideline":
+            filename, mime, attachment = (
+                "guideline" + row.guideline_suffix,
+                "application/octet-stream",
+                True,
+            )
+        elif asset == "video":
+            filename = "video" + row.video_suffix
+            mime = {".mov": "video/quicktime", ".mp4": "video/mp4", ".webm": "video/webm"}[
+                row.video_suffix
+            ]
+        elif re.fullmatch(r"clip-\d+", asset) and row.frames and int(asset[5:]) < len(row.segments):
+            filename, mime = str(Path(row.frames[0]["file"]).parent / (asset + ".mp4")), "video/mp4"
+        elif re.fullmatch(r"frame-\d+", asset) and int(asset[6:]) in {f["id"] for f in row.frames}:
+            filename = next(f["file"] for f in row.frames if f["id"] == int(asset[6:]))
+            mime = "image/jpeg"
+        path = directory(row.pk) / filename
+        if not filename or not path.is_file():
+            return JsonResponse({"error": "NOT_FOUND"}, status=404)
+        size = path.stat().st_size
+        byte_range = request.headers.get("Range")
+        if mime.startswith("video/"):
+            match = re.fullmatch(r"bytes=(\d*)-(\d*)", byte_range) if byte_range else None
+            start, end = 0, size - 1
+            if byte_range and match and any(match.groups()):
+                left, right = match.groups()
+                if left:
+                    start, end = int(left), min(int(right), size - 1) if right else size - 1
+                else:
+                    start = max(0, size - int(right))
+            elif byte_range:
+                start = size
+            if start > end or start >= size:
+                response = JsonResponse({"error": "INVALID_RANGE"}, status=416)
+                response["Content-Range"] = f"bytes */{size}"
+                return response
+
+            async def chunks():
+                with path.open("rb") as source:
+                    source.seek(start)
+                    remaining = end - start + 1
+                    while remaining:
+                        block = await asyncio.to_thread(source.read, min(256 * 1024, remaining))
+                        if not block:
+                            break
+                        remaining -= len(block)
+                        yield block
+
+            response = StreamingHttpResponse(
+                chunks(), status=206 if byte_range else 200, content_type=mime
+            )
+            if byte_range:
+                response["Content-Range"] = f"bytes {start}-{end}/{size}"
+            response["Content-Length"] = str(end - start + 1)
+        else:
+            response = FileResponse(
+                path.open("rb"),
+                as_attachment=attachment,
+                filename=row.guideline_name if attachment else filename,
+                content_type=mime,
+            )
+        response["Accept-Ranges"] = "bytes" if mime.startswith("video/") else "none"
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return response
+
+    return view
