@@ -26,6 +26,7 @@ import {
   REVIEW_DESCRIPTION,
 } from "./video-review-loading";
 import { ChatIcon } from "./chat-icon";
+import { Badge, EmptyState, Segmented, Tabs, TabPanel } from "./ui";
 
 async function request<T>(
   path: string,
@@ -61,7 +62,9 @@ function selectionSnapshot() {
   const value = new URL(window.location.href).searchParams.get("review");
   return value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
     ? value
-    : null;
+    : value === "new"
+      ? "new"
+      : null;
 }
 function serverSelection() {
   return null;
@@ -73,7 +76,26 @@ function message(error: unknown) {
 }
 function State({ state }: { state: "met" | "issue" | "uncertain" }) {
   return (
-    <span className={`review-state review-state--${state}`}>{REVIEW_STATE_LABELS[state]}</span>
+    <Badge tone={state === "issue" ? "danger" : state === "uncertain" ? "warn" : "success"}>
+      {REVIEW_STATE_LABELS[state]}
+    </Badge>
+  );
+}
+function JobStatus({ status, label }: { status: string; label: string }) {
+  return (
+    <Badge
+      tone={
+        status === "COMPLETED"
+          ? "success"
+          : status === "FAILED"
+            ? "danger"
+            : status === "AWAITING_SEGMENT"
+              ? "warn"
+              : "neutral"
+      }
+    >
+      {label}
+    </Badge>
   );
 }
 function ReviewSteps({ status }: { status: string }) {
@@ -232,7 +254,7 @@ function UploadForm({
         ) : null}
         <div className="review-actions">
           <button
-            className="button"
+            className="button primary"
             disabled={!available || !guideline || !video || !consent || busy}
           >
             {busy ? "업로드 중…" : "검수 시작"}
@@ -360,6 +382,7 @@ export function VideoReviewWorkspace({
   const [panelOrigin, setPanelOrigin] = useState<HTMLElement | null>(null);
   const [remove, setRemove] = useState(false);
   const [version, setVersion] = useState(0);
+  const [listFilter, setListFilter] = useState("all");
   const [view, setView] = useState("shots");
   const [filter, setFilter] = useState("all");
   const [videoOpen, setVideoOpen] = useState(false);
@@ -413,7 +436,7 @@ export function VideoReviewWorkspace({
     };
   }, [base, version, accessReset]);
   useEffect(() => {
-    if (!selected || accessReset) return;
+    if (!selected || selected === "new" || accessReset) return;
     const controller = new AbortController();
     reads.current.add(controller);
     const activeReads = reads.current;
@@ -518,11 +541,14 @@ export function VideoReviewWorkspace({
         </button>
       </div>
     );
-  if (!collection && !error) return <VideoReviewLoading />;
+  if (!collection && !error)
+    return (
+      <VideoReviewLoading creating={selected === "new"} detail={!!selected && selected !== "new"} />
+    );
   return (
     <div className="video-review-view ph-no-capture">
       <ConsolePageHeader
-        title="검수 AI"
+        title="검수"
         description={REVIEW_DESCRIPTION}
         actions={
           <>
@@ -535,10 +561,14 @@ export function VideoReviewWorkspace({
                 setPanelOpen(true);
               }}
             >
-              검수 내역
+              검수 정보
             </button>
-            {selected ? (
-              <button className="button quiet" disabled={busy} onClick={() => select(null)}>
+            {selected !== "new" ? (
+              <button
+                className="button primary"
+                disabled={busy}
+                onClick={() => guardNavigation(() => select("new"))}
+              >
                 새 검수
               </button>
             ) : null}
@@ -558,7 +588,90 @@ export function VideoReviewWorkspace({
           {pollError}
         </p>
       ) : null}
+      {selected ? (
+        <div className="review-back-row">
+          <button
+            className="inline-action"
+            disabled={busy || uploadBusy}
+            onClick={() => guardNavigation(() => select(null))}
+          >
+            <ChatIcon name="back" />
+            검수 목록
+          </button>
+          {selected === "new" ? <span>새 검수</span> : null}
+        </div>
+      ) : null}
       {!selected ? (
+        <>
+          <Tabs
+            label="검수 목록 보기"
+            variant="pill"
+            value={listFilter}
+            onChange={setListFilter}
+            items={[
+              { key: "all", label: `전체 ${collection?.reviews.length || 0}` },
+              {
+                key: "active",
+                label: `진행 중 ${collection?.reviews.filter((row) => !["COMPLETED", "FAILED"].includes(row.status)).length || 0}`,
+              },
+              {
+                key: "completed",
+                label: `완료 ${collection?.reviews.filter((row) => row.status === "COMPLETED").length || 0}`,
+              },
+            ]}
+          />
+          <TabPanel label="검수 목록 보기" value={listFilter}>
+            <div className="review-list">
+              {(collection?.reviews || [])
+                .filter(
+                  (row) =>
+                    listFilter === "all" ||
+                    (listFilter === "completed"
+                      ? row.status === "COMPLETED"
+                      : !["COMPLETED", "FAILED"].includes(row.status)),
+                )
+                .map((row) => (
+                  <button className="review-list-row" key={row.id} onClick={() => select(row.id)}>
+                    <span className="review-list-icon">
+                      <ChatIcon name="file" />
+                    </span>
+                    <span className="review-list-name">
+                      <strong>{row.title}</strong>
+                      <span>
+                        {new Date(row.created_at).toLocaleDateString("ko-KR", {
+                          timeZone: "Asia/Seoul",
+                        })}
+                      </span>
+                    </span>
+                    <JobStatus status={row.status} label={row.status_label} />
+                    <span aria-hidden="true">→</span>
+                  </button>
+                ))}
+            </div>
+            {!(collection?.reviews || []).some(
+              (row) =>
+                listFilter === "all" ||
+                (listFilter === "completed"
+                  ? row.status === "COMPLETED"
+                  : !["COMPLETED", "FAILED"].includes(row.status)),
+            ) ? (
+              <EmptyState
+                title={listFilter === "all" ? "첫 영상을 검수해 보세요" : "아직 검수 내역이 없어요"}
+                description={
+                  listFilter === "all" ? "가이드라인과 영상을 함께 올려 주세요." : undefined
+                }
+                actions={
+                  listFilter === "all" ? (
+                    <button className="button primary" onClick={() => select("new")}>
+                      새 검수
+                    </button>
+                  ) : undefined
+                }
+              />
+            ) : null}
+          </TabPanel>
+        </>
+      ) : selected === "new" ? (
         <UploadForm
           csrf={csrf}
           path={base}
@@ -583,36 +696,12 @@ export function VideoReviewWorkspace({
                 {selectedReview.duration ? reviewTime(selectedReview.duration) : "영상 확인 중"}
               </p>
             </div>
-            <span className="review-status" role="status">
-              {selectedReview.status_label}
+            <span role="status">
+              <JobStatus status={selectedReview.status} label={selectedReview.status_label} />
             </span>
           </section>
           {selectedReview.status !== "COMPLETED" ? (
             <ReviewSteps status={selectedReview.status} />
-          ) : null}
-          {selectedReview.status === "COMPLETED" ? (
-            <section className="review-result-counts" aria-label="가이드라인 검수 요약">
-              {(["issue", "uncertain", "met"] as const).map((state) => (
-                <button
-                  key={state}
-                  className={`review-count review-count--${state}`}
-                  aria-pressed={view === "checklist" && filter === state}
-                  onClick={() => {
-                    setView("checklist");
-                    setFilter(state);
-                  }}
-                >
-                  <span>{REVIEW_STATE_LABELS[state]}</span>
-                  <strong>
-                    {
-                      (selectedReview.result.checklist || []).filter((row) => row.state === state)
-                        .length
-                    }
-                    <small>개</small>
-                  </strong>
-                </button>
-              ))}
-            </section>
           ) : null}
           {selectedReview.duration ? (
             <section className="review-section review-player-section">
@@ -699,142 +788,162 @@ export function VideoReviewWorkspace({
           ) : null}
           {selectedReview.transcript.length ? (
             <>
-              <div className="review-tabs" role="group" aria-label="검수 결과 보기">
-                {(selectedReview.status === "COMPLETED"
+              <Tabs
+                label="검수 결과 보기"
+                variant="pill"
+                className="review-result-tabs"
+                value={selectedReview.status === "COMPLETED" ? view : "transcript"}
+                onChange={(key) => {
+                  setView(key);
+                  setFilter("all");
+                }}
+                items={(selectedReview.status === "COMPLETED"
                   ? [
-                      ["shots", "컷"],
+                      ["shots", "컷별 검수"],
                       ["checklist", "가이드라인"],
                       ["checks", "종합"],
                       ["transcript", "자막"],
                     ]
                   : [["transcript", "자막"]]
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    className="button quiet"
-                    aria-pressed={
-                      (selectedReview.status === "COMPLETED" ? view : "transcript") === key
-                    }
-                    onClick={() => {
-                      setView(key);
-                      setFilter("all");
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {view === "transcript" || selectedReview.status !== "COMPLETED" ? (
-                <section className="review-section review-transcript" aria-label="전체 자막">
-                  {selectedReview.transcript.map((row, i) => (
-                    <div key={i}>
-                      <button
-                        className="review-time"
-                        onClick={() => seek(row.start)}
-                        aria-label={`${reviewTime(row.start)}로 이동`}
-                      >
-                        {reviewTime(row.start)}
-                      </button>
-                      <p>{row.text}</p>
-                    </div>
-                  ))}
-                </section>
-              ) : null}
-              {selectedReview.status === "COMPLETED" &&
-              (view === "checks" || view === "checklist") ? (
-                <div className="review-findings">
-                  {(view === "checks"
-                    ? selectedReview.result.checks || []
-                    : selectedReview.result.checklist || []
-                  )
-                    .filter(
-                      (row) => view !== "checklist" || filter === "all" || row.state === filter,
+                ).map(([key, label]) => ({ key, label }))}
+              />
+              <TabPanel
+                label="검수 결과 보기"
+                value={selectedReview.status === "COMPLETED" ? view : "transcript"}
+                className="review-result-body"
+              >
+                {selectedReview.status === "COMPLETED" && view === "checklist" ? (
+                  <Segmented
+                    label="판정"
+                    value={filter}
+                    onChange={setFilter}
+                    options={[
+                      { value: "all", label: "전체" },
+                      ...(["issue", "uncertain", "met"] as const).map((state) => ({
+                        value: state,
+                        label: `${REVIEW_STATE_LABELS[state]} ${(selectedReview.result.checklist || []).filter((row) => row.state === state).length}`,
+                      })),
+                    ]}
+                  />
+                ) : null}
+                {view === "transcript" || selectedReview.status !== "COMPLETED" ? (
+                  <section className="review-section review-transcript" aria-label="전체 자막">
+                    {selectedReview.transcript.map((row, i) => (
+                      <div key={i}>
+                        <button
+                          className="review-time"
+                          onClick={() => seek(row.start)}
+                          aria-label={`${reviewTime(row.start)}로 이동`}
+                        >
+                          {reviewTime(row.start)}
+                        </button>
+                        <p>{row.text}</p>
+                      </div>
+                    ))}
+                  </section>
+                ) : null}
+                {selectedReview.status === "COMPLETED" &&
+                (view === "checks" || view === "checklist") ? (
+                  <div className="review-findings">
+                    {(view === "checks"
+                      ? selectedReview.result.checks || []
+                      : selectedReview.result.checklist || []
                     )
-                    .sort((a, b) => {
-                      const order = { issue: 0, uncertain: 1, met: 2 };
-                      return order[a.state] - order[b.state];
-                    })
-                    .map((row, i) => {
-                      const title = row.category
-                        ? REVIEW_CATEGORY_LABELS[row.category] || row.category
-                        : selectedReview.requirements.find((item) => item.id === row.requirement_id)
-                            ?.requirement || "가이드라인";
+                      .filter(
+                        (row) => view !== "checklist" || filter === "all" || row.state === filter,
+                      )
+                      .sort((a, b) => {
+                        const order = { issue: 0, uncertain: 1, met: 2 };
+                        return order[a.state] - order[b.state];
+                      })
+                      .map((row, i) => {
+                        const title = row.category
+                          ? REVIEW_CATEGORY_LABELS[row.category] || row.category
+                          : selectedReview.requirements.find(
+                              (item) => item.id === row.requirement_id,
+                            )?.requirement || "가이드라인";
+                        return (
+                          <button
+                            className="review-finding"
+                            aria-pressed={finding?.title === title}
+                            key={row.category || row.requirement_id || i}
+                            onClick={(event) => inspect(title, row, event.currentTarget)}
+                          >
+                            <div>
+                              <strong>{title}</strong>
+                              <State state={row.state} />
+                            </div>
+                            <p>{row.evidence}</p>
+                            <span className="review-time">
+                              {reviewTime(row.start)}–{reviewTime(row.end)}
+                              <span aria-hidden="true"> →</span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                ) : null}
+                {selectedReview.status === "COMPLETED" &&
+                view === "checklist" &&
+                filter !== "all" &&
+                !(selectedReview.result.checklist || []).some((row) => row.state === filter) ? (
+                  <p className="review-empty" role="status">
+                    해당 항목이 없습니다.
+                  </p>
+                ) : null}
+                {selectedReview.status === "COMPLETED" && view === "shots" ? (
+                  <div className="review-shots">
+                    {selectedReview.frames.map((frame) => {
+                      const shot = selectedReview.result.shots?.find(
+                        (row) => row.frame_id === frame.id,
+                      );
                       return (
                         <button
-                          className="review-finding"
-                          key={row.category || row.requirement_id || i}
-                          onClick={(event) => inspect(title, row, event.currentTarget)}
+                          className="review-shot"
+                          aria-pressed={
+                            finding?.title ===
+                            `${frame.scope === "ad" ? "광고 컷" : "앞뒤 맥락"} · ${reviewTime(frame.time)}`
+                          }
+                          key={frame.id}
+                          onClick={(event) => {
+                            setPanelOrigin(event.currentTarget);
+                            seek(frame.time, false);
+                            if (shot)
+                              setFinding({
+                                title: `${frame.scope === "ad" ? "광고 컷" : "앞뒤 맥락"} · ${reviewTime(frame.time)}`,
+                                state: shot.state,
+                                evidence: shot.observation,
+                                suggestion: shot.suggestion,
+                              });
+                            setPanelOpen(true);
+                          }}
                         >
+                          {/* Authenticated private images must bypass the public image cache. */}
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={frame.url}
+                            alt={`${frame.scope === "ad" ? "광고 컷" : "맥락 이미지"} ${reviewTime(frame.time)}`}
+                            loading="lazy"
+                          />
                           <div>
-                            <strong>{title}</strong>
-                            <State state={row.state} />
+                            <span className="review-time">
+                              {reviewTime(frame.time)} · {frame.scope === "ad" ? "광고 컷" : "맥락"}
+                            </span>
+                            {shot ? <State state={shot.state} /> : null}
                           </div>
-                          <p>{row.evidence}</p>
-                          <span className="review-time">
-                            {reviewTime(row.start)}–{reviewTime(row.end)}
-                            <span aria-hidden="true"> →</span>
-                          </span>
+                          <p>{shot?.observation}</p>
                         </button>
                       );
                     })}
-                </div>
-              ) : null}
-              {selectedReview.status === "COMPLETED" &&
-              view === "checklist" &&
-              filter !== "all" &&
-              !(selectedReview.result.checklist || []).some((row) => row.state === filter) ? (
-                <p className="review-empty" role="status">
-                  해당 항목이 없습니다.
-                </p>
-              ) : null}
-              {selectedReview.status === "COMPLETED" && view === "shots" ? (
-                <div className="review-shots">
-                  {selectedReview.frames.map((frame) => {
-                    const shot = selectedReview.result.shots?.find(
-                      (row) => row.frame_id === frame.id,
-                    );
-                    return (
-                      <button
-                        className="review-shot"
-                        key={frame.id}
-                        onClick={(event) => {
-                          setPanelOrigin(event.currentTarget);
-                          seek(frame.time, false);
-                          if (shot)
-                            setFinding({
-                              title: `${frame.scope === "ad" ? "광고 컷" : "앞뒤 맥락"} · ${reviewTime(frame.time)}`,
-                              state: shot.state,
-                              evidence: shot.observation,
-                              suggestion: shot.suggestion,
-                            });
-                          setPanelOpen(true);
-                        }}
-                      >
-                        {/* Authenticated private images must bypass the public image cache. */}
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={frame.url}
-                          alt={`${frame.scope === "ad" ? "광고 컷" : "맥락 이미지"} ${reviewTime(frame.time)}`}
-                          loading="lazy"
-                        />
-                        <div>
-                          <span className="review-time">
-                            {reviewTime(frame.time)} · {frame.scope === "ad" ? "광고 컷" : "맥락"}
-                          </span>
-                          {shot ? <State state={shot.state} /> : null}
-                        </div>
-                        <p>{shot?.observation}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
+                  </div>
+                ) : null}
+              </TabPanel>
             </>
           ) : null}
         </>
       )}
       <ContextPanel
-        title={finding ? "피드백" : "검수 내역"}
+        title={finding ? "피드백" : "검수 정보"}
         onClose={() => setPanelOpen(false)}
         open={panelOpen}
         returnFocus={panelOrigin}
@@ -856,7 +965,7 @@ export function VideoReviewWorkspace({
             <h4>수정·확인 제안</h4>
             <p>{finding.suggestion || "원본을 확인한 뒤 담당자가 판단해 주세요."}</p>
             <button className="button quiet" onClick={() => setFinding(null)}>
-              검수 내역 보기
+              검수 정보 보기
             </button>
           </section>
         ) : null}
@@ -929,32 +1038,13 @@ export function VideoReviewWorkspace({
                 ) : null}
               </section>
             ) : null}
-            <section className="review-rail-section">
-              <h3>최근 검수</h3>
-              {collection?.reviews.length ? (
-                <ul className="review-history">
-                  {collection.reviews.map((row) => (
-                    <li key={row.id}>
-                      <button
-                        disabled={busy || uploadBusy}
-                        aria-current={selected === row.id ? "true" : undefined}
-                        onClick={() => guardNavigation(() => select(row.id))}
-                      >
-                        <strong>{row.title}</strong>
-                        <span>
-                          {row.status_label} ·{" "}
-                          {new Date(row.created_at).toLocaleDateString("ko-KR", {
-                            timeZone: "Asia/Seoul",
-                          })}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="small-muted">아직 검수 내역이 없습니다.</p>
-              )}
-            </section>
+            {!selectedReview ? (
+              <section className="review-rail-section">
+                <h3>영상 검수</h3>
+                <p className="small-muted">가이드라인과 영상을 함께 확인합니다.</p>
+                <Badge>7일 후 자동 삭제</Badge>
+              </section>
+            ) : null}
             <section className="review-rail-section">
               <details className="review-rail-details">
                 <summary>검수 기준·이용 안내</summary>
