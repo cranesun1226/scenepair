@@ -12,6 +12,19 @@ from automation.collector.youtube_requests import purpose
 
 SCAN_PREFIX = "scan:paid-v1:"
 LANES = (("recent", "date", 7, 6, 3), ("popular", "viewCount", 30, 12, 5))
+KOREAN_TOPICS = "브이로그|리뷰|먹방|일상|추천|여행|운동|뷰티|게임"
+# 같은 3/5페이지 예산을 분할한다. 주제어에 잡히지 않는 새 채널도 계속 발견한다.
+KOREAN_ROUTES = {
+    "recent": (
+        ("near", "relevance", 2, 1, ""),
+        ("week", "relevance", 7, 1, ""),
+        ("global", "date", 7, 1, ""),
+    ),
+    "popular": (
+        ("topics", "viewCount", 30, 4, KOREAN_TOPICS),
+        ("global", "viewCount", 30, 1, ""),
+    ),
+}
 
 
 def resumable_reason(error):
@@ -59,6 +72,10 @@ def save_scan(store, run, scan, cache=None):
                     "truncated",
                     "fallback_order",
                     "fallback_since",
+                    "strategy",
+                    "priority",
+                    "query",
+                    "yield",
                 }
             }
             if scan["done"]
@@ -140,28 +157,38 @@ def extend_window(store, run, options, cache=None):
     now = utcnow()
     language = options.get("target_language", "ko")
     for scope, order, days, hours, pages in LANES:
-        days = min(days, max(1, int(options.get("days", 30))))
         generation = str(int(now.timestamp()) // (hours * 3600))
         key = f"{SCAN_PREFIX}{scope}:{generation}:{language}:KR"
-        existing = store.job(run["id"], key)
-        if existing:
+        # 기존 세대는 완료/호출 합계/대기 ID/커서를 그대로 재개한다.
+        # 업그레이드나 run 교체가 같은 시간대에 새 페이지 예산을 만들지 않는다.
+        legacy = store.job(run["id"], key) or (cache.get("discovery:" + key) if cache else None)
+        if legacy:
+            store.save_job(run["id"], legacy)
             continue
-        scan = cache.get("discovery:" + key) if cache else None
-        if scan is None:
-            scan = {
-                "key": key,
-                "scope": scope,
-                "order": order,
-                "language": language,
-                "region": "KR",
-                "since": (now - timedelta(days=days)).isoformat(),
-                "until": now.isoformat(),
-                "max_pages": pages,
-                "pages": 0,
-                "persistent": True,
-                "done": False,
-            }
-        store.save_job(run["id"], scan)
+        routes = KOREAN_ROUTES[scope] if language == "ko" else (("", order, days, pages, ""),)
+        for priority, (strategy, route_order, route_days, route_pages, query) in enumerate(routes):
+            route_key = key + ":" + strategy if strategy else key
+            if store.job(run["id"], route_key):
+                continue
+            scan = cache.get("discovery:" + route_key) if cache else None
+            if scan is None:
+                route_days = min(route_days, max(1, int(options.get("days", 30))))
+                scan = {
+                    "key": route_key,
+                    "scope": scope,
+                    "order": route_order,
+                    "language": language,
+                    "region": "KR",
+                    "since": (now - timedelta(days=route_days)).isoformat(),
+                    "until": now.isoformat(),
+                    "max_pages": route_pages,
+                    "pages": 0,
+                    "persistent": True,
+                    "done": False,
+                }
+                if strategy:
+                    scan.update(strategy=strategy, priority=priority, query=query)
+            store.save_job(run["id"], scan)
     run["until"] = now.isoformat()
     store.save_run(run)
 
@@ -256,12 +283,15 @@ def discover(store, run, client, budget, heartbeat, options=None, cache=None):
     scopes = ("recent", "popular")
     turn = run.get("search_turn", 0) % 2
     group = [p for p in scans if p["scope"] == scopes[turn]] or scans
-    scan = min(group, key=lambda p: (p.get("visited_at", ""), p["until"]))
+    scan = min(group, key=lambda p: (p.get("visited_at", ""), p["until"], p.get("priority", 0)))
     run["search_turn"] = 1 - scopes.index(scan["scope"])
     scan["visited_at"] = utcnow().isoformat()
     store.save_run(run)
     order = scan.get("fallback_order", scan["order"])
     since = scan.get("fallback_since", scan["since"])
+    route = "paid_" + scan["scope"]
+    if scan.get("strategy"):
+        route += ":" + scan["strategy"]
     try:
         budget.check()
         if "ids" not in scan:
@@ -277,9 +307,11 @@ def discover(store, run, client, budget, heartbeat, options=None, cache=None):
             }
             if scan["language"] != "all":
                 params["relevanceLanguage"] = scan["language"]
+            if scan.get("query"):
+                params["q"] = scan["query"]
             if scan.get("token"):
                 params["pageToken"] = scan["token"]
-            with purpose(budget, "paid_" + scan["scope"], run["id"]):
+            with purpose(budget, route, run["id"]):
                 response = execute(client.search().list(**params))
             scan["ids"] = list(
                 dict.fromkeys(
@@ -292,7 +324,7 @@ def discover(store, run, client, budget, heartbeat, options=None, cache=None):
             scan["source_fetched_at"] = utcnow().isoformat()
             save_scan(store, run, scan, cache)
         previous_ids = {video_id for video_id in scan["ids"] if store.video(video_id)}
-        with purpose(budget, "paid_" + scan["scope"], run["id"]):
+        with purpose(budget, route, run["id"]):
             records = (
                 cached_details(store, client, scan["ids"], [scan["key"]], budget.stats)
                 if scan["ids"]
@@ -330,12 +362,24 @@ def discover(store, run, client, budget, heartbeat, options=None, cache=None):
             ):
                 continue
             selected.append(record)
+        confirmed = [r for r in selected if video_language(r) == "confirmed"]
+        metrics = scan.setdefault("yield", {})
+        for name, value in {
+            "returned": len(records),
+            "confirmed": len(confirmed),
+            "new_confirmed": sum(
+                store.job(run["id"], "analysis:" + r["video_id"]) is None for r in confirmed
+            ),
+            "uncached_ids": len(set(scan["ids"]) - previous_ids),
+        }.items():
+            metrics[name] = metrics.get(name, 0) + value
         enqueue(store, run, selected, budget)
         token = scan.pop("next_token", None)
         scan.pop("ids", None)
         scan["pages"] = scan.get("pages", 0) + 1
         fallback = (
             scan["scope"] == "recent"
+            and not scan.get("strategy")
             and scan["language"] == "ko"
             and order == "date"
             and scan["pages"] == 1

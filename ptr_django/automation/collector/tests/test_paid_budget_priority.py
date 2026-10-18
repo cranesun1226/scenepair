@@ -99,6 +99,18 @@ def test_retry_history_is_per_transmission_private_and_survives_old_store(tmp_pa
         assert store.connection.execute("SELECT count(*) FROM youtube_requests").fetchone()[0] == 2
 
 
+def test_search_fingerprints_distinguish_query_without_storing_search_text(tmp_path):
+    with Store(tmp_path) as store:
+        _, _, budget = setup(store)
+        for query in (None, "private-query-a", "private-query-b", "private-query-a"):
+            budget.before("search", {"order": "viewCount", **({"q": query} if query else {})})
+        rows = list(store.connection.execute("SELECT * FROM youtube_requests ORDER BY rowid"))
+        fingerprints = [r[7] for r in rows]
+        assert len(set(fingerprints)) == 3
+        assert fingerprints[1] == fingerprints[3]
+        assert "private-query" not in str(rows)
+
+
 @pytest.mark.parametrize("fresh", [False, True])
 def test_duplicate_refresh_reuses_latest_record_without_changing_original_ids(tmp_path, fresh):
     with Store(tmp_path) as store:
@@ -267,8 +279,11 @@ def test_direct_lanes_finish_before_refresh_even_with_old_backlog(tmp_path, monk
         assert events.count("search") == 8 and events[-1] == "OLDVIDEO123"
         assert events.count("ABCDEFGHIJK") == 1
         assert set(store.connection.execute("SELECT purpose FROM youtube_requests")) == {
-            ("paid_recent",),
-            ("paid_popular",),
+            ("paid_recent:near",),
+            ("paid_recent:week",),
+            ("paid_recent:global",),
+            ("paid_popular:topics",),
+            ("paid_popular:global",),
             ("refresh",),
         }
 

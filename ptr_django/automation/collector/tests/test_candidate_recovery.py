@@ -104,7 +104,7 @@ def test_new_generation_keeps_completed_history_and_pending_cursor(tmp_path, mon
         extend_window(store, run, {"days": 7}, cache)
         resumed = store.job(run["id"], old["key"])
         assert resumed["done"]
-        assert len(store.jobs(run["id"], "scan:")) == 4
+        assert len(store.jobs(run["id"], "scan:")) == 10
         assert store.job(run["id"], pending["key"])["ids"] == ["ABCDEFGHIJK"]
         assert store.job(run["id"], pending["key"])["token"] == "keep"
 

@@ -25,7 +25,18 @@ just check-automation
 | `RESEARCH_YOUTUBE_DAILY_SEARCH_CALLS`, `RESEARCH_YOUTUBE_DAILY_OTHER_CALLS`, `RESEARCH_YOUTUBE_DAILY_COMMENT_CALLS` | 저장소 전체의 일일 호출 예산; 기본 검색 40·기타 1000·댓글 200 |
 | `RESEARCH_BATCH_ENABLED`, `RESEARCH_BATCH_SIZE` | 24시간 이전 영상의 최초·보정 판정 Batch 대기열 |
 
-신규 발굴은 공식 `videoPaidProductPlacement=true`, `relevanceLanguage=ko`, `regionCode=KR`로 영상을 직접 검색한다. 최근 7일 최신순은 6시간마다 최대 3페이지, 최근 30일 조회수순은 12시간마다 최대 5페이지를 읽는다. `ADVERTISER_AUTOMATIC_LOOKBACK_DAYS`가 더 짧으면 그 기간을 적용한다. 조회수 하한 기본값은 0으로, 갓 게시된 저조회수 광고도 제외하지 않는다. 언어는 상세 원문으로 재검증한다. 최신순 첫 페이지에서 한국어 확정 후보가 하나도 없으면, 남은 동일한 3페이지 예산 안에서 최근 48시간의 한국어 관련도순으로 보완한다. 업종·광고 고지 검색어는 사용하지 않으며 원래 최신순 커서는 보관한다. `regionCode=KR`은 한국에서 시청 가능함을 뜻하며 제작자 국적·시청자 국가를 보장하지 않는다. 검색 색인과 페이지 상한 때문에 전체 유료광고의 전수 목록을 의미하지 않는다.
+신규 발굴은 공식 `videoPaidProductPlacement=true`, `relevanceLanguage=ko`, `regionCode=KR`로 영상을 직접 검색한다. 한국어 수집은 같은 페이지 예산 안에서 다음 경로를 병행한다.
+
+| 주기 | 경로 | 최대 페이지 |
+| --- | --- | --- |
+| 6시간 | 최근 48시간 관련도순, 최근 7일 관련도순, 최근 7일 최신순 | 각 1페이지, 합계 3 |
+| 12시간 | 최근 30일 한국어 주제어 조회수순, 검색어 없는 조회수순 | 각각 4·1페이지, 합계 5 |
+
+주제어는 `브이로그|리뷰|먹방|일상|추천|여행|운동|뷰티|게임`이며 광고 고지 문구를 필수로 요구하지 않는다. 첫 페이지는 경로별로 순환한 뒤 후속 페이지를 읽는다. 하루 최대 22페이지 중 6페이지(약 27%)는 검색어 없는 최신순·조회수순으로 남겨 주제어와 관련도순의 누락을 보완한다. 각 요청은 최대 50개이며 겹친 ID의 상세는 하루 캐시를 공유한다. 이는 [실제 6개 조건 비교](search-comparison-2026-10-18.md)를 바탕으로 한 초기 고정 배분으로, 자동 학습이나 전수 수집을 뜻하지 않는다.
+
+`ADVERTISER_AUTOMATIC_LOOKBACK_DAYS`가 더 짧으면 모든 경로에 그 기간을 적용한다. 조회수 하한 기본값은 0으로, 갓 게시된 저조회수 광고도 제외하지 않는다. 언어는 상세 원문으로 재검증한다. `relevanceLanguage=ko`는 한국어만 강제하지 않으며, `regionCode=KR`은 한국에서 시청 가능함을 뜻한다. 제작자 국적·시청자 국가를 보장하지 않는다. 전체 언어 수집에는 한국어 주제어·관련도 경로를 적용하지 않는다. 이미 시작한 구버전 시간대는 기존 페이지 수·ID·커서·대기 시각에서 재개하고 다음 시간대부터 새 경로를 적용한다. 구버전 최신순의 한국어 0개 보정도 해당 시간대가 끝날 때까지 유지한다.
+
+각 scan의 `yield`는 반환 수·한국어 유료광고 확정 수·현재 run에서 처음 판정 큐에 넣은 확정 수·기존 상세 캐시에 없던 ID 수를 누적한다. `confirmed`는 해당 시간 범위의 언어·유료광고 조건 통과 수이며 공개 완료 수나 조회수 하한 통과 수가 아니다. 완료 후에도 경로별 집계는 보존하며 기존 호출 원장과 일일 예산은 초기화하지 않는다.
 
 동일한 실행 구간은 고정된 검색 조건·페이지 커서를 재사용한다. 페이지 상한에 도달하면 `truncated=true`로 남겨 전체 탐색 완료와 구분한다. ID는 중복 제거하고, 하루 이내 상세 원문은 다시 요청하지 않는다. 이전 채널·90일 uploads·날짜별 3종 정렬의 신규 예약은 종료한다. 기존 채널 후보 DB는 삭제하지 않고, 이전 검색/업로드 커서는 `retired_discovery`로 보존한다. 이미 확보한 미처리 ID는 상세 갱신 큐에 원자적으로 인계하고, 기존 영상·판정·호출 원장·미완료 Batch·영수증을 그대로 이어 처리한다. 기존 결과·ID·커서·원장은 보존하되 갱신을 위해 모든 보관 영상을 다시 예약하지 않는다. 신규 검색 구간을 먼저 끝내고, 선택 갱신 feed v2가 확인한 최근 30일 광고 또는 3일 내 만료·최근 7일 내 만료된 검증 자료를 갱신한다. 이전의 불필요한 갱신은 ID를 보존한 채 정책 보류 표식을 남긴다. 작업 간 중복 ID 예약을 하루 단위로 억제하고, 실행 직전에도 하루 이내 상세 캐시를 재사용한다. 서버는 `paid_discovery_version=1` 준비 응답을 보내는 수집기에만 작업을 배정해 이전 수집기가 새 정책을 무시하지 않도록 한다.
 
@@ -41,7 +52,7 @@ just check-automation
 
 신규 영상 발견의 보완 경로로 [공식 WebSub 알림](https://developers.google.com/youtube/v3/guides/push_notifications)을 검토한다. 알림은 영상·채널 ID 발견에 쓰며 유료 프로모션 표시나 검증된 제작자 댓글을 대신하지 않는다. YouTube HTML 직접 수집은 [API 클라이언트 정책](https://developers.google.com/youtube/terms/developer-policies)의 scraping 제한을 따른다.
 
-`youtube_requests`는 예산 예약과 같은 트랜잭션에서 실제 전송 시도를 기록한다. 목적(`paid_recent`, `paid_popular`, `refresh`, `comments`)·시작/종료 시각·run·resource·대상/조건 SHA-256·ID 수·성공/오류·HTTP 상태를 남긴다. HTTP 재시도는 각각 기록하며 API 키·원문·ID·pageToken·오류 전문은 저장하지 않는다. 중단된 `STARTED` 행은 성공으로 간주하지 않는다. 과거 요청별 이력을 추정해서 만들거나 기존 합계를 초기화하지 않는다.
+`youtube_requests`는 예산 예약과 같은 트랜잭션에서 실제 전송 시도를 기록한다. 목적(`paid_recent:near/week/global`, `paid_popular:topics/global`, 기존 `paid_recent`·`paid_popular`, `refresh`, `comments`)·시작/종료 시각·run·resource·대상/조건 SHA-256·ID 수·성공/오류·HTTP 상태를 남긴다. 검색어도 해시 구분에만 참여하며 원장에는 원문을 남기지 않는다. HTTP 재시도는 각각 기록하며 API 키·원문·ID·pageToken·오류 전문은 저장하지 않는다. 중단된 `STARTED` 행은 성공으로 간주하지 않는다. 과거 요청별 이력을 추정해서 만들거나 기존 합계를 초기화하지 않는다.
 
 ## 상태와 보존
 

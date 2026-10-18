@@ -230,7 +230,7 @@ def test_two_lane_cursors_persist_across_runs_with_bounded_windows(tmp_path):
         third = new_run(store)
         extend_window(store, third, {"days": 90}, cache)
         assert store.job(third["id"], archive["key"])["done"]
-        assert {p["order"] for p in store.jobs(third["id"])} == {"date", "viewCount"}
+        assert {p["order"] for p in store.jobs(third["id"])} == {"date", "relevance", "viewCount"}
 
 
 def test_direct_window_boundary_language_all_and_deduplication(tmp_path):
@@ -510,7 +510,7 @@ def test_complete_worker_interleaves_search_analysis_and_second_route_uses_cache
         assert sequence.index("automatic-results") < sequence.index(
             "search", sequence.index("search") + 1
         )
-        assert len(requests) == 1 and client.search.return_value.list.call_count == 2
+        assert len(requests) == 1 and client.search.return_value.list.call_count == 5
 
 
 def test_raw_expiry_does_not_reset_dispatch_limit_or_keep_expired_outbox(tmp_path):
