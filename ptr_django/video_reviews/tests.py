@@ -344,6 +344,8 @@ class ReviewTests(TestCase):
             {"transcription", "plan", "guideline_audit", "review"},
         )
         self.assertEqual(sum(k.startswith("audit:") for k in row.receipts), 1)
+        audit_keys = {k for k in row.receipts if k.startswith("audit:")}
+        self.assertTrue(audit_keys <= row.proposal["batch_cache"].keys())
 
     def test_visual_capacity_failure_stops_before_paid_transcription(self):
         row = self.create()

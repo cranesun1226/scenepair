@@ -174,11 +174,20 @@ def combine_reports(results, review, decide, payload):
 
     def schema_for(items):
         base = provider.report_schema(review)["properties"]
+
+        def evidence_schema(rows, field):
+            ids = sorted({i for row in rows for i in row[field]})
+            return provider.array({"type": "integer", **({"enum": ids} if ids else {})}, len(ids))
+
         return provider.obj(
             findings=provider.obj(
                 **{
                     key: provider.obj(
-                        **base[category]["properties"][key]["properties"],
+                        **{
+                            **base[category]["properties"][key]["properties"],
+                            "frame_ids": evidence_schema(rows, "frame_ids"),
+                            "transcript_indices": evidence_schema(rows, "transcript_indices"),
+                        },
                         observation_ids=provider.array(
                             {"type": "string", "enum": [r["id"] for r in rows]}, len(rows)
                         ),

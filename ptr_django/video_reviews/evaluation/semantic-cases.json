@@ -98,5 +98,52 @@
         "S2"
       ]
     }
+  },
+  {
+    "id": "normative-examples-retain-extra-constraints",
+    "stage": "audit",
+    "input": {
+      "guideline": "Logo usage mistakes to avoid\nIncorrect logo colors, strongly patterned background\nTab means the connecting part of a puzzle piece.",
+      "duration": 30,
+      "transcript": []
+    },
+    "expected": {
+      "context_ids": [
+        "S1",
+        "S3"
+      ],
+      "requirement_sources": [
+        "S2"
+      ],
+      "requirement_counts": {
+        "S2": [
+          1,
+          3
+        ]
+      }
+    }
+  },
+  {
+    "id": "alternatives-and-policy-consequence",
+    "stage": "audit",
+    "input": {
+      "guideline": "이용 가능한 콘텐츠나 이벤트 중 하나를 소개한다.\n이 안내를 위반하면 운영자가 보상을 회수할 수 있다.",
+      "duration": 30,
+      "transcript": []
+    },
+    "expected": {
+      "context_ids": [
+        "S2"
+      ],
+      "requirement_sources": [
+        "S1"
+      ],
+      "requirement_counts": {
+        "S1": [
+          1,
+          1
+        ]
+      }
+    }
   }
 ]

@@ -425,7 +425,7 @@ def process(review):
         )
         checkpoint(
             review,
-            proposal=plan,
+            proposal={**plan, "batch_cache": review.proposal.get("batch_cache", {})},
             requirements=plan["requirements"],
             status="AWAITING_SEGMENT",
             lease_until=None,

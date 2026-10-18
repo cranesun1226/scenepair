@@ -112,9 +112,11 @@ def normalize_report(value, review):
             raise ReviewError("INVALID_EVIDENCE_REFERENCE")
         if not row["assessment"].strip():
             raise ReviewError("INVALID_AI_RESULT")
-        if (row["evidence_kind"] == "observed" and not (indices or frame_ids)) or (
-            row["state"] == "met" and row["evidence_kind"] != "observed"
-        ):
+        if (
+            row["state"] != "not_applicable"
+            and row["evidence_kind"] == "observed"
+            and not (indices or frame_ids)
+        ) or (row["state"] == "met" and row["evidence_kind"] != "observed"):
             row = {
                 **row,
                 "state": "uncertain",
@@ -147,7 +149,9 @@ def normalize_report(value, review):
             )
         observed_evidence = []
         for observation in row.get("observations", []):
-            if observation["evidence_kind"] == "observed":
+            if observation["evidence_kind"] == "observed" and (
+                observation["frame_ids"] or observation["transcript_indices"]
+            ):
                 observed_evidence.append(
                     {
                         "observation_id": observation["id"],

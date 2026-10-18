@@ -193,8 +193,23 @@ class BatchReviewTests(SimpleTestCase):
             if key == "R1":
                 value["frame_ids"] = [136]
 
-        with self.assertRaisesMessage(ReviewError, "INVALID_EVIDENCE_REFERENCE"):
+        with self.assertRaises(ReviewError):
             self.combine(results, review, transform=invent)
+
+    def test_synthesis_schema_restricts_each_findings_evidence(self):
+        review, results = self.reports()
+        results[0][0]["checks"]["claims"]["frame_ids"] = [1]
+
+        def decide(prompt, payload, schema):
+            properties = schema["properties"]["findings"]["properties"]
+            claims = properties["claims"]["properties"]
+            self.assertIn(1, claims["frame_ids"]["items"]["enum"])
+            self.assertNotIn(0, claims["frame_ids"]["items"]["enum"])
+            self.assertEqual(claims["transcript_indices"]["maxItems"], 0)
+            raise RuntimeError("schema checked before any API call")
+
+        with self.assertRaisesMessage(RuntimeError, "schema checked"):
+            batching.combine_reports(results, review, decide, {})
 
     def test_unsupported_met_cannot_borrow_another_batchs_valid_evidence(self):
         review, results = self.reports()

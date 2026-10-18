@@ -109,6 +109,10 @@ class QualityScoringTests(SimpleTestCase):
         self.assertEqual(result["checklist"][0]["state"], "not_applicable")
         self.assertEqual(result["checklist"][0]["suggestion"], "")
         self.assertNotIn("미확인 항목", result["checklist"][0]["evidence"])
+        raw["checklist"]["R1"]["evidence_kind"] = "observed"
+        result = provider.normalize_report(raw, review)
+        self.assertEqual(result["checklist"][0]["state"], "not_applicable")
+        self.assertEqual(result["checklist"][0]["suggestion"], "")
 
     def test_guideline_issue_cannot_claim_official_legal_prohibition(self):
         case = {
