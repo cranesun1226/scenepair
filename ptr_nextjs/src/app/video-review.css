@@ -702,6 +702,14 @@ button.review-time {
   display: grid;
   gap: var(--space-4);
 }
+.review-result-body > .segmented .segmented-options {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.review-result-body > .segmented .segmented-option {
+  flex: none;
+  white-space: nowrap;
+}
 .review-finding[aria-pressed="true"],
 .review-shot[aria-pressed="true"] {
   background: var(--brand-soft);
