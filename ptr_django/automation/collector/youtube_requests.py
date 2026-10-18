@@ -54,6 +54,7 @@ def start(db, day, resource, route, run_id, parameters):
             "maxResults",
             "channelId",
             "playlistId",
+            "q",
         }
     }
     if isinstance(allowed.get("id"), str):

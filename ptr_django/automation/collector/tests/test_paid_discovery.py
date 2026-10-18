@@ -11,7 +11,12 @@ from automation.collector import (
     automatic_worker,
     research_store,
 )
-from automation.collector.automatic_discovery import discover, extend_window, retire_broad_discovery
+from automation.collector.automatic_discovery import (
+    KOREAN_TOPICS,
+    discover,
+    extend_window,
+    retire_broad_discovery,
+)
 from automation.collector.automatic_limits import AutomaticBudget
 from automation.collector.automatic_worker import AutomaticCache
 from automation.collector.relationship_sources import creator_comments
@@ -58,7 +63,8 @@ def test_two_lanes_bound_pages_and_keep_cursors_without_repeating_details(tmp_pa
                 == ""
             )
         scans = store.jobs(run["id"], "scan:")
-        assert {(p["scope"], p["pages"]) for p in scans} == {("recent", 3), ("popular", 5)}
+        assert sum(p["pages"] for p in scans if p["scope"] == "recent") == 3
+        assert sum(p["pages"] for p in scans if p["scope"] == "popular") == 5
         assert all(p["done"] and p["truncated"] and p["token"] for p in scans)
         assert budget.stats["search_calls"] == 8
         assert budget.stats["detail_cache_hits"] == 7
@@ -68,7 +74,12 @@ def test_two_lanes_bound_pages_and_keep_cursors_without_repeating_details(tmp_pa
             params = call.kwargs
             assert params["videoPaidProductPlacement"] == "true"
             assert params["regionCode"] == "KR" and params["relevanceLanguage"] == "ko"
-            assert "q" not in params and params["order"] in {"date", "viewCount"}
+            assert params["order"] in {"date", "relevance", "viewCount"}
+            if "q" in params:
+                assert params["q"] == KOREAN_TOPICS and params["order"] == "viewCount"
+        assert sum("q" in c.kwargs for c in client.search().list.call_args_list) == 4
+        assert sum(c.kwargs["order"] == "date" for c in client.search().list.call_args_list) == 1
+        assert sum(p["yield"]["new_confirmed"] for p in scans) == 1
     client.reset_mock()
     with Store(tmp_path) as store:
         resumed, cache, budget = setup(store)
@@ -210,12 +221,12 @@ def test_new_run_inherits_direct_scan_ids_and_cursor_without_resetting_history(t
         target, _, _ = setup(store)
         target["algorithm_version"] = CACHE_VERSION
         store.save_run(target)
-        assert inherit_analysis(store, target, CACHE_VERSION) == 2
+        assert inherit_analysis(store, target, CACHE_VERSION) == 5
         extend_window(store, target, {}, cache)
         inherited = store.job(target["id"], page["key"])
         assert inherited["ids"] == page["ids"]
         assert inherited["token"] == "persisted" and inherited["pages"] == 1
-        assert len(store.jobs(target["id"], "scan:")) == 2
+        assert len(store.jobs(target["id"], "scan:")) == 5
         assert store.job(source["id"], page["key"])["transferred_to"]["run_id"] == target["id"]
         assert inherit_analysis(store, target, CACHE_VERSION) == 0
 
@@ -240,11 +251,21 @@ def test_comment_budget_denial_keeps_video_request_allowance(tmp_path, monkeypat
 def test_foreign_date_results_switch_to_recent_korean_relevance_with_same_page_cap(tmp_path):
     with Store(tmp_path) as store:
         run, cache, budget = setup(store)
-        extend_window(store, run, {}, cache)
-        for page in store.jobs(run["id"], "scan:"):
-            if page["scope"] == "popular":
-                page["done"] = True
-                store.save_job(run["id"], page)
+        # 이미 시작한 구버전 세대의 날짜순 보정도 그대로 재개한다.
+        store.save_job(
+            run["id"],
+            {
+                "key": "scan:paid-v1:recent:legacy",
+                "scope": "recent",
+                "order": "date",
+                "language": "ko",
+                "since": (utcnow() - timedelta(days=7)).isoformat(),
+                "until": utcnow().isoformat(),
+                "max_pages": 3,
+                "pages": 0,
+                "done": False,
+            },
+        )
         client = Mock()
         client.search().list().execute.side_effect = [
             {"items": [{"id": {"videoId": "FOREIGN0001"}}], "nextPageToken": "foreign-next"},
@@ -320,3 +341,126 @@ def test_original_date_cursor_expires_without_extending_it_by_fallback_fetch(tmp
         retained = store.job(run["id"], page["key"])
         assert retained["token"] == "fresh-korean-cursor"
         assert "date_cursor" not in retained
+
+
+@pytest.mark.parametrize("completed", [False, True])
+def test_strategy_upgrade_keeps_legacy_generation_budget_and_history(tmp_path, completed):
+    from automation.collector.automatic_discovery import save_scan
+
+    with Store(tmp_path) as store:
+        run, cache, budget = setup(store)
+        now = utcnow()
+        legacy = {
+            "key": f"scan:paid-v1:recent:{int(now.timestamp()) // 21600}:ko:KR",
+            "scope": "recent",
+            "order": "date",
+            "language": "ko",
+            "persistent": True,
+            "since": (now - timedelta(days=7)).isoformat(),
+            "until": now.isoformat(),
+            "max_pages": 3,
+            "pages": 1,
+            "done": completed,
+            "ids": ["BUFFERED001"],
+            "token": "saved-cursor",
+            "next_token": "saved-next",
+            "retry_at": (now + timedelta(hours=1)).isoformat(),
+        }
+        save_scan(store, run, legacy, cache)
+        saved = store.job(run["id"], legacy["key"])
+        budget.before("search", {"order": "date"})
+        history = list(store.connection.execute("SELECT * FROM youtube_requests"))
+        usage = list(store.connection.execute("SELECT * FROM youtube_daily_usage"))
+        extend_window(store, run, {}, cache)
+        assert [p for p in store.jobs(run["id"], "scan:") if p["scope"] == "recent"] == [saved]
+        assert list(store.connection.execute("SELECT * FROM youtube_requests")) == history
+        assert list(store.connection.execute("SELECT * FROM youtube_daily_usage")) == usage
+        target, _, _ = setup(store)
+        extend_window(store, target, {}, cache)
+        inherited = [p for p in store.jobs(target["id"], "scan:") if p["scope"] == "recent"]
+        assert len(inherited) == 1 and inherited[0]["pages"] == 1
+        assert inherited[0]["done"] == completed
+
+
+def test_korean_routes_keep_dates_and_high_view_videos_without_topic_words(tmp_path):
+    client = Mock()
+    published = (utcnow() - timedelta(hours=1)).isoformat()
+    calls = []
+
+    def search(**params):
+        calls.append(params)
+        # 한국어 관련도·주제어로는 발견하지 못한 후보를 일반 검색이 보완한다.
+        video_id = (
+            "DATEONLY001"
+            if params["order"] == "date"
+            else (
+                "VIEWSONLY01"
+                if params["order"] == "viewCount" and not params.get("q")
+                else "SHARED00001"
+            )
+        )
+        return Mock(
+            execute=Mock(
+                return_value={
+                    "items": [{"id": {"videoId": video_id}}],
+                    "nextPageToken": str(len(calls)),
+                }
+            )
+        )
+
+    def videos(**params):
+        return Mock(
+            execute=Mock(
+                return_value={
+                    "items": [
+                        {
+                            "id": params["id"],
+                            "snippet": {
+                                "title": "새 영상",
+                                "defaultAudioLanguage": "ko",
+                                "publishedAt": published,
+                            },
+                            "paidProductPlacementDetails": {"hasPaidProductPlacement": True},
+                            "statistics": {
+                                "viewCount": "9999999" if params["id"] == "VIEWSONLY01" else "1"
+                            },
+                        }
+                    ]
+                }
+            )
+        )
+
+    client.search().list.side_effect = search
+    client.videos().list.side_effect = videos
+    with Store(tmp_path) as store:
+        run, cache, budget = setup(store)
+        extend_window(store, run, {}, cache)
+        for _ in range(8):
+            discover(store, run, LimitedClient(client, budget), budget, lambda *a: None, {}, cache)
+        assert {p["records"][0]["video_id"] for p in store.jobs(run["id"], "analysis:")} == {
+            "DATEONLY001",
+            "VIEWSONLY01",
+            "SHARED00001",
+        }
+        scans = store.jobs(run["id"], "scan:")
+        assert sum(p["yield"]["new_confirmed"] for p in scans) == 3
+        assert budget.stats["search_calls"] == 8 and budget.stats["detail_requested_ids"] == 3
+        assert all(p["pages"] == p["max_pages"] for p in scans)
+        assert all("yield" in cache.get("discovery:" + p["key"]) for p in scans)
+
+
+def test_short_lookback_and_all_languages_do_not_inherit_korean_topic_restrictions(tmp_path):
+    with Store(tmp_path) as store:
+        run, cache, _ = setup(store)
+        extend_window(store, run, {"days": 1}, cache)
+        assert all(
+            datetime.fromisoformat(p["until"]) - datetime.fromisoformat(p["since"])
+            == timedelta(days=1)
+            for p in store.jobs(run["id"], "scan:")
+        )
+        other, _, _ = setup(store)
+        extend_window(store, other, {"target_language": "all"}, cache)
+        scans = store.jobs(other["id"], "scan:")
+        assert len(scans) == 2
+        assert all(not p.get("query") and not p.get("strategy") for p in scans)
+        assert {(p["order"], p["max_pages"]) for p in scans} == {("date", 3), ("viewCount", 5)}

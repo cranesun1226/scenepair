@@ -334,7 +334,7 @@ def test_resuming_old_run_prioritizes_new_window_and_skips_expired_search(tmp_pa
         for _ in range(40):
             discover(store, run, client, budget, lambda *args: None)
         ranges = [c.kwargs for c in client.search.return_value.list.call_args_list]
-        assert len(ranges) == 2
+        assert len(ranges) == 5
         assert ranges[0]["order"] in {"date", "relevance", "viewCount"}
         assert all(
             datetime.fromisoformat(p["publishedBefore"]) > now - timedelta(days=7) for p in ranges
