@@ -278,6 +278,56 @@ class BatchReviewTests(SimpleTestCase):
                 call()
                 self.assertEqual(model.call_count, 3)
 
+    def test_duration_evidence_extension_reuses_paid_image_observations(self):
+        review, originals = self.reports()
+        review.id, review.proposal = uuid.uuid4(), {}
+        with tempfile.TemporaryDirectory() as temp, override_settings(VIDEO_REVIEW_ROOT=temp):
+            root = Path(temp) / str(review.id)
+            root.mkdir()
+            for frame in review.frames:
+                frame["file"] = f"{frame['id']}.jpg"
+                (root / frame["file"]).write_bytes(b"synthetic fingerprint")
+
+            def schema(group, previous=False):
+                value = provider.report_schema(
+                    SimpleNamespace(frames=group, requirements=review.requirements, transcript=[])
+                )
+                if previous:
+                    for category in ("checklist", "checks"):
+                        for finding in value["properties"][category]["properties"].values():
+                            finding["properties"]["evidence_kind"] = {
+                                "type": "string",
+                                "enum": ["observed", "not_found", "unverifiable"],
+                            }
+                return value
+
+            def save(key, raw, receipt):
+                review.proposal.setdefault("batch_cache", {})[key] = {
+                    "raw": raw,
+                    "receipt": receipt,
+                }
+
+            with patch(
+                "video_reviews.provider.structured",
+                side_effect=[(raw, {"request_id": str(i)}) for i, (raw, _) in enumerate(originals)],
+            ):
+                batching.call_batches(
+                    review,
+                    "review",
+                    batching.REPORT_PROMPT_WITHOUT_DURATION,
+                    {},
+                    review.frames,
+                    lambda group: schema(group, previous=True),
+                    save,
+                )
+            with patch("video_reviews.provider.structured") as model:
+                results, receipt = batching.call_batches(
+                    review, "review", batching.REPORT_PROMPT, {}, review.frames, schema, save
+                )
+                model.assert_not_called()
+                self.assertEqual(results, originals)
+                self.assertTrue(all(r["schema_migrated"] for r in receipt["batches"]))
+
     def test_external_rights_uncertainty_cannot_become_a_violation_finding(self):
         review, results = self.reports()
         review.guideline_text = "제품명 표시"

@@ -9,7 +9,7 @@ from django.conf import settings
 
 from . import provider
 from .errors import ReviewError
-from .prompts import BATCH_PROMPT, SYNTHESIS_PROMPT
+from .prompts import BATCH_PROMPT, REPORT_PROMPT, REPORT_PROMPT_WITHOUT_DURATION, SYNTHESIS_PROMPT
 from .storage import directory
 
 IMAGE_BATCH_SIZE = 48
@@ -60,6 +60,39 @@ def call_batches(review, stage, prompt, payload, frames, schema_for, save):
         schema = schema_for(group)
         key = stage + ":" + fingerprint(review, instructions, data, group, schema)
         cached = review.proposal.get("batch_cache", {}).get(key)
+        if cached is None and stage == "review":
+            # The duration evidence extension accepts unchanged older observations.
+            # Reuse their receipts after validation; never invent new metadata citations.
+            previous_schema = copy.deepcopy(schema)
+            for category in ("checklist", "checks"):
+                for finding in previous_schema["properties"][category]["properties"].values():
+                    kind = finding["properties"]["evidence_kind"]
+                    kind["enum"] = [value for value in kind["enum"] if value != "duration"]
+                    kind.pop("description", None)
+            previous_prompts = [instructions]
+            if prompt == REPORT_PROMPT:
+                previous_prompts.append(REPORT_PROMPT_WITHOUT_DURATION + BATCH_PROMPT)
+            previous = next(
+                (
+                    item
+                    for previous_prompt in previous_prompts
+                    if (
+                        item := review.proposal.get("batch_cache", {}).get(
+                            stage
+                            + ":"
+                            + fingerprint(review, previous_prompt, data, group, previous_schema)
+                        )
+                    )
+                ),
+                None,
+            )
+            if previous is not None:
+                provider.validate(previous["raw"], schema)
+                cached = {
+                    "raw": previous["raw"],
+                    "receipt": {**previous["receipt"], "schema_migrated": True},
+                }
+                save(key, cached["raw"], cached["receipt"])
         if cached is None:
             legacy_key = stage + ":" + fingerprint(review, instructions, data, group)
             legacy = review.proposal.get("batch_cache", {}).get(legacy_key)
@@ -195,7 +228,7 @@ def combine_reports(results, review, decide, payload):
                                     **(
                                         {"enum": [True]}
                                         if r["state"] == "issue"
-                                        and r["evidence_kind"] == "observed"
+                                        and r["evidence_kind"] in {"observed", "duration"}
                                         else {}
                                     ),
                                 }
@@ -238,7 +271,9 @@ def combine_reports(results, review, decide, payload):
             selected = {key for key, used in value["observation_ids"].items() if used}
             by_id = {r["id"]: r for r in rows}
             mandatory = {
-                r["id"] for r in rows if r["state"] == "issue" and r["evidence_kind"] == "observed"
+                r["id"]
+                for r in rows
+                if r["state"] == "issue" and r["evidence_kind"] in {"observed", "duration"}
             }
             if not selected or not selected <= set(by_id) or not mandatory <= selected:
                 raise ReviewError("INCOMPLETE_AI_RESULT")

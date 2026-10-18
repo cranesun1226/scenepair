@@ -15,7 +15,7 @@ PLAN_PROMPT = (
     "확신할 수 없으면 segments=[]로 두고 reason에 수동 확인 이유를 적어라. 부정확한 광고 구간을 확정하지 마라."
 )
 
-REPORT_PROMPT = (
+REPORT_PROMPT_WITHOUT_DURATION = (
     "확정 광고 구간과 앞뒤 맥락을 검수하라. checklist는 요구사항 ID를 키로, shots는 F 접두사와 frame_id를 합친 키로 각각 하나씩 반환하라. 광고 밖 context 프레임도 빠짐없이 관찰하고 관련 없으면 그 사실을 적어라. "
     "checks는 flow, disclosure, claims, rights, safety, sector를 키로 각각 하나씩 반환하라. "
     "flow는 전체 자막과 광고 앞뒤 이미지로 도입·복귀·중복·말투·전개의 자연스러움을 확인하라. "
@@ -29,6 +29,12 @@ REPORT_PROMPT = (
     "업로드 가이드라인의 의무·금지 조건과 법률상 요건을 구분하라. 문서에서 금지한 표현은 반드시 업로드 가이드라인에서 금지했다고 설명하라. 업로드 문서의 조건만으로 법령·심사지침에서 금지되거나 위법하다고 단정하지 마라. 공식 출처의 실제 적용과 법적 위반 여부는 추가 확인 사항으로 남겨라. "
     "법적 적합성, 무위반, 공개 승인, 전문가 자격을 선언하지 마라. source_ids는 제공된 source 중 실제 관련 있는 것만 쓰고 조문을 만들지 마라. "
     "evidence에는 관찰한 자막/이미지와 한계를 구체적으로 적어라. assessment에는 판정 이유를 쓰되 자막의 시각을 다시 작성하거나 추측하지 마라. 실제 근거는 transcript_indices와 frame_ids로만 연결하라. 서버가 인용문과 시각을 원본에서 가져온다. 관찰된 근거는 observed, 자료에서 못 찾은 요구사항은 not_found, 외부 확인 필요는 unverifiable로 evidence_kind를 구분하라. met은 실제 관찰 ID가 있어야 한다. suggestion에 실행 가능한 수정안을 제시하라."
+)
+
+REPORT_PROMPT = REPORT_PROMPT_WITHOUT_DURATION + (
+    "원본 길이 조건은 제공된 duration으로 판단하고 evidence_kind=duration을 사용하라. "
+    "이 경우 met 또는 issue의 근거는 실제 파일 길이이므로 앞선 관찰 ID 요구 대신 duration을 사용하며 무관한 이미지·자막 ID를 붙이지 마라. "
+    "원본 전체 길이와 선택 광고 구간의 길이는 구분하고 원문의 적용 범위를 확인하라. "
 )
 
 
@@ -62,6 +68,7 @@ SYNTHESIS_PROMPT = (
     "frame_ids와 transcript_indices는 인용한 관찰에 포함된 것만 쓰고 새로운 사실을 만들지 마라. assessment와 suggestion은 반복 없이 간결하게 작성하라. "
     "flow는 frame_id나 입력의 위치가 아닌 원본 time, 자막 시각, 선택 광고 구간을 기준으로 시간순으로 판단하라. "
     "대표 이미지로 표시 지속시간, 법적 적합성, 권리 허락, 모든 프레임의 부재를 확정하지 마라."
+    "원본 영상 길이 조건은 제공된 duration과 적용 범위를 검토하고 evidence_kind=duration으로 실제 파일 길이에 연결하라. 무관한 이미지·자막을 시간 근거로 인용하지 마라."
 )
 
 BATCH_PROMPT = (

@@ -130,6 +130,26 @@ class QualityScoringTests(SimpleTestCase):
         )
         self.assertTrue(score(case, observed)["passed"])
 
+    def test_file_duration_is_evidence_without_unrelated_transcript_or_images(self):
+        from .tests import raw_report
+
+        frames = [{"id": 0, "time": 1, "scope": "ad"}]
+        review = SimpleNamespace(
+            frames=frames, transcript=[], duration=130.635465, segments=[{"start": 0, "end": 130}]
+        )
+        for state in ("met", "issue"):
+            raw = raw_report(frames)
+            raw["checklist"]["R1"].update(
+                state=state, evidence_kind="duration", frame_ids=[], transcript_indices=[]
+            )
+            finding = provider.normalize_report(raw, review)["checklist"][0]
+            self.assertEqual(finding["state"], state)
+            self.assertIn("130.635초 (파일 메타데이터)", finding["evidence"])
+            self.assertNotIn("미확인 항목", finding["evidence"])
+        review.duration = None
+        with self.assertRaisesMessage(ReviewError, "INVALID_EVIDENCE_REFERENCE"):
+            provider.normalize_report(raw, review)
+
     @override_settings(DEBUG=True, VIDEO_REVIEW_OPENAI_API_KEY="synthetic-test-key")
     def test_rejected_response_retains_receipt_without_retrying_paid_call(self):
         base = SimpleNamespace(

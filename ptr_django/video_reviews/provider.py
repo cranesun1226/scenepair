@@ -68,7 +68,11 @@ def report_schema(review):
     finding = obj(
         state={"type": "string", "enum": ["met", "issue", "uncertain", "not_applicable"]},
         assessment=TEXT,
-        evidence_kind={"type": "string", "enum": ["observed", "not_found", "unverifiable"]},
+        evidence_kind={
+            "type": "string",
+            "enum": ["observed", "not_found", "unverifiable", "duration"],
+            "description": "duration은 제공된 원본 영상 길이에 근거한 판단이다. 무관한 이미지·자막 ID를 붙이지 않는다.",
+        },
         transcript_indices=array(
             {"type": "integer", "minimum": 0, "maximum": max(0, len(review.transcript) - 1)}, 6000
         ),
@@ -112,11 +116,18 @@ def normalize_report(value, review):
             raise ReviewError("INVALID_EVIDENCE_REFERENCE")
         if not row["assessment"].strip():
             raise ReviewError("INVALID_AI_RESULT")
+        if row["evidence_kind"] == "duration" and (
+            isinstance(review.duration, bool)
+            or not isinstance(review.duration, (int, float))
+            or not math.isfinite(review.duration)
+            or review.duration <= 0
+        ):
+            raise ReviewError("INVALID_EVIDENCE_REFERENCE")
         if (
             row["state"] != "not_applicable"
             and row["evidence_kind"] == "observed"
             and not (indices or frame_ids)
-        ) or (row["state"] == "met" and row["evidence_kind"] != "observed"):
+        ) or (row["state"] == "met" and row["evidence_kind"] not in {"observed", "duration"}):
             row = {
                 **row,
                 "state": "uncertain",
@@ -125,6 +136,9 @@ def normalize_report(value, review):
                 or "관찰 근거가 부족합니다. 원본 영상과 추가 자료를 확인하세요.",
             }
         bounds, evidence = [], []
+        if row["evidence_kind"] == "duration":
+            bounds.append((0, review.duration))
+            evidence.append(f"원본 영상 길이 {review.duration:.3f}초 (파일 메타데이터)")
         for i in indices:
             source = review.transcript[i]
             bounds.append((source["start"], source["end"]))
