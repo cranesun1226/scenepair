@@ -24,6 +24,10 @@ from .storage import directory, remove_files, save_upload
 
 VIDEO_LIMIT = 200 * 1024 * 1024
 DOCUMENT_LIMIT = 10 * 1024 * 1024
+# The list is polled; never load transcripts, checkpoints or results just to show a title.
+SUMMARY_FIELDS = ("id", "title", "status", "created_at", "expires_at", "error_code")
+# Real QuickTime files may start with a free-space or wide atom; ffprobe is the real validation.
+CONTAINER_ATOMS = {b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip", b"pnot"}
 
 
 def available():
@@ -82,7 +86,10 @@ def detail(row, side):
         "clip_urls": [base + f"clip-{i}/" for i in range(len(row.segments))] if row.frames else [],
         "requirements": row.requirements,
         "transcript": row.transcript,
-        "proposal": {key: value for key, value in row.proposal.items() if key != "batch_cache"},
+        # Checkpoints (overview frames, paid batch responses) stay server-side.
+        "proposal": {
+            key: row.proposal[key] for key in ("segments", "reason") if key in row.proposal
+        },
         "segments": row.segments,
         "frames": [{**f, "url": base + f"frame-{f['id']}/"} for f in row.frames],
         "result": row.result,
@@ -113,7 +120,10 @@ def collection_view(side):
                 {
                     "available": available(),
                     "reviews": [
-                        summary(row) for row in owned(request, side).order_by("-created_at")[:50]
+                        summary(row)
+                        for row in owned(request, side)
+                        .only(*SUMMARY_FIELDS)
+                        .order_by("-created_at")[:50]
                     ],
                     "limits": {
                         "video_bytes": VIDEO_LIMIT,
@@ -150,7 +160,7 @@ def collection_view(side):
         header = video.read(16)
         video.seek(0)
         if (vs == ".webm" and not header.startswith(b"\x1aE\xdf\xa3")) or (
-            vs != ".webm" and header[4:8] not in {b"ftyp", b"moov", b"mdat"}
+            vs != ".webm" and header[4:8] not in CONTAINER_ATOMS
         ):
             raise ReviewError("INVALID_VIDEO")
         category = request.POST.get("category", "general")

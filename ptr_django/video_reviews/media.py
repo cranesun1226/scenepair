@@ -1,5 +1,6 @@
 import json
 import math
+import os
 import selectors
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from .errors import ReviewError
 
 VISUAL_SCAN_VERSION = 3
 MAX_VISUAL_SAMPLES = 4 * 1800 + 2
+# Decoders parse untrusted files; they must not inherit the worker's service credentials.
+DECODER_ENVIRONMENT = ("PATH", "LANG", "LC_ALL", "TZ")
 
 
 class DocumentTreeBuilder(ElementTree.TreeBuilder):
@@ -46,6 +49,7 @@ def run(args, timeout=180):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL,
+            env={key: os.environ[key] for key in DECODER_ENVIRONMENT if key in os.environ},
         )
         buffers = {process.stdout: bytearray(), process.stderr: bytearray()}
         deadline = time.monotonic() + timeout
@@ -120,6 +124,9 @@ def probe(path):
                 ]
             ).stdout
         )
+        if info["format"].get("duration") in (None, "N/A"):
+            # Streamed or browser-recorded WebM can omit the container duration.
+            raise ReviewError("VIDEO_DURATION_UNKNOWN")
         duration = float(info["format"]["duration"])
         videos = [s for s in info["streams"] if s.get("codec_type") == "video"]
         if not videos or not any(s.get("codec_type") == "audio" for s in info["streams"]):

@@ -1,7 +1,10 @@
+import logging
 import math
 import time
+import traceback
 import uuid
 from datetime import timedelta
+from pathlib import Path
 
 from django.conf import settings
 from django.core.cache import cache
@@ -15,6 +18,16 @@ from .models import PROCESSING, ReviewUsage, VideoReview
 from .policy import LIMITATIONS, POLICY_VERSION, SOURCES
 from .prompts import GUIDELINE_AUDIT_PROMPT, PLAN_PROMPT, PROMPT_VERSION, REPORT_PROMPT
 from .storage import directory, remove_files
+
+logger = logging.getLogger(__name__)
+# Billing or credential faults need an operator; other ReviewErrors are expected outcomes.
+OPERATOR_CODES = {"AI_CONFIGURATION_ERROR", "AI_QUOTA_EXCEEDED"}
+
+
+def failure_location(exc):
+    # File and line only: exception messages and locals can quote private input.
+    frames = traceback.extract_tb(exc.__traceback__)[-3:]
+    return " < ".join(f"{Path(frame.filename).name}:{frame.lineno}" for frame in frames)
 
 
 def ranges(value, duration):
@@ -62,7 +75,10 @@ def receipt(review, stage, record, **values):
 def validate_plan(plan, review, *, complete=True):
     requirements = plan["requirements"]
     ids = [row["id"] for row in requirements]
-    if len(requirements) > 60 or len(set(ids)) != len(ids):
+    if len(requirements) > 60:
+        # A deterministic limit, not a malformed response; retrying cannot fix it.
+        raise ReviewError("TOO_MANY_REQUIREMENTS")
+    if len(set(ids)) != len(ids):
         raise ReviewError("INVALID_AI_RESULT")
     for row in requirements:
         if (
@@ -504,6 +520,16 @@ def run_one():
     except Exception as exc:
         # Do not log provider responses, filenames, captions or documents.
         code = exc.code if isinstance(exc, ReviewError) else "PROCESSING_FAILED"
+        logger.log(
+            logging.WARNING
+            if isinstance(exc, ReviewError) and code not in OPERATOR_CODES
+            else logging.ERROR,
+            "Video review %s failed: code=%s type=%s at=%s",
+            review.pk,
+            code,
+            type(exc).__name__,
+            failure_location(exc),
+        )
         VideoReview.objects.filter(pk=review.pk, lease_token=token).update(
             status="FAILED",
             error_code=code,

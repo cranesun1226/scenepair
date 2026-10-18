@@ -120,6 +120,10 @@ export const REVIEW_ERRORS: Record<string, string> = {
   INVALID_VIDEO: "영상 파일을 읽을 수 없습니다. MP4, MOV 또는 WebM 원본을 확인해 주세요.",
   VIDEO_AUDIO_REQUIRED: "영상과 음성 트랙이 모두 필요합니다. 음성이 포함된 영상을 올려 주세요.",
   VIDEO_LIMIT_EXCEEDED: "영상은 30분 이내, 최대 4K 해상도로 준비해 주세요.",
+  VIDEO_DURATION_UNKNOWN:
+    "영상 파일에 재생 길이 정보가 없습니다. MP4로 변환하거나 다시 내보내기한 파일을 올려 주세요.",
+  TOO_MANY_REQUIREMENTS:
+    "가이드라인의 검수 조건이 60개를 넘어 한 번에 검수할 수 없습니다. 문서를 나누어 새 검수를 시작해 주세요.",
   DOCUMENT_TEXT_REQUIRED:
     "문서에서 충분한 텍스트를 찾지 못했습니다. 스캔 PDF 대신 텍스트 PDF, DOCX, TXT를 올려 주세요.",
   DOCUMENT_TOO_LONG: "가이드라인은 텍스트 3만 자 이내로 준비해 주세요.",

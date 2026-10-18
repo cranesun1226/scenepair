@@ -194,7 +194,8 @@ function UploadForm({
         xhr.current = upload;
         upload.open("POST", path);
         upload.setRequestHeader("X-CSRFToken", csrf);
-        upload.timeout = 300000;
+        // 200MB on a slow mobile uplink can exceed several minutes; progress shows stalls.
+        upload.timeout = 20 * 60 * 1000;
         upload.upload.onprogress = (event) => {
           if (event.lengthComputable) setProgress(Math.round((event.loaded / event.total) * 100));
         };

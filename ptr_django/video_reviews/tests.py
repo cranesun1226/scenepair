@@ -1,6 +1,8 @@
 import copy
 import json
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import uuid
@@ -17,6 +19,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import close_old_connections, connection, connections
 from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from compliance.test_factories import member
@@ -553,6 +556,72 @@ class ReviewTests(TestCase):
         with self.assertRaises(ReviewError):
             pipeline.validate_report(result, row)
 
+    def test_list_reads_only_summary_columns_and_detail_keeps_checkpoints_private(self):
+        row = self.create()
+        row.transcript = TRANSCRIPT
+        row.proposal = {
+            "segments": [{"start": 1, "end": 3}],
+            "reason": "합성 광고 구간",
+            "overview": [
+                {"id": 0, "time": 0, "scope": "overview", "file": "runs/x/overview-0.jpg"}
+            ],
+            "batch_cache": {"plan:synthetic": {"raw": {}, "receipt": {}}},
+        }
+        row.save()
+        with CaptureQueriesContext(connection) as queries:
+            listed = self.client.get(self.base).json()["reviews"]
+        self.assertEqual([item["id"] for item in listed], [str(row.pk)])
+        select = next(q["sql"] for q in queries if "video_reviews_videoreview" in q["sql"])
+        for heavy in ("transcript", "proposal", "frames", "result", "receipts", "guideline_text"):
+            self.assertNotIn(f'"{heavy}"', select)
+        detail = self.client.get(f"{self.base}{row.pk}/").json()["review"]
+        self.assertEqual(
+            detail["proposal"], {"segments": [{"start": 1, "end": 3}], "reason": "합성 광고 구간"}
+        )
+
+    def test_quicktime_files_with_leading_free_space_atoms_reach_media_validation(self):
+        for atom in (b"wide", b"free", b"skip"):
+            video = SimpleUploadedFile("draft.mov", b"\x00\x00\x00\x08" + atom + b"0" * 24)
+            self.assertEqual(self.upload(video=video).status_code, 201, atom)
+
+    def test_unexpected_processing_failure_is_logged_without_private_text(self):
+        row = self.create()
+        with (
+            patch("video_reviews.media.probe", side_effect=KeyError("private-brief-text")),
+            self.assertLogs("video_reviews.pipeline", "ERROR") as logs,
+        ):
+            self.assertTrue(pipeline.run_one())
+        output = "\n".join(logs.output)
+        self.assertIn(str(row.pk), output)
+        self.assertIn("PROCESSING_FAILED", output)
+        self.assertIn("KeyError", output)
+        self.assertNotIn("private-brief-text", output)
+        row.refresh_from_db()
+        self.assertEqual((row.status, row.error_code), ("FAILED", "PROCESSING_FAILED"))
+
+    def test_expected_failures_warn_but_billing_faults_alert_operators(self):
+        for code, level in [("INVALID_DOCUMENT", "WARNING"), ("AI_QUOTA_EXCEEDED", "ERROR")]:
+            row = self.create()
+            with (
+                patch("video_reviews.media.probe", side_effect=ReviewError(code)),
+                self.assertLogs("video_reviews.pipeline", level) as logs,
+            ):
+                pipeline.run_one()
+            self.assertEqual(logs.records[0].levelname, level)
+            row.delete()
+
+    def test_more_than_sixty_requirements_report_a_non_retryable_limit(self):
+        row = self.create()
+        plan = {
+            "requirements": [
+                {"id": f"R{i}", "quote": GUIDELINE, "requirement": "합성 조건"} for i in range(61)
+            ],
+            "segments": [],
+        }
+        row.guideline_text = GUIDELINE
+        with self.assertRaisesMessage(ReviewError, "TOO_MANY_REQUIREMENTS"):
+            pipeline.validate_plan(plan, row, complete=False)
+
 
 class ProviderTests(SimpleTestCase):
     @override_settings(VIDEO_REVIEW_OPENAI_API_KEY="synthetic-review-key")
@@ -712,6 +781,39 @@ class MediaTests(SimpleTestCase):
         ]:
             with self.assertRaisesMessage(ReviewError, "MEDIA_PROCESSING_FAILED"):
                 media.run([sys.executable, "-c", code], timeout=timeout)
+
+    def test_decoders_do_not_inherit_service_credentials(self):
+        with patch.dict(
+            os.environ,
+            {
+                "DJANGO_SECRET_KEY": "synthetic-secret",
+                "VIDEO_REVIEW_OPENAI_API_KEY": "synthetic-key",
+            },
+        ):
+            inherited = media.run(["env"]).stdout.decode()
+        self.assertIn("PATH=", inherited)
+        self.assertNotIn("synthetic-secret", inherited)
+        self.assertNotIn("synthetic-key", inherited)
+
+    def test_webm_without_container_duration_has_a_specific_error(self):
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg is installed in the Docker verification image")
+        with tempfile.TemporaryDirectory() as root:
+            video = Path(root) / "streamed.webm"
+            with video.open("wb") as target:
+                # A non-seekable muxer cannot write the Duration element.
+                subprocess.run(
+                    [
+                        *("ffmpeg", "-nostdin", "-loglevel", "error"),
+                        *("-f", "lavfi", "-i", "testsrc=d=2:s=160x90:r=10"),
+                        *("-f", "lavfi", "-i", "sine=d=2"),
+                        *("-c:v", "libvpx", "-c:a", "libvorbis", "-f", "webm", "pipe:1"),
+                    ],
+                    stdout=target,
+                    check=True,
+                )
+            with self.assertRaisesMessage(ReviewError, "VIDEO_DURATION_UNKNOWN"):
+                media.probe(video)
 
     def test_text_and_docx_require_readable_bounded_text(self):
         with tempfile.TemporaryDirectory() as root:

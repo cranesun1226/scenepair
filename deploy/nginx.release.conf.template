@@ -2,6 +2,7 @@
 limit_req_zone $http_x_forwarded_for zone=api:10m rate=10r/s;
 limit_conn_zone $http_x_forwarded_for zone=sse_per_ip:10m;
 limit_conn_zone $server_addr zone=sse_total:1m;
+limit_conn_zone $http_x_forwarded_for zone=upload_per_ip:10m;
 server {
     listen 8080;
     add_header X-Porturun-Release "${RELEASE_TAG}" always;
@@ -29,12 +30,15 @@ server {
         proxy_pass $backend;
     }
     location ^~ /internal/ { return 404; }
-    # Large bodies are allowed only on the authenticated review upload endpoint.
+    # Only the review upload path accepts large bodies. The gateway cannot authenticate, so a
+    # connection cap per client bounds the cost of unauthenticated bodies; Django enforces login.
     location ~ ^/api/(business|matching)/video-reviews/$ {
         client_max_body_size 212m;
         client_body_timeout 300s;
         limit_req zone=api burst=20 nodelay;
         limit_req_status 429;
+        limit_conn upload_per_ip 10;
+        limit_conn_status 429;
         proxy_pass $backend;
     }
     location ~ ^/admin(/|$) { return 404; }

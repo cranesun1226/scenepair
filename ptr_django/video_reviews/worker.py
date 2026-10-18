@@ -16,8 +16,10 @@ def loop():
             expire()
             if run_one():
                 continue
-        except Exception:
-            logging.getLogger(__name__).error("Video review queue cycle failed")
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "Video review queue cycle failed: %s", type(exc).__name__
+            )
         time.sleep(5)
 
 
