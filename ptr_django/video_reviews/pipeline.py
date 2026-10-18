@@ -8,10 +8,12 @@ from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 
-from . import media, provider
+from . import batching, media, provider
 from .errors import ReviewError
+from .guidelines import check_coverage, materialize_audit, materialize_requirements, source_units
 from .models import PROCESSING, ReviewUsage, VideoReview
 from .policy import LIMITATIONS, POLICY_VERSION, SOURCES
+from .prompts import GUIDELINE_AUDIT_PROMPT, PLAN_PROMPT, PROMPT_VERSION, REPORT_PROMPT
 from .storage import directory, remove_files
 
 
@@ -52,13 +54,15 @@ def checkpoint(review, **values):
 
 
 def receipt(review, stage, record, **values):
+    if stage != "transcription":
+        record = {**record, "prompt_version": PROMPT_VERSION}
     checkpoint(review, receipts={**review.receipts, stage: record}, **values)
 
 
-def validate_plan(plan, review):
+def validate_plan(plan, review, *, complete=True):
     requirements = plan["requirements"]
     ids = [row["id"] for row in requirements]
-    if not 1 <= len(requirements) <= 60 or len(set(ids)) != len(ids):
+    if len(requirements) > 60 or len(set(ids)) != len(ids):
         raise ReviewError("INVALID_AI_RESULT")
     for row in requirements:
         if (
@@ -73,10 +77,128 @@ def validate_plan(plan, review):
         raise ReviewError("INVALID_AI_RESULT")
     if plan["segments"]:
         plan["segments"] = ranges(plan["segments"], review.duration)
+    if complete:
+        if not requirements:
+            raise ReviewError("NO_REVIEW_REQUIREMENTS")
+        plan["coverage"] = check_coverage(
+            requirements, review.guideline_text, plan.get("source_context", [])
+        )
+        plan.setdefault("source_context", [])
+    return plan
+
+
+def plan_payload(review):
+    units, _ = source_units(review.guideline_text)
+    return {
+        "guideline": "\n".join(unit["text"] for unit in units),
+        "source_units": units,
+        "transcript": [{"index": i, **row} for i, row in enumerate(review.transcript)],
+        "duration": review.duration,
+    }
+
+
+def report_payload(review):
+    return {
+        "guideline": review.guideline_text,
+        "requirements": review.requirements,
+        "transcript": [{"index": i, **row} for i, row in enumerate(review.transcript)],
+        "duration": review.duration,
+        "ad_segments": review.segments,
+        "category": review.category,
+        "sources": SOURCES,
+        "limitations": LIMITATIONS,
+    }
+
+
+def audit_plan(plan, review, record_response, respond=None):
+    # Independent source-to-extraction pass, followed by deterministic source coverage.
+    payload = plan_payload(review)
+    audited, record = (respond or provider.structured)(
+        GUIDELINE_AUDIT_PROMPT,
+        {
+            **payload,
+            "requirements": plan["requirements"],
+            "category": review.category if hasattr(review, "category") else "general",
+            "review_medium": "video",
+            "candidate_segments": plan["segments"],
+            "plan_reason": plan.get("reason", ""),
+            "output_scope": "selected advertisement in submitted video",
+        },
+        provider.guideline_schema(payload["source_units"]),
+    )
+    record_response(audited, record)
+    requirements, contexts = materialize_audit(
+        audited["requirements"], review.guideline_text, with_context=True
+    )
+    return validate_plan(
+        {
+            **plan,
+            "requirements": requirements,
+            "source_context": contexts,
+        },
+        review,
+    )
+
+
+def ground_visual_plan(plan, frames, duration, transcript=()):
+    """Map image classification to observed timestamps, never model-invented frame times.
+
+    Between samples is an estimated candidate boundary, still requiring user confirmation.
+    """
+    observations = plan.get("visual_observations", [])
+    by_id = {row["frame_id"]: row["related"] for row in observations}
+    if len(observations) != len(frames) or set(by_id) != {f["id"] for f in frames}:
+        raise ReviewError("INCOMPLETE_AI_RESULT")
+    candidates = []
+    for segment in plan["segments"]:
+        segment = dict(segment)
+        end = segment.get("end")
+        # Models sometimes round a media duration to two decimal places. Only
+        # normalize that rounding at the physical end; user-selected ranges stay strict.
+        if (
+            not isinstance(end, bool)
+            and isinstance(end, (int, float))
+            and math.isfinite(end)
+            and duration < end <= duration + 0.005
+        ):
+            segment["end"] = duration
+        candidates.extend(ranges([segment], duration))
+    indices = plan.get("transcript_ad_indices", [])
+    if len(set(indices)) != len(indices) or any(
+        isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(transcript)
+        for i in indices
+    ):
+        raise ReviewError("INVALID_AI_RESULT")
+    candidates.extend(
+        {"start": transcript[i]["start"], "end": transcript[i]["end"]} for i in indices
+    )
+    for index, frame in enumerate(frames):
+        if by_id[frame["id"]]:
+            end = (
+                frames[index + 1]["time"]
+                if index + 1 < len(frames)
+                else min(duration, frame["time"] + 0.25)
+            )
+            if end > frame["time"]:
+                candidates.append({"start": frame["time"], "end": end})
+    merged = []
+    for row in sorted(candidates, key=lambda row: row["start"]):
+        if merged and row["start"] <= merged[-1]["end"]:
+            merged[-1]["end"] = max(merged[-1]["end"], row["end"])
+        else:
+            merged.append(dict(row))
+    plan["segments"] = ranges(merged, duration) if merged else []
+    if frames:
+        plan["reason"] += (
+            " 화면 변화 사이의 후보 경계는 추정입니다. 원본에서 광고 시작·종료를 확인하세요."
+        )
     return plan
 
 
 def validate_report(report, review):
+    check_coverage(
+        review.requirements, review.guideline_text, review.proposal.get("source_context", [])
+    )
     if not report["summary"].strip():
         raise ReviewError("INVALID_AI_RESULT")
     required_ids = {row["id"] for row in review.requirements}
@@ -100,12 +222,16 @@ def validate_report(report, review):
         if not row["observation"].strip():
             raise ReviewError("INVALID_AI_RESULT")
     for row in report["checklist"] + report["checks"] + report["shots"]:
-        if row["state"] != "met" and not row["suggestion"].strip():
+        if row["state"] not in {"met", "not_applicable"} and not row["suggestion"].strip():
             raise ReviewError("INVALID_AI_RESULT")
     # These cannot be verified from a video upload alone, even if the provider says met.
     for row in report["checks"]:
-        if row["category"] in {"rights", "sector"} and row["state"] == "met":
+        if row["category"] in {"rights", "sector"}:
             row["state"] = "uncertain"
+            row["evidence"] = (
+                "영상만으로 사용 허락·증빙이나 업종별 적용 요건을 확정할 수 없습니다. 아래 관찰은 추가 확인 항목입니다.\n"
+                + row["evidence"]
+            )
             if not row["suggestion"].strip():
                 row["suggestion"] = (
                     "초상·개인정보·음악·저작물의 사용 허락과 증빙을 담당자가 확인하세요."
@@ -119,6 +245,82 @@ def validate_report(report, review):
         "sources": SOURCES,
         "limitations": LIMITATIONS,
     }
+
+
+def batch_save(review, key, raw, record):
+    checkpoint(
+        review,
+        proposal={
+            **review.proposal,
+            "batch_cache": {
+                **review.proposal.get("batch_cache", {}),
+                key: {"raw": raw, "receipt": record},
+            },
+        },
+        receipts={**review.receipts, key: {**record, "prompt_version": PROMPT_VERSION}},
+    )
+
+
+def locate(review, overview):
+    if len(overview) <= batching.IMAGE_BATCH_SIZE:
+        return provider.structured(
+            PLAN_PROMPT, plan_payload(review), provider.PLAN, review=review, frames=overview
+        )
+    results, record = batching.call_batches(
+        review,
+        "plan",
+        PLAN_PROMPT,
+        plan_payload(review),
+        overview,
+        lambda group: provider.plan_schema(group),
+        lambda key, raw, receipt: batch_save(review, key, raw, receipt),
+    )
+    return batching.combine_plans(results), record
+
+
+def cached_response(review, stage, prompt, payload, schema):
+    key = stage + ":" + batching.fingerprint(review, prompt, payload, [], schema)
+    cached = review.proposal.get("batch_cache", {}).get(key)
+    if cached is None:
+        raw, response = provider.structured(prompt, payload, schema)
+        batch_save(review, key, raw, response)
+    else:
+        raw, response = cached["raw"], cached["receipt"]
+    provider.validate(raw, schema)
+    return raw, response
+
+
+def inspect_video(review):
+    review.frames = sorted(review.frames, key=lambda f: (f["time"], f["id"]))
+    if len(review.frames) <= batching.IMAGE_BATCH_SIZE:
+        return provider.structured(
+            REPORT_PROMPT, report_payload(review), provider.report_schema(review), review=review
+        )
+    results, record = batching.call_batches(
+        review,
+        "review",
+        REPORT_PROMPT,
+        report_payload(review),
+        review.frames,
+        lambda group: provider.report_schema(
+            type(
+                "BatchReview",
+                (),
+                {
+                    "frames": group,
+                    "requirements": review.requirements,
+                    "transcript": review.transcript,
+                },
+            )()
+        ),
+        lambda key, raw, receipt: batch_save(review, key, raw, receipt),
+    )
+
+    def decide(prompt, payload, schema):
+        return cached_response(review, "synthesis", prompt, payload, schema)
+
+    report, synthesis = batching.combine_reports(results, review, decide, report_payload(review))
+    return report, {**record, "synthesis": synthesis}
 
 
 def process(review):
@@ -135,6 +337,22 @@ def process(review):
             checkpoint(
                 review,
                 guideline_text=media.document(root / ("guideline" + review.guideline_suffix)),
+            )
+        # Reject unsupported visual complexity before charging for transcription.
+        overview = (
+            review.proposal.get("overview")
+            if review.proposal.get("overview_version") == media.VISUAL_SCAN_VERSION
+            else None
+        )
+        if overview is None:
+            overview = media.overview(review, root, output)
+            checkpoint(
+                review,
+                proposal={
+                    **review.proposal,
+                    "overview": overview,
+                    "overview_version": media.VISUAL_SCAN_VERSION,
+                },
             )
         if not review.transcript:
             checkpoint(review, status="TRANSCRIBING")
@@ -155,22 +373,58 @@ def process(review):
             finally:
                 audio.unlink(missing_ok=True)
         checkpoint(review, status="LOCATING")
-        plan, record = provider.structured(
-            "가이드라인의 검수 가능한 요구사항을 빠짐없이 분해하라. 각 quote는 문서의 연속된 원문을 정확히 인용하고 id는 R1, R2처럼 유일하게 부여하라. "
-            "전체 자막에서 이 가이드라인 제품의 광고 구간을 찾아 start/end 초 단위로 제안하라. 여러 구간은 겹치지 않게 최대 6개, 합계 600초 이하다. "
-            "확신할 수 없으면 segments=[]로 두고 reason에 수동 확인 이유를 적어라. 부정확한 광고 구간을 확정하지 마라.",
-            {
-                "guideline": review.guideline_text,
-                "transcript": review.transcript,
-                "duration": review.duration,
-            },
-            provider.PLAN,
-        )
-        plan = validate_plan(plan, review)
-        receipt(
+        cached = review.receipts.get("plan")
+        if (
+            cached
+            and cached.get("prompt_version") == PROMPT_VERSION
+            and review.proposal.get("requirements")
+            and review.proposal.get("analysis_model") == settings.VIDEO_REVIEW_MODEL
+            and review.proposal.get("analysis_options") == provider.request_options()
+        ):
+            plan = review.proposal
+        else:
+            plan, record = locate(review, overview)
+            receipt(
+                review,
+                "plan",
+                record,
+                proposal={
+                    **review.proposal,
+                    "overview": overview,
+                    "overview_version": media.VISUAL_SCAN_VERSION,
+                },
+            )
+            plan = {
+                **plan,
+                "requirements": materialize_requirements(
+                    plan["requirements"], review.guideline_text
+                ),
+            }
+            plan = ground_visual_plan(plan, overview, review.duration, review.transcript)
+            validate_plan(plan, review, complete=False)
+            checkpoint(
+                review,
+                proposal={
+                    **plan,
+                    "analysis_model": settings.VIDEO_REVIEW_MODEL,
+                    "analysis_options": provider.request_options(),
+                    "batch_cache": review.proposal.get("batch_cache", {}),
+                    "overview": overview,
+                    "overview_version": media.VISUAL_SCAN_VERSION,
+                },
+            )
+        # Keep overview and paid batch checkpoints through a successful audit, too.
+        plan = review.proposal
+        plan = audit_plan(
+            plan,
             review,
-            "plan",
-            record,
+            lambda response, record: receipt(review, "guideline_audit", record),
+            respond=lambda prompt, payload, schema: cached_response(
+                review, "audit", prompt, payload, schema
+            ),
+        )
+        checkpoint(
+            review,
             proposal=plan,
             requirements=plan["requirements"],
             status="AWAITING_SEGMENT",
@@ -178,35 +432,22 @@ def process(review):
             lease_token=None,
         )
         return
+    check_coverage(
+        review.requirements, review.guideline_text, review.proposal.get("source_context", [])
+    )
     if not review.frames:
         checkpoint(review, status="EXTRACTING")
         checkpoint(review, frames=media.extract(review, root, output))
-    checkpoint(review, status="REVIEWING")
-    report, record = provider.structured(
-        "확정 광고 구간과 앞뒤 맥락을 검수하라. 모든 requirement에 대해 checklist를 정확히 하나씩, 모든 frame_id에 대해 shots를 정확히 하나씩 반환하라. "
-        "checks는 flow, disclosure, claims, rights, safety, sector 각각 하나씩 반환하라. "
-        "flow는 전체 자막과 광고 앞뒤 이미지로 도입·복귀·중복·말투·전개의 자연스러움을 확인하라. "
-        "disclosure는 경제적 이해관계 표시의 명료성·인지 가능성을 확인하되 대표 이미지만으로 표시 유지시간 충족을 단정하지 마라. "
-        "claims는 허위·과장, 부당 비교, 효능·가격·조건 누락을 점검하라. rights는 초상·개인정보·상표·저작권 확인이 필요한 부분을 제시하라. "
-        "safety는 위험 행동·차별·미성년자 관련 위험을 확인하라. sector는 해당 업종의 별도 심의·실증자료·금지 표현을 사람이 확인할 항목으로 제시하라. "
-        "state=met은 관찰 범위에서 충족, issue는 수정 필요, uncertain은 자료 부족이다. issue와 uncertain에는 구체적인 수정·추가 확인 방법을 suggestion에 반드시 적어라. "
-        "미제공 설명란·플랫폼 설정·음악 권리·입증자료를 확인했다고 하지 마라. "
-        "법적 적합성, 무위반, 공개 승인, 전문가 자격을 선언하지 마라. source_ids는 제공된 source 중 실제 관련 있는 것만 쓰고 조문을 만들지 마라. "
-        "evidence에는 관찰한 자막/이미지와 한계를 구체적으로 적어라. 시각은 원본 영상 초 단위로 쓰고 suggestion에 실행 가능한 수정안을 제시하라.",
-        {
-            "guideline": review.guideline_text,
-            "requirements": review.requirements,
-            "transcript": review.transcript,
-            "duration": review.duration,
-            "ad_segments": review.segments,
-            "category": review.category,
-            "sources": SOURCES,
-            "limitations": LIMITATIONS,
-        },
-        provider.REPORT,
-        review=review,
-    )
-    report = validate_report(report, review)
+    frames = sorted(review.frames, key=lambda f: (f["time"], f["id"]))
+    for frame in frames:
+        index = next(
+            (i for i, s in enumerate(review.segments) if s["start"] <= frame["time"] < s["end"]), -1
+        )
+        frame.update(scope="ad" if index >= 0 else "context", segment=index)
+    checkpoint(review, status="REVIEWING", frames=frames)
+    report, record = inspect_video(review)
+    receipt(review, "review", record)
+    report = validate_report(provider.normalize_report(report, review), review)
     receipt(
         review,
         "review",

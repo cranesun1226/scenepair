@@ -1,6 +1,5 @@
 import json
 import math
-import re
 import selectors
 import subprocess
 import sys
@@ -9,7 +8,12 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
+from PIL import Image, ImageChops
+
 from .errors import ReviewError
+
+VISUAL_SCAN_VERSION = 3
+MAX_VISUAL_SAMPLES = 4 * 1800 + 2
 
 
 class DocumentTreeBuilder(ElementTree.TreeBuilder):
@@ -133,6 +137,47 @@ def probe(path):
         raise ReviewError("INVALID_VIDEO") from exc
 
 
+def last_visual_sample(video, duration):
+    """Audio/container tails can outlast the final decodable video frame."""
+    try:
+        data = json.loads(
+            run(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-protocol_whitelist",
+                    "file,pipe",
+                    "-f",
+                    "matroska" if video.suffix == ".webm" else "mov",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=duration,avg_frame_rate:stream_tags=DURATION",
+                    "-of",
+                    "json",
+                    video,
+                ]
+            ).stdout
+        )["streams"][0]
+        end = data.get("duration")
+        if end in (None, "N/A"):
+            stamp = data.get("tags", {}).get("DURATION")
+            if stamp:
+                hours, minutes, seconds = map(float, stamp.split(":"))
+                end = hours * 3600 + minutes * 60 + seconds
+            else:
+                end = duration
+        end = float(end)
+        if not math.isfinite(end) or end <= 0:
+            raise ValueError("invalid video duration")
+        numerator, denominator = map(float, data.get("avg_frame_rate", "0/1").split("/"))
+        margin = max(0.2, 2 * denominator / numerator) if numerator > 0 and denominator > 0 else 0.2
+        return max(0, min(duration, end) - margin)
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise ReviewError("INVALID_VIDEO") from exc
+
+
 def document(path):
     suffix = Path(path).suffix
     try:
@@ -200,8 +245,46 @@ def audio(video, output):
         raise ReviewError("AUDIO_TOO_LARGE")
 
 
+def sample_images(video, pattern, times, *, start=0, duration, first=0):
+    """Decode once per segment, using the same 4 Hz clock as visual_times."""
+    if not times:
+        return
+
+    def balanced(items):
+        if len(items) == 1:
+            return items[0]
+        middle = len(items) // 2
+        return f"({balanced(items[:middle])})+({balanced(items[middle:])})"
+
+    # FFmpeg's expression parser has a nesting limit; a left-associated sum of
+    # hundreds of samples fails even though the video and image budget are valid.
+    expression = balanced([f"eq(n,{round(t * 4)})" for t in times])
+    ffmpeg(
+        "-ss",
+        start,
+        "-protocol_whitelist",
+        "file,pipe",
+        "-f",
+        "matroska" if video.suffix == ".webm" else "mov",
+        "-i",
+        video,
+        "-an",
+        "-t",
+        duration,
+        "-vf",
+        f"fps=4,select='{expression}',scale=1280:720:force_original_aspect_ratio=decrease",
+        "-fps_mode",
+        "vfr",
+        "-frames:v",
+        len(times),
+        "-start_number",
+        first,
+        pattern,
+    )
+
+
 def extract(review, root, output):
-    """Scene boundaries plus periodic samples; all times remain in original-video coordinates."""
+    """Local visual changes plus periodic samples, in original-video coordinates."""
     video = root / ("video" + review.video_suffix)
     frames = []
     started = time.monotonic()
@@ -243,69 +326,50 @@ def extract(review, root, output):
             "+faststart",
             clip,
         )
-        scenes = run(
-            [
-                "ffmpeg",
-                "-nostdin",
-                "-hide_banner",
-                "-threads",
-                "2",
-                "-filter_threads",
-                "1",
-                "-i",
-                str(clip),
-                "-vf",
-                "scale=240:-2,select='gt(scene,0.3)',showinfo",
-                "-an",
-                "-f",
-                "null",
-                "-",
-            ],
-            timeout=180,
+        samples = visual_times(clip, output, end - start, max_gap=10)
+        first = len(frames)
+        sample_images(
+            video, output / "frame-%d.jpg", samples, start=start, duration=end - start, first=first
         )
-        cuts = (
-            [0.0]
-            + [float(t) for t in re.findall(rb"pts_time:([\d.]+)", scenes.stderr)]
-            + [end - start]
-        )
-        boundaries = sorted(set(round(t, 3) for t in cuts if 0 <= t <= end - start))
-        for left, right in zip(boundaries, boundaries[1:]):
-            if right <= left:
-                continue
-            parts = math.ceil((right - left) / 20)
-            for part in range(parts):
-                a = start + left + (right - left) * part / parts
-                b = start + left + (right - left) * (part + 1) / parts
-                frames.append(
-                    {
-                        "time": round((a + b) / 2, 3),
-                        "start": round(a, 3),
-                        "end": round(b, 3),
-                        "scope": "ad",
-                        "segment": index,
-                    }
-                )
-    if len(frames) > 64:
-        raise ReviewError("TOO_MANY_SCENES")
+        if any(not (output / f"frame-{first + i}.jpg").is_file() for i in range(len(samples))):
+            raise ReviewError("MEDIA_PROCESSING_FAILED")
+        for position in samples:
+            frames.append(
+                {
+                    "time": round(start + position, 3),
+                    # These are point observations, never evidence of continuous display.
+                    "start": round(start + position, 3),
+                    "end": round(start + position, 3),
+                    "scope": "ad",
+                    "segment": index,
+                }
+            )
     context = {0.1, max(0.1, review.duration - 0.2)}
     for segment in review.segments:
         context.update(
             {max(0.1, segment["start"] - 8), min(review.duration - 0.1, segment["end"] + 8)}
         )
-    for position in sorted(context):
+    last_sample = last_visual_sample(video, review.duration)
+    for position in sorted({min(position, last_sample) for position in context}):
+        segment_index = next(
+            (i for i, row in enumerate(review.segments) if row["start"] <= position < row["end"]),
+            -1,
+        )
         frames.append(
             {
                 "time": position,
                 "start": position,
                 "end": position,
-                "scope": "context",
-                "segment": -1,
+                "scope": "ad" if segment_index >= 0 else "context",
+                "segment": segment_index,
             }
         )
     for index, frame in enumerate(frames):
         if time.monotonic() - started > 1000:
             raise ReviewError("MEDIA_PROCESSING_FAILED")
         frame.update({"id": index, "file": str((output / f"frame-{index}.jpg").relative_to(root))})
+        if (root / frame["file"]).is_file():
+            continue
         ffmpeg(
             "-ss",
             frame["time"],
@@ -323,4 +387,107 @@ def extract(review, root, output):
         )
         if not (root / frame["file"]).is_file():
             raise ReviewError("MEDIA_PROCESSING_FAILED")
-    return frames
+    return sorted(frames, key=lambda f: (f["time"], f["id"]))
+
+
+def visual_times(video, output, duration, max_gap=60, limit=MAX_VISUAL_SAMPLES):
+    """Scan at 4 Hz; localized tile changes also catch small overlays on a static shot.
+
+    Bounded RGB chunks (~104 MB per 10 min), constant image memory. Never silently
+    truncate changes to fit the image budget. This is not full-frame/OCR coverage.
+    """
+    raw = output / "visual-scan.rgb"
+    width, height, fps, chunk_seconds = 160, 90, 4, 600
+    selected, anchor = [], None
+    try:
+        for chunk_start in range(0, math.ceil(duration), chunk_seconds):
+            chunk_duration = min(chunk_seconds, duration - chunk_start)
+            ffmpeg(
+                "-ss",
+                chunk_start,
+                "-protocol_whitelist",
+                "file,pipe",
+                "-f",
+                "matroska" if video.suffix == ".webm" else "mov",
+                "-i",
+                video,
+                "-an",
+                "-t",
+                chunk_duration,
+                "-vf",
+                f"fps={fps},scale={width}:{height}",
+                "-pix_fmt",
+                "rgb24",
+                "-f",
+                "rawvideo",
+                raw,
+            )
+            with raw.open("rb") as source:
+                index = 0
+                while data := source.read(width * height * 3):
+                    if (
+                        len(data) != width * height * 3
+                        or index > math.ceil(chunk_duration * fps) + 1
+                    ):
+                        raise ReviewError("MEDIA_PROCESSING_FAILED")
+                    position = min(chunk_start + index / fps, max(0, duration - 0.01))
+                    image = Image.frombytes("RGB", (width, height), data)
+                    changed = (
+                        anchor is None
+                        or ImageChops.difference(image, anchor)
+                        .convert("L")
+                        .resize((16, 9), Image.Resampling.BOX)
+                        .getextrema()[1]
+                        >= 3
+                    )
+                    if changed or position - selected[-1] >= max_gap:
+                        selected.append(position)
+                        anchor = image
+                        if len(selected) > limit:
+                            raise ReviewError("VISUAL_COVERAGE_LIMIT")
+                    index += 1
+            raw.unlink(missing_ok=True)
+        if not selected:
+            raise ReviewError("MEDIA_PROCESSING_FAILED")
+        return selected
+    finally:
+        raw.unlink(missing_ok=True)
+
+
+def overview(review, root, output):
+    video = root / ("video" + review.video_suffix)
+    frames = []
+    times = visual_times(video, output, review.duration)
+    sample_images(video, output / "overview-%d.jpg", times, duration=review.duration)
+    final_time = last_visual_sample(video, review.duration)
+    if final_time - times[-1] > 0.125:
+        times.append(final_time)
+    for index, position in enumerate(times):
+        target = output / f"overview-{index}.jpg"
+        if not target.is_file():
+            ffmpeg(
+                "-ss",
+                position,
+                "-protocol_whitelist",
+                "file,pipe",
+                "-f",
+                "matroska" if video.suffix == ".webm" else "mov",
+                "-i",
+                video,
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=1280:720:force_original_aspect_ratio=decrease",
+                target,
+            )
+        if not target.is_file():
+            raise ReviewError("MEDIA_PROCESSING_FAILED")
+        frames.append(
+            {
+                "id": index,
+                "time": position,
+                "scope": "overview",
+                "file": str(target.relative_to(root)),
+            }
+        )
+    return sorted(frames, key=lambda f: (f["time"], f["id"]))

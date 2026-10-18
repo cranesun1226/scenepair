@@ -97,6 +97,8 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "SENTRY_AUTH_TOKEN": "synthetic-build-secret",
             "UNRELATED_API_SECRET": "synthetic-unrelated-secret",
             "VIDEO_REVIEW_ENABLED": "True",
+            "VIDEO_REVIEW_MODEL": "gpt-6-luna",
+            "VIDEO_REVIEW_TRANSCRIPTION_MODEL": "whisper-1",
             "VIDEO_REVIEW_OPENAI_API_KEY": "synthetic-review-key",
             "RESEARCH_OPENAI_API_KEY": "synthetic-collector-key",
             "YOUTUBE_API_KEY": "synthetic-youtube-key",
@@ -166,6 +168,10 @@ class ComposeEnvironmentTests(unittest.TestCase):
                     backend["VIDEO_REVIEW_OPENAI_API_KEY"],
                     values["VIDEO_REVIEW_OPENAI_API_KEY"],
                 )
+                for name in ("VIDEO_REVIEW_MODEL", "VIDEO_REVIEW_TRANSCRIPTION_MODEL"):
+                    self.assertEqual(backend[name], values[name])
+                    self.assertEqual(services["matching-worker"]["environment"][name], values[name])
+                    self.assertNotIn(name, services["next"]["environment"])
                 self.assertEqual(backend["DB_POOL_MAX_SIZE"], "6")
                 for name in (
                     "DJANGO_SECRET_KEY",

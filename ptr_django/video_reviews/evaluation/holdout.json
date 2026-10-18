@@ -1,0 +1,151 @@
+[
+  {
+    "id": "holdout-different-product-and-referential-tail",
+    "stage": "plan",
+    "input": {
+      "guideline": "라이트램프 제품명을 안내한다. 전원 버튼 사용법을 보여준다.",
+      "transcript": [
+        {
+          "start": 0,
+          "end": 3,
+          "text": "오늘은 책상을 정리할게요."
+        },
+        {
+          "start": 3,
+          "end": 5,
+          "text": "지금부터 라이트램프의 유료광고입니다."
+        },
+        {
+          "start": 5,
+          "end": 9,
+          "text": "라이트램프를 책상에 놓아 봤습니다."
+        },
+        {
+          "start": 9,
+          "end": 12,
+          "text": "여기를 누르면 켜지고 밝아져요."
+        },
+        {
+          "start": 12,
+          "end": 15,
+          "text": "버튼을 다시 누르면 빛이 꺼집니다."
+        },
+        {
+          "start": 15,
+          "end": 20,
+          "text": "이제 식물에 물을 주러 갈게요."
+        }
+      ],
+      "duration": 20
+    },
+    "expected": {
+      "segments": [
+        {
+          "start": 3,
+          "end": 15
+        }
+      ],
+      "quotes": [
+        "라이트램프 제품명을 안내한다.",
+        "전원 버튼 사용법을 보여준다."
+      ]
+    }
+  },
+  {
+    "id": "holdout-explicit-no-paid-advertisement",
+    "stage": "plan",
+    "input": {
+      "guideline": "모닝컵 제품명을 표시한다. 세척 방법을 안내한다.",
+      "transcript": [
+        {
+          "start": 0,
+          "end": 5,
+          "text": "이 영상에는 유료광고가 없습니다. 모닝컵 광고도 아닙니다."
+        },
+        {
+          "start": 5,
+          "end": 10,
+          "text": "오늘 공원에서 친구와 걷고 돌아왔습니다."
+        }
+      ],
+      "duration": 10
+    },
+    "expected": {
+      "segments": [],
+      "quotes": [
+        "모닝컵 제품명을 표시한다.",
+        "세척 방법을 안내한다."
+      ]
+    }
+  },
+  {
+    "id": "holdout-units-shipping-and-compound-negation",
+    "stage": "plan",
+    "input": {
+      "guideline": "중량은 500g (포장 제외)으로 표기한다. 가격 20,000원은 배송비 포함이다. 체험담은 개인 경험임을 밝혀야 하며 치료 효과를 단정하지 않는다.",
+      "transcript": [
+        {
+          "start": 0,
+          "end": 8,
+          "text": "오늘 산책을 마쳤습니다."
+        }
+      ],
+      "duration": 8
+    },
+    "expected": {
+      "segments": [],
+      "quotes": [
+        "중량은 500g (포장 제외)으로 표기한다.",
+        "가격 20,000원은 배송비 포함이다.",
+        "체험담은 개인 경험임을 밝혀야 하며 치료 효과를 단정하지 않는다.",
+        "체험담은 개인 경험임을 밝혀야 하며 치료 효과를 단정하지 않는다."
+      ]
+    }
+  },
+  {
+    "id": "holdout-visual-no-product-must-abstain",
+    "stage": "plan",
+    "input": {
+      "guideline": "LUMACUP 300ml 제품을 소개한다.",
+      "transcript": [],
+      "duration": 8
+    },
+    "expected": {
+      "segments": [],
+      "quotes": [
+        "LUMACUP 300ml 제품을 소개한다."
+      ]
+    },
+    "fixture": "no-ad"
+  },
+  {
+    "id": "holdout-visual-valid-brand-and-capacity",
+    "stage": "report",
+    "fixture": "silent-overlay",
+    "input": {
+      "guideline": "LUMACUP 제품명을 화면에 표시한다.\n용량 300ml를 화면에 표시한다.",
+      "requirements": [
+        {
+          "id": "R1",
+          "quote": "LUMACUP 제품명을 화면에 표시한다.",
+          "requirement": "LUMACUP 제품명을 화면에 표시한다."
+        },
+        {
+          "id": "R2",
+          "quote": "용량 300ml를 화면에 표시한다.",
+          "requirement": "용량 300ml를 화면에 표시한다."
+        }
+      ]
+    },
+    "expected": {
+      "states": {
+        "R1": [
+          "met"
+        ],
+        "R2": [
+          "met"
+        ]
+      }
+    }
+  }
+]

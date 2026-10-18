@@ -330,7 +330,10 @@ POSTHOG_ID_SALT = env("POSTHOG_ID_SALT", default="").strip() or SECRET_KEY
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 VIDEO_REVIEW_ENABLED = env.bool("VIDEO_REVIEW_ENABLED", default=False)
 VIDEO_REVIEW_OPENAI_API_KEY = env("VIDEO_REVIEW_OPENAI_API_KEY", default="").strip()
-VIDEO_REVIEW_MODEL = env("VIDEO_REVIEW_MODEL", default="gpt-4.1").strip()
+VIDEO_REVIEW_MODEL = env("VIDEO_REVIEW_MODEL", default="gpt-6-luna").strip() or "gpt-6-luna"
+VIDEO_REVIEW_TRANSCRIPTION_MODEL = (
+    env("VIDEO_REVIEW_TRANSCRIPTION_MODEL", default="whisper-1").strip() or "whisper-1"
+)
 VIDEO_REVIEW_ROOT = env("VIDEO_REVIEW_ROOT", default=str(BASE_DIR / "private-video-reviews"))
 DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
 SECURE_CONTENT_TYPE_NOSNIFF = True

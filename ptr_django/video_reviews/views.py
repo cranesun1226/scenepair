@@ -82,7 +82,7 @@ def detail(row, side):
         "clip_urls": [base + f"clip-{i}/" for i in range(len(row.segments))] if row.frames else [],
         "requirements": row.requirements,
         "transcript": row.transcript,
-        "proposal": row.proposal,
+        "proposal": {key: value for key, value in row.proposal.items() if key != "batch_cache"},
         "segments": row.segments,
         "frames": [{**f, "url": base + f"frame-{f['id']}/"} for f in row.frames],
         "result": row.result,

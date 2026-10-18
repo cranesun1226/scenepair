@@ -32,11 +32,49 @@ GUIDELINE = "제품을 3초 이상 노출하고 유료광고임을 명확히 표
 TRANSCRIPT = [{"start": 0, "end": 4, "text": "이 영상에는 유료광고가 포함되어 있습니다."}]
 PLAN = {
     "requirements": [
-        {"id": "R1", "quote": "제품을 3초 이상 노출", "requirement": "제품을 3초 이상 노출한다"}
+        {
+            "id": "R1",
+            "quote": "제품을 3초 이상 노출하고 유료광고임을 명확히 표시하세요.",
+            "requirement": "제품 3초 노출 및 고지",
+        },
+        {"id": "R2", "quote": "효과를 과장하지 마세요.", "requirement": "효과 과장 금지"},
     ],
     "segments": [{"start": 1, "end": 3}],
     "reason": "합성 광고 구간",
+    "visual_observations": [],
+    "transcript_ad_indices": [],
 }
+
+
+RAW_PLAN = {
+    **PLAN,
+    "requirements": [
+        {"id": row["id"], "source_id": f"S{i + 1}", "requirement": row["requirement"]}
+        for i, row in enumerate(PLAN["requirements"])
+    ],
+}
+
+
+def plan_response(prompt, payload, schema, **kwargs):
+    if schema["properties"].get("requirements", {}).get("type") == "object":
+        return {
+            "requirements": {
+                unit["id"]: {
+                    "requirements": [
+                        {
+                            "requirement": unit["text"],
+                            "condition": "",
+                            "applicability": "applies",
+                            "applicability_reason": "video requirement",
+                            "verification_scope": "all_occurrences",
+                        }
+                    ],
+                    "context": "",
+                }
+                for unit in payload["source_units"]
+            }
+        }, {"request_id": "audit-synthetic"}
+    return copy.deepcopy(RAW_PLAN), {"request_id": "plan-synthetic"}
 
 
 def report(frames):
@@ -49,7 +87,7 @@ def report(frames):
     }
     return {
         "summary": "합성 검수 결과",
-        "checklist": [{**item, "requirement_id": "R1"}],
+        "checklist": [{**item, "requirement_id": row["id"]} for row in PLAN["requirements"]],
         "shots": [
             {"frame_id": f["id"], "state": "met", "observation": "합성 장면", "suggestion": ""}
             for f in frames
@@ -61,6 +99,33 @@ def report(frames):
     }
 
 
+def raw_report(frames):
+    report_value = report(frames)
+
+    def finding(row):
+        return {
+            "state": row["state"],
+            "assessment": row["evidence"],
+            "evidence_kind": "unverifiable",
+            "transcript_indices": [],
+            "frame_ids": [],
+            "suggestion": row["suggestion"],
+        }
+
+    return {
+        "summary": report_value["summary"],
+        "checklist": {row["requirement_id"]: finding(row) for row in report_value["checklist"]},
+        "shots": {
+            f"F{row['frame_id']}": {k: v for k, v in row.items() if k != "frame_id"}
+            for row in report_value["shots"]
+        },
+        "checks": {
+            row["category"]: {**finding(row), "source_ids": row["source_ids"]}
+            for row in report_value["checks"]
+        },
+    }
+
+
 @override_settings(
     VIDEO_REVIEW_ENABLED=True,
     VIDEO_REVIEW_OPENAI_API_KEY="synthetic-not-a-real-key",
@@ -69,6 +134,9 @@ def report(frames):
 )
 class ReviewTests(TestCase):
     def setUp(self):
+        overview = patch("video_reviews.media.overview", return_value=[])
+        overview.start()
+        self.addCleanup(overview.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = self.settings(VIDEO_REVIEW_ROOT=self.temp.name)
@@ -245,7 +313,7 @@ class ReviewTests(TestCase):
             ) as stt,
             patch(
                 "video_reviews.provider.structured",
-                return_value=(copy.deepcopy(PLAN), {"request_id": "plan-synthetic"}),
+                side_effect=plan_response,
             ),
         ):
             self.assertTrue(pipeline.run_one())
@@ -253,6 +321,8 @@ class ReviewTests(TestCase):
             stt.assert_called_once()
         row.refresh_from_db()
         self.assertEqual(row.status, "AWAITING_SEGMENT")
+        self.assertIn("overview", row.proposal)
+        self.assertEqual(row.proposal["overview_version"], media.VISUAL_SCAN_VERSION)
         self.assertEqual(row.segments, [])
         self.post(row, action="confirm_segments", segments=PLAN["segments"])
         frames = [{"id": 0, "time": 2, "start": 1, "end": 3, "scope": "ad", "file": "frame-0.jpg"}]
@@ -261,7 +331,7 @@ class ReviewTests(TestCase):
             patch("video_reviews.provider.transcribe") as stt,
             patch(
                 "video_reviews.provider.structured",
-                return_value=(report(frames), {"request_id": "review-synthetic"}),
+                return_value=(raw_report(frames), {"request_id": "review-synthetic"}),
             ),
         ):
             self.assertTrue(pipeline.run_one())
@@ -269,7 +339,60 @@ class ReviewTests(TestCase):
         row.refresh_from_db()
         self.assertEqual(row.status, "COMPLETED")
         self.assertTrue(row.result["human_review_required"])
-        self.assertEqual(set(row.receipts), {"transcription", "plan", "review"})
+        self.assertEqual(
+            {k for k in row.receipts if ":" not in k},
+            {"transcription", "plan", "guideline_audit", "review"},
+        )
+        self.assertEqual(sum(k.startswith("audit:") for k in row.receipts), 1)
+
+    def test_visual_capacity_failure_stops_before_paid_transcription(self):
+        row = self.create()
+        with (
+            patch("video_reviews.media.probe", return_value=93),
+            patch("video_reviews.media.document", return_value=GUIDELINE),
+            patch("video_reviews.media.overview", side_effect=ReviewError("VISUAL_COVERAGE_LIMIT")),
+            patch("video_reviews.media.audio") as audio,
+            patch("video_reviews.provider.transcribe") as stt,
+            patch("video_reviews.provider.structured") as model,
+        ):
+            self.assertTrue(pipeline.run_one())
+            audio.assert_not_called()
+            stt.assert_not_called()
+            model.assert_not_called()
+        row.refresh_from_db()
+        self.assertEqual(row.status, "FAILED")
+        self.assertEqual(row.error_code, "VISUAL_COVERAGE_LIMIT")
+        self.assertEqual(row.receipts, {})
+
+    def test_audit_failure_retry_reuses_paid_plan_and_visual_overview(self):
+        row = self.create()
+        row.duration, row.guideline_text, row.transcript = 4, GUIDELINE, TRANSCRIPT
+        row.save()
+        failed = False
+
+        def respond(prompt, payload, schema, **kwargs):
+            nonlocal failed
+            if schema["properties"].get("requirements", {}).get("type") == "object" and not failed:
+                failed = True
+                raise ReviewError("AI_UNAVAILABLE")
+            return plan_response(prompt, payload, schema, **kwargs)
+
+        with (
+            patch("video_reviews.provider.structured", side_effect=respond) as calls,
+            patch("video_reviews.media.overview", return_value=[]) as overview,
+            patch("video_reviews.provider.transcribe") as stt,
+        ):
+            pipeline.run_one()
+            row.refresh_from_db()
+            self.assertEqual(row.status, "FAILED")
+            self.assertIn("plan", row.receipts)
+            self.assertEqual(self.post(row, action="retry").status_code, 200)
+            pipeline.run_one()
+            row.refresh_from_db()
+            self.assertEqual(row.status, "AWAITING_SEGMENT")
+            self.assertEqual(calls.call_count, 3)
+            overview.assert_called_once()
+            stt.assert_not_called()
 
     def test_invalid_or_partial_ai_results_cannot_be_completed_and_retry_reuses_stt(self):
         row = self.create()
@@ -288,7 +411,7 @@ class ReviewTests(TestCase):
         self.assertEqual(row.status, "FAILED")
         self.assertEqual(self.post(row, action="retry").status_code, 200)
         with (
-            patch("video_reviews.provider.structured", return_value=(copy.deepcopy(PLAN), {})),
+            patch("video_reviews.provider.structured", side_effect=plan_response),
             patch("video_reviews.provider.transcribe") as stt,
         ):
             pipeline.run_one()
@@ -374,6 +497,7 @@ class ReviewTests(TestCase):
                 "file": str((saved / "frame-0.jpg").relative_to(root)),
             }
         ]
+        row.guideline_text = GUIDELINE
         row.segments, row.requirements, row.duration = PLAN["segments"], PLAN["requirements"], 4
         row.status = "FAILED"
         row.save()
@@ -390,7 +514,7 @@ class ReviewTests(TestCase):
         self.assertEqual(self.post(row, action="retry").status_code, 200)
         with (
             patch("video_reviews.media.extract") as extract,
-            patch("video_reviews.provider.structured", return_value=(report(row.frames), {})),
+            patch("video_reviews.provider.structured", return_value=(raw_report(row.frames), {})),
         ):
             pipeline.run_one()
             extract.assert_not_called()
@@ -448,6 +572,18 @@ class ProviderTests(SimpleTestCase):
                     post.call_args.kwargs["headers"]["Authorization"], "Bearer synthetic-review-key"
                 )
 
+    @override_settings(VIDEO_REVIEW_TRANSCRIPTION_MODEL="gpt-4o-mini-transcribe")
+    def test_timestamp_incompatible_model_is_rejected_before_billing(self):
+        with patch("video_reviews.provider.post") as post:
+            with self.assertRaisesMessage(ReviewError, "AI_CONFIGURATION_ERROR"):
+                provider.transcribe(Path("not-opened.mp3"))
+        post.assert_not_called()
+
+    @override_settings(VIDEO_REVIEW_MODEL="gpt-4.1")
+    def test_legacy_model_override_omits_unsupported_reasoning_option(self):
+        self.assertEqual(provider.request_options(), {})
+
+    @override_settings(VIDEO_REVIEW_TRANSCRIPTION_MODEL="whisper-1")
     def test_blank_or_out_of_order_transcript_is_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             audio = Path(root) / "audio.mp3"
@@ -465,13 +601,16 @@ class ProviderTests(SimpleTestCase):
                 ):
                     provider.transcribe(audio)
 
-    @override_settings(VIDEO_REVIEW_OPENAI_API_KEY="synthetic", VIDEO_REVIEW_MODEL="gpt-4.1")
+    @override_settings(VIDEO_REVIEW_OPENAI_API_KEY="synthetic", VIDEO_REVIEW_MODEL="gpt-6-luna")
     def test_provider_contract_is_strict_private_and_refusal_fails(self):
         response = {
             "status": "completed",
             "model": "synthetic",
             "output": [
-                {"type": "message", "content": [{"type": "output_text", "text": json.dumps(PLAN)}]}
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": json.dumps(RAW_PLAN)}],
+                }
             ],
         }
         with patch(
@@ -480,11 +619,35 @@ class ProviderTests(SimpleTestCase):
             value, receipt = provider.structured(
                 "합성 지시", {"guideline": GUIDELINE}, provider.PLAN
             )
-        self.assertEqual(value, PLAN)
+        self.assertEqual(value, RAW_PLAN)
         self.assertEqual(receipt["request_id"], "request-synthetic")
         payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["model"], "gpt-6-luna")
+        self.assertEqual(payload["reasoning"], {"effort": "low"})
         self.assertFalse(payload["store"])
         self.assertTrue(payload["text"]["format"]["strict"])
+        with tempfile.TemporaryDirectory() as root, override_settings(VIDEO_REVIEW_ROOT=root):
+            ident = uuid.uuid4()
+            folder = Path(root) / str(ident)
+            folder.mkdir()
+            (folder / "early.jpg").write_bytes(b"early")
+            (folder / "late.jpg").write_bytes(b"late")
+            review = SimpleNamespace(
+                id=ident,
+                frames=[
+                    {"id": 0, "time": 20, "scope": "ad", "file": "late.jpg"},
+                    {"id": 99, "time": 0.1, "scope": "ad", "file": "early.jpg"},
+                ],
+            )
+            with patch("video_reviews.provider.post", return_value=(response, "synthetic")) as call:
+                provider.structured("", {}, provider.PLAN, review=review)
+            labels = [
+                r["text"]
+                for r in call.call_args.kwargs["json"]["input"][0]["content"]
+                if r["type"] == "input_text"
+            ]
+            self.assertIn("frame_id=99", labels[1])
+            self.assertIn("frame_id=0;", labels[2])
         response["output"][0]["content"] = [{"type": "refusal", "refusal": "synthetic"}]
         with (
             patch("video_reviews.provider.post", return_value=(response, "synthetic")),

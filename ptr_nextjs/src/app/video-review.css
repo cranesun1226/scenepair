@@ -284,11 +284,13 @@
   font-size: 12px;
 }
 .review-requirements {
+  margin: 0;
   padding-left: 18px;
   font-size: 12px;
 }
 .review-requirements li {
-  padding: 4px 0;
+  padding: 6px 0;
+  line-height: 1.65;
 }
 .review-rail-section blockquote {
   margin: 8px 0;
@@ -423,6 +425,26 @@ button.review-time {
 .review-rail-details {
   margin-top: 16px;
 }
+.chat-detail-panel .review-rail-details > summary,
+.video-review-view .review-options > summary,
+.video-review-view .review-proposal > summary {
+  padding: 12px 0;
+}
+.video-review-view .review-data-notice > summary {
+  padding: 8px 0;
+}
+.review-rail-details > p {
+  margin: 0 0 12px;
+}
+.review-rail-details > p:last-child {
+  margin-bottom: 0;
+}
+.review-rail-section .review-requirements blockquote {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 .review-document-link {
   display: flex;
   gap: 10px;
@@ -445,7 +467,7 @@ button.review-time {
   flex-shrink: 0;
 }
 .review-limitations {
-  margin: 14px 0 0;
+  margin: 0 0 16px;
   padding-left: 18px;
   color: var(--muted);
   line-height: 1.8;
@@ -707,4 +729,35 @@ button.review-time {
   padding: 16px;
   border-radius: var(--radius-lg);
   background: var(--neutral-soft);
+}
+
+/* Keep every information group on the same divider and heading rhythm. */
+.review-info-section {
+  margin: 0;
+  padding: 16px 0;
+}
+.review-info-section:first-child {
+  padding-top: 0;
+}
+.review-info-section:last-child {
+  padding-bottom: 0;
+}
+.review-info-section .review-rail-details {
+  margin: 0;
+}
+.review-info-section h3,
+.chat-detail-panel .review-info-section > .review-rail-details > summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 12px 0;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  line-height: 20px;
+}
+.review-info-section h3 {
+  margin-bottom: 8px;
+}
+.review-info-section details[open] > summary {
+  margin-bottom: 8px;
 }

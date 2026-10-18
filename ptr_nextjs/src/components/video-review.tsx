@@ -13,6 +13,7 @@ import {
   type ReviewCollection,
   type ReviewFinding,
   type ReviewRange,
+  type ReviewState,
 } from "@/lib/video-review";
 import { ContextPanel } from "./chat-detail-panel";
 import { ConsolePageHeader } from "./console-page-header";
@@ -74,9 +75,19 @@ function message(error: unknown) {
     ? REVIEW_ERRORS[error.message] || "처리하지 못했습니다. 잠시 후 다시 시도해 주세요."
     : "처리하지 못했습니다.";
 }
-function State({ state }: { state: "met" | "issue" | "uncertain" }) {
+function State({ state }: { state: ReviewState }) {
   return (
-    <Badge tone={state === "issue" ? "danger" : state === "uncertain" ? "warn" : "success"}>
+    <Badge
+      tone={
+        state === "issue"
+          ? "danger"
+          : state === "uncertain"
+            ? "warn"
+            : state === "not_applicable"
+              ? "neutral"
+              : "success"
+      }
+    >
       {REVIEW_STATE_LABELS[state]}
     </Badge>
   );
@@ -388,10 +399,11 @@ export function VideoReviewWorkspace({
   const [videoOpen, setVideoOpen] = useState(false);
   const [finding, setFinding] = useState<{
     title: string;
-    state: "met" | "issue" | "uncertain";
+    state: ReviewState;
     evidence: string;
     suggestion: string;
     quote?: string;
+    observed_evidence?: ReviewFinding["observed_evidence"];
   } | null>(null);
   const player = useRef<HTMLVideoElement>(null);
   const mutation = useRef<AbortController | null>(null);
@@ -819,10 +831,12 @@ export function VideoReviewWorkspace({
                     onChange={setFilter}
                     options={[
                       { value: "all", label: "전체" },
-                      ...(["issue", "uncertain", "met"] as const).map((state) => ({
-                        value: state,
-                        label: `${REVIEW_STATE_LABELS[state]} ${(selectedReview.result.checklist || []).filter((row) => row.state === state).length}`,
-                      })),
+                      ...(["issue", "uncertain", "met", "not_applicable"] as const).map(
+                        (state) => ({
+                          value: state,
+                          label: `${REVIEW_STATE_LABELS[state]} ${(selectedReview.result.checklist || []).filter((row) => row.state === state).length}`,
+                        }),
+                      ),
                     ]}
                   />
                 ) : null}
@@ -853,7 +867,7 @@ export function VideoReviewWorkspace({
                         (row) => view !== "checklist" || filter === "all" || row.state === filter,
                       )
                       .sort((a, b) => {
-                        const order = { issue: 0, uncertain: 1, met: 2 };
+                        const order = { issue: 0, uncertain: 1, met: 2, not_applicable: 3 };
                         return order[a.state] - order[b.state];
                       })
                       .map((row, i) => {
@@ -914,6 +928,11 @@ export function VideoReviewWorkspace({
                                 state: shot.state,
                                 evidence: shot.observation,
                                 suggestion: shot.suggestion,
+                                observed_evidence: shot.alternatives?.map((item) => ({
+                                  observation_id: `B${item.batch}`,
+                                  evidence: item.observation,
+                                  state: item.state,
+                                })),
                               });
                             setPanelOpen(true);
                           }}
@@ -962,8 +981,20 @@ export function VideoReviewWorkspace({
             ) : null}
             <h4>확인 근거</h4>
             <p>{finding.evidence}</p>
-            <h4>수정·확인 제안</h4>
-            <p>{finding.suggestion || "원본을 확인한 뒤 담당자가 판단해 주세요."}</p>
+            {finding.observed_evidence?.length ? (
+              <details>
+                <summary>확인된 관찰 · {finding.observed_evidence.length}개</summary>
+                {finding.observed_evidence.map((item) => (
+                  <p key={item.observation_id}>{item.evidence}</p>
+                ))}
+              </details>
+            ) : null}
+            {finding.state !== "not_applicable" ? (
+              <>
+                <h4>수정·확인 제안</h4>
+                <p>{finding.suggestion || "원본을 확인한 뒤 담당자가 판단해 주세요."}</p>
+              </>
+            ) : null}
             <button className="button quiet" onClick={() => setFinding(null)}>
               검수 정보 보기
             </button>
@@ -972,80 +1003,91 @@ export function VideoReviewWorkspace({
         {!finding ? (
           <>
             {selectedReview ? (
-              <section className="review-rail-section">
-                <h3>검수 자료</h3>
-                <a className="review-document-link" href={selectedReview.guideline_url}>
-                  <ChatIcon name="file" />
-                  <span>{selectedReview.guideline_name}</span>
-                  <ChatIcon name="down" />
-                </a>
+              <>
+                <section className="review-rail-section review-info-section">
+                  <h3>검수 자료</h3>
+                  <a className="review-document-link" href={selectedReview.guideline_url}>
+                    <ChatIcon name="file" />
+                    <span>{selectedReview.guideline_name}</span>
+                    <ChatIcon name="down" />
+                  </a>
+                </section>
                 {selectedReview.result.summary ? (
-                  <details className="review-rail-details">
-                    <summary>AI 요약</summary>
-                    <p>{selectedReview.result.summary}</p>
-                  </details>
+                  <section className="review-rail-section review-info-section">
+                    <details className="review-rail-details">
+                      <summary>AI 요약</summary>
+                      <p>{selectedReview.result.summary}</p>
+                    </details>
+                  </section>
                 ) : null}
                 {selectedReview.requirements.length ? (
-                  <details className="review-rail-details">
-                    <summary>가이드라인 원문 · {selectedReview.requirements.length}개</summary>
-                    <ol className="review-requirements">
-                      {selectedReview.requirements.map((row) => (
-                        <li key={row.id}>
-                          <blockquote>{row.quote}</blockquote>
-                        </li>
-                      ))}
-                    </ol>
-                  </details>
+                  <section className="review-rail-section review-info-section">
+                    <details className="review-rail-details">
+                      <summary>가이드라인 원문 · {selectedReview.requirements.length}개</summary>
+                      <ol className="review-requirements">
+                        {selectedReview.requirements.map((row) => (
+                          <li key={row.id}>
+                            <blockquote>{row.quote}</blockquote>
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
+                  </section>
                 ) : null}
-                <p className="small-muted">
-                  {new Date(selectedReview.expires_at).toLocaleString("ko-KR", {
-                    timeZone: "Asia/Seoul",
-                    month: "long",
-                    day: "numeric",
-                  })}{" "}
-                  자동 삭제
-                </p>
-                {!inProgress ? (
-                  remove ? (
-                    <div>
-                      <p>파일과 검수 결과를 삭제할까요?</p>
-                      <div className="review-actions">
-                        <button
-                          className="button danger"
-                          disabled={busy}
-                          onClick={() => void act("delete")}
-                        >
-                          삭제 확인
-                        </button>
+                <section className="review-rail-section review-info-section">
+                  <details className="review-rail-details">
+                    <summary>보관 및 삭제</summary>
+                    <p className="small-muted">
+                      {new Date(selectedReview.expires_at).toLocaleString("ko-KR", {
+                        timeZone: "Asia/Seoul",
+                        month: "long",
+                        day: "numeric",
+                      })}{" "}
+                      자동 삭제
+                    </p>
+                    {!inProgress ? (
+                      remove ? (
+                        <div>
+                          <p>파일과 검수 결과를 삭제할까요?</p>
+                          <div className="review-actions">
+                            <button
+                              className="button danger"
+                              disabled={busy}
+                              onClick={() => void act("delete")}
+                            >
+                              삭제 확인
+                            </button>
+                            <button
+                              className="button quiet"
+                              disabled={busy}
+                              onClick={() => setRemove(false)}
+                            >
+                              취소
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
                         <button
                           className="button quiet"
                           disabled={busy}
-                          onClick={() => setRemove(false)}
+                          onClick={() => setRemove(true)}
                         >
-                          취소
+                          검수 삭제
                         </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      className="button quiet"
-                      disabled={busy}
-                      onClick={() => setRemove(true)}
-                    >
-                      검수 삭제
-                    </button>
-                  )
-                ) : null}
-              </section>
+                      )
+                    ) : null}
+                  </details>
+                </section>
+              </>
             ) : null}
             {!selectedReview ? (
-              <section className="review-rail-section">
+              <section className="review-rail-section review-info-section">
                 <h3>영상 검수</h3>
                 <p className="small-muted">가이드라인과 영상을 함께 확인합니다.</p>
                 <Badge>7일 후 자동 삭제</Badge>
               </section>
             ) : null}
-            <section className="review-rail-section">
+            <section className="review-rail-section review-info-section">
               <details className="review-rail-details">
                 <summary>검수 기준·이용 안내</summary>
                 <p className="small-muted">AI 제안입니다. 게시 전 최종 확인해 주세요.</p>

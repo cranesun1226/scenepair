@@ -1,4 +1,4 @@
-export type ReviewState = "met" | "issue" | "uncertain";
+export type ReviewState = "met" | "issue" | "uncertain" | "not_applicable";
 export type ReviewRange = { start: number; end: number };
 export type ReviewSummary = {
   id: string;
@@ -9,7 +9,15 @@ export type ReviewSummary = {
   expires_at: string;
   error_code: string;
 };
-export type ReviewRequirement = { id: string; quote: string; requirement: string };
+export type ReviewRequirement = {
+  id: string;
+  quote: string;
+  requirement: string;
+  condition?: string;
+  applicability?: "applies" | "not_applicable" | "uncertain";
+  applicability_reason?: string;
+  verification_scope?: "presence" | "all_occurrences";
+};
 export type ReviewFinding = ReviewRange & {
   state: ReviewState;
   evidence: string;
@@ -17,6 +25,7 @@ export type ReviewFinding = ReviewRange & {
   requirement_id?: string;
   category?: string;
   source_ids?: string[];
+  observed_evidence?: { observation_id: string; evidence: string; state: ReviewState }[];
 };
 export type ReviewFrame = ReviewRange & {
   id: number;
@@ -26,6 +35,7 @@ export type ReviewFrame = ReviewRange & {
   url: string;
 };
 export type ReviewShot = {
+  alternatives?: { batch: number; state: ReviewState; observation: string; suggestion: string }[];
   frame_id: number;
   state: ReviewState;
   observation: string;
@@ -77,7 +87,12 @@ export const REVIEW_ACTIVE = new Set([
   "EXTRACTING",
   "REVIEWING",
 ]);
-export const REVIEW_STATE_LABELS = { met: "확인됨", issue: "수정 필요", uncertain: "추가 확인" };
+export const REVIEW_STATE_LABELS = {
+  met: "확인됨",
+  issue: "수정 필요",
+  uncertain: "추가 확인",
+  not_applicable: "해당 없음",
+};
 export const REVIEW_CATEGORY_LABELS: Record<string, string> = {
   flow: "영상 흐름",
   disclosure: "유료광고 표시",
@@ -113,6 +128,16 @@ export const REVIEW_ERRORS: Record<string, string> = {
   INVALID_SEGMENTS:
     "광고 구간을 확인해 주세요. 영상 범위 안에서 겹치지 않는 구간을 최대 6개, 합계 10분까지 선택할 수 있습니다.",
   TOO_MANY_SCENES: "장면이 많아 한 번에 검수할 수 없습니다. 광고 구간을 더 짧게 선택해 주세요.",
+  VISUAL_COVERAGE_LIMIT:
+    "화면 분석량이 지원 범위를 초과했습니다. 30분 이내의 원본 영상인지 확인해 주세요.",
+  INVALID_EVIDENCE_REFERENCE:
+    "검수 근거를 원본 자막·이미지와 연결하지 못했습니다. 저장된 단계부터 다시 시도해 주세요.",
+  SYNTHESIS_COVERAGE_LIMIT:
+    "관찰 결과가 종합 검토 범위를 초과했습니다. 광고 구간을 나누어 검수해 주세요.",
+  NO_REVIEW_REQUIREMENTS:
+    "문서에서 검수할 조건을 찾지 못했습니다. 영상 제작 조건이 담긴 가이드라인을 확인해 주세요.",
+  INCOMPLETE_GUIDELINE:
+    "가이드라인 일부를 검수 항목으로 연결하지 못했습니다. 조건을 명확히 나누어 다시 시도해 주세요.",
   EMPTY_OR_LONG_TRANSCRIPT:
     "음성을 인식하지 못했거나 자막이 너무 깁니다. 음질과 영상 길이를 확인해 주세요.",
   AI_RATE_LIMIT: "AI 처리 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.",
