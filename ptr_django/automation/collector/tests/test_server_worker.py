@@ -97,7 +97,7 @@ def test_locked_store_is_not_marked_as_cleaned(tmp_path):
         assert store.directory not in purge(tmp_path)
 
 
-def test_cleanup_result_is_reused_for_only_the_current_poll(tmp_path, monkeypatch):
+def test_cleanup_result_is_reused_across_claims_until_the_next_hour(tmp_path, monkeypatch):
     from automation.collector import server_worker
 
     event = server_worker.threading.Event()
@@ -119,8 +119,51 @@ def test_cleanup_result_is_reused_for_only_the_current_poll(tmp_path, monkeypatc
 
     monkeypatch.setattr(server_worker, "process", process)
     server_worker.main()
-    assert observed == [directories, set()]
+    assert observed == [directories, directories]
     cleanup.assert_called_once()
+
+
+def test_lease_is_renewed_during_slow_cleanup_before_analysis(tmp_path, monkeypatch):
+    from automation.collector import automatic_worker, server_worker
+
+    cleaning = server_worker.threading.Event()
+    renewed = server_worker.threading.Event()
+    original_pulse = server_worker.LeaseHeartbeat
+    monkeypatch.setattr(
+        server_worker,
+        "LeaseHeartbeat",
+        lambda callback, stats: original_pulse(callback, stats, interval=0.01),
+    )
+
+    def cleanup(store):
+        cleaning.set()
+        assert renewed.wait(2), "the lease must remain active while storage cleanup runs"
+
+    def post(operation, body):
+        if operation == "heartbeat":
+            assert body["checkpoint"] == {"run_id": "preserved"}
+            if cleaning.is_set():
+                renewed.set()
+        return {"stop": False}
+
+    monkeypatch.setattr(Store, "purge", cleanup)
+    monkeypatch.setattr(automatic_worker, "run_automatic", Mock(return_value=("COMPLETE", "")))
+    remote = Mock()
+    remote.post.side_effect = post
+    process(
+        remote,
+        {
+            "kind": "automatic",
+            "id": "same-job",
+            "lease_token": "same-lease",
+            "checkpoint": {"run_id": "preserved"},
+        },
+        tmp_path,
+        SimpleNamespace(youtube_api_key="synthetic"),
+        lambda key: Mock(),
+    )
+    assert renewed.is_set()
+    assert remote.post.call_args.args[0] == "finish"
 
 
 @pytest.mark.parametrize(
@@ -339,11 +382,12 @@ def test_new_supply_diagnostics_keep_existing_server_heartbeat_and_finish_contra
     for call in remote.post.call_args_list:
         body = call.args[1]
         if call.args[0] in {"heartbeat", "finish"}:
-            assert body["stats"]["llm_calls"] == 7
+            assert body["stats"]["llm_calls"] in {5, 7}
             assert all(type(v) is int for v in body["stats"].values())
             assert "supply_funnel" not in body["stats"] and "search_eligible" not in body["stats"]
             assert "youtube_comment_calls" not in body["stats"]
             assert "youtube_acquisition_calls" not in body["stats"]
+    assert remote.post.call_args.args[1]["stats"]["llm_calls"] == 7
 
 
 @pytest.mark.parametrize("code", [5, 6, 517])

@@ -104,7 +104,10 @@ class AutomaticCache:
         )
         self.db.commit()
 
-    def shorten_youtube_waits(self, bucket, previous, deadline):
+    def shorten_youtube_waits(
+        self, bucket, previous, deadline, reasons=("quotaExceeded", "dailyLimitExceeded")
+    ):
+        placeholders = ",".join("?" for _ in reasons)
         rows = self.db.execute(
             "SELECT j.run_id,j.key,j.payload FROM job_queue q JOIN jobs j "
             "ON j.run_id=q.run_id AND j.key=q.key "
@@ -119,7 +122,7 @@ class AutomaticCache:
             affected = (
                 page.get("retry_reason") == "source_retry_pending"
                 and bucket == "other"
-                or page.get("retry_reason") in {"quotaExceeded", "dailyLimitExceeded"}
+                or page.get("retry_reason") in reasons
                 and is_other == (bucket == "other")
             )
             if affected:
@@ -135,17 +138,24 @@ class AutomaticCache:
         self.db.execute(
             "UPDATE automatic_cache SET payload=json_set(payload,'$.retry_at',?) "
             "WHERE key>=? AND key<? AND json_extract(payload,'$.retry_at')=? "
-            "AND json_extract(payload,'$.retry_reason') IN ('quotaExceeded','dailyLimitExceeded') "
+            f"AND json_extract(payload,'$.retry_reason') IN ({placeholders}) "
             "AND (json_type(payload,'$.ids') IS NOT NULL)=?",
-            (deadline, "discovery:scan:", "discovery:scan:\uffff", previous, bucket == "other"),
+            (
+                deadline,
+                "discovery:scan:",
+                "discovery:scan:\uffff",
+                previous,
+                *reasons,
+                bucket == "other",
+            ),
         )
         if bucket == "other":
             self.db.execute(
                 "UPDATE automatic_cache SET payload=json_set(payload,'$.next_at',?) "
                 "WHERE key>=? AND key<? AND json_extract(payload,'$.next_at')>? "
                 "AND EXISTS (SELECT 1 FROM json_each(automatic_cache.payload,'$.errors') "
-                "WHERE value IN ('quotaExceeded','dailyLimitExceeded'))",
-                (deadline, "comments:", "comments:\uffff", deadline),
+                f"WHERE value IN ({placeholders}))",
+                (deadline, "comments:", "comments:\uffff", deadline, *reasons),
             )
         self.db.commit()
 

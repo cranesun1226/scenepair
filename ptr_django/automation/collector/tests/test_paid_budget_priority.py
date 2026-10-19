@@ -26,7 +26,8 @@ def setup(store):
 
 
 def test_refresh_limit_preserves_search_details_and_total_on_reopen(tmp_path, monkeypatch):
-    monkeypatch.setenv("RESEARCH_YOUTUBE_DAILY_OTHER_CALLS", "10")
+    # Refresh cap is other // 4 = 1, and the 3 x search reserve (6) still fits under 7.
+    monkeypatch.setenv("RESEARCH_YOUTUBE_DAILY_OTHER_CALLS", "7")
     monkeypatch.setenv("RESEARCH_YOUTUBE_DAILY_SEARCH_CALLS", "2")
     with Store(tmp_path) as store:
         run, cache, budget = setup(store)
