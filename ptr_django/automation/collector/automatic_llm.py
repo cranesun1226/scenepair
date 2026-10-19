@@ -81,7 +81,7 @@ REASONING_EFFORTS = ("none", "low", "medium", "high")
 
 
 def reasoning_effort_setting(value):
-    effort = (value or "low").strip().lower()
+    effort = (value or "high").strip().lower()
     if effort not in REASONING_EFFORTS:
         raise ValueError("RESEARCH_REASONING_EFFORT는 none, low, medium, high 중 하나여야 합니다.")
     return effort

@@ -5,8 +5,8 @@ import pytest
 from automation.collector.automatic_llm import reasoning_effort_setting
 
 
-def test_reasoning_effort_defaults_to_low_and_accepts_the_four_levels():
-    assert reasoning_effort_setting(None) == "low"
+def test_reasoning_effort_defaults_to_high_and_accepts_the_four_levels():
+    assert reasoning_effort_setting(None) == "high"
     assert reasoning_effort_setting(" LOW ") == "low"
     for effort in ("none", "low", "medium", "high"):
         assert reasoning_effort_setting(effort) == effort

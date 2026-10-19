@@ -39,6 +39,10 @@ def check_automatic_configuration():
         raise ValueError("자동 수집의 외부 API 키 설정을 확인해 주세요.")
     if os.getenv("RESEARCH_LLM_APPROVED", "false").lower() != "true":
         raise ValueError("YouTube LLM source processing must be configured.")
+    from automation.collector.automatic_llm import reasoning_effort_setting
+
+    reasoning_effort_setting(os.getenv("RESEARCH_REASONING_EFFORT"))
+    analysis_concurrency()
     return "automatic-collector-config-v1"
 
 

@@ -43,6 +43,7 @@ class AutomaticBudget:
         cache.db.commit()
         youtube_requests.initialize(cache.db)
         now = utcnow()
+        self.reopen_increased_budgets(now)
         deadline = now + timedelta(minutes=15)
         for bucket in ("search", "other"):
             key = "youtube-pause:" + bucket
@@ -65,6 +66,46 @@ class AutomaticBudget:
     def refresh_limit(self):
         return min(REFRESH_DAILY_CALLS, self.limits["other"] // 4)
 
+    def other_limit(self):
+        # 지원하는 비검색 list 요청은 모두 1단위다. 기존 other 원장을 그대로
+        # 사용해야 배포 전 호출과 이전 버전으로 rollback한 동안의 호출도 포함된다.
+        return min(self.limits["other"], POOL_UNITS_DAILY)
+
+    def reopen_increased_budgets(self, now):
+        """설정 상향 후에는 이전 로컬 상한 때문에 자정까지 기다리지 않는다."""
+        current = {**self.limits, "other": self.other_limit(), "refresh": self.refresh_limit()}
+        previous = self.cache.get("youtube-budget-limits:v1") or {
+            "search": 40,
+            "other": 1000,
+            "comments": 200,
+            "refresh": 100,
+        }
+        local = now.astimezone(ZoneInfo("America/Los_Angeles"))
+        day = local.date().isoformat()
+        used = dict(
+            self.cache.db.execute(
+                "SELECT bucket,calls FROM youtube_daily_usage WHERE day=?", (day,)
+            )
+        )
+        for bucket, limit in current.items():
+            if limit <= previous.get(bucket, limit) or used.get(bucket, 0) >= limit:
+                continue
+            if bucket in {"comments", "refresh"} and used.get("other", 0) >= current["other"]:
+                continue
+            if bucket == "comments" and self.comment_pacing_retry(self.cache.db, day, local):
+                continue
+            key = "youtube-budget-pause:" + bucket
+            pause = self.cache.get(key)
+            if pause and pause.get("reason") == "budget_exhausted":
+                self.cache.shorten_youtube_waits(
+                    "search" if bucket == "search" else "other",
+                    pause["retry_at"],
+                    now.isoformat(),
+                    reasons=("budget_exhausted",),
+                )
+                self.cache.set(key, {}, days=0)
+        self.cache.set("youtube-budget-limits:v1", current)
+
     def comment_pacing_retry(self, db, day, local):
         """Return the next Pacific hour when comment calls are ahead of their even share, else None."""
         cap = self.limits["comments"]
@@ -72,12 +113,18 @@ class AutomaticBudget:
             "SELECT calls FROM youtube_daily_usage WHERE day=? AND bucket='comments'", (day,)
         ).fetchone()
         used = row[0] if row else 0
-        elapsed = (local - local.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()
-        allowed = min(cap, math.ceil(cap * elapsed / 86400) + max(10, cap // COMMENT_BURST_DIVISOR))
+        midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+        reset = midnight + timedelta(days=1)
+        elapsed = local.timestamp() - midnight.timestamp()
+        duration = reset.timestamp() - midnight.timestamp()
+        allowed = min(
+            cap, math.ceil(cap * elapsed / duration) + max(10, cap // COMMENT_BURST_DIVISOR)
+        )
         if used < allowed:
             return None
-        next_hour = local.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-        return next_hour.astimezone(ZoneInfo("UTC"))
+        return local.astimezone(ZoneInfo("UTC")).replace(
+            minute=0, second=0, microsecond=0
+        ) + timedelta(hours=1)
 
     def allowance(self, resource, route=None):
         """Maintenance cannot consume the remaining search/detail retry reserve."""
@@ -103,10 +150,10 @@ class AutomaticBudget:
                     (run_id, "scan:paid-v1:", "scan:paid-v1:\uffff"),
                 ).fetchone()[0]
             reserved = min(
-                self.limits["other"],
+                self.other_limit(),
                 3 * (max(0, self.limits["search"] - used.get("search", 0)) + pending),
             )
-            if used.get("other", 0) >= self.limits["other"] - reserved:
+            if used.get("other", 0) >= self.other_limit() - reserved:
                 return False
         if route == "refresh" and used.get("refresh", 0) >= self.refresh_limit():
             return False
@@ -120,15 +167,12 @@ class AutomaticBudget:
         reset = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         reset = reset.astimezone(ZoneInfo("UTC"))
         buckets = ["search" if resource == "search" else "other"]
-        if resource != "search":
-            # search.list는 별도 버킷(100회/일)이라 공통 쿼터 풀에서 뺀다. 나머지만 풀로 센다.
-            buckets.append("units")
         if resource in COMMENT_RESOURCES:
             buckets.append("comments")
         route = getattr(self, "request_purpose", "other")
         if route == "refresh":
             buckets.append("refresh")
-        limits = {**self.limits, "refresh": self.refresh_limit(), "units": POOL_UNITS_DAILY}
+        limits = {**self.limits, "other": self.other_limit(), "refresh": self.refresh_limit()}
         db = self.cache.db
         blocked = None
         paced_until = None
@@ -176,7 +220,11 @@ class AutomaticBudget:
             db.rollback()
             raise
         if blocked:
-            if blocked == "units" and not self.cache.get("youtube-pool-guard:" + day):
+            if (
+                blocked == "other"
+                and limits["other"] == POOL_UNITS_DAILY
+                and not self.cache.get("youtube-pool-guard:" + day)
+            ):
                 self.cache.set(
                     "youtube-pool-guard:" + day, {"limit": POOL_UNITS_DAILY}, expires=reset
                 )
@@ -187,7 +235,7 @@ class AutomaticBudget:
                 )
             # 풀 가드는 기타 예산과 같은 재개 시각을 쓰고, 댓글 분산은 다음 정시에 재개한다.
             retry = paced_until or reset
-            key = "other" if blocked == "units" else blocked
+            key = blocked
             self.cache.set(
                 "youtube-budget-pause:" + key,
                 {"reason": "budget_exhausted", "retry_at": retry.isoformat()},

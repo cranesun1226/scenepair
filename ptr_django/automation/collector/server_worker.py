@@ -22,8 +22,8 @@ from automation.ppl_policy import POLICY_VERSION
 
 
 class RemoteFailure(Exception):
-    def __init__(self, status=None):
-        self.status = status
+    def __init__(self, status=None, operation=None):
+        self.status, self.operation = status, operation
         super().__init__("internal_api_error")
 
 
@@ -130,12 +130,12 @@ class Remote:
                 if response.status_code == 200:
                     return response.json()
                 if response.status_code < 500 and response.status_code != 429:
-                    raise RemoteFailure(response.status_code)
+                    raise RemoteFailure(response.status_code, operation)
             except (httpx.HTTPError, ValueError):
                 pass
             if attempt < 2:
                 time.sleep(2**attempt)
-        raise RemoteFailure()
+        raise RemoteFailure(operation=operation)
 
 
 def _api_failure_outcome(error):
@@ -264,13 +264,16 @@ def process(
 
         budget = AutomaticBudget(heartbeat)
         interrupted = False
-        with (
-            Store(Path(directory) / "automatic") as store,
-            store.locked(purge=store.directory not in purged_directories),
-        ):
-            with LeaseHeartbeat(heartbeat, budget.stats) as pulse:
-                budget.heartbeat = pulse
-                try:
+        with LeaseHeartbeat(heartbeat, budget.stats) as pulse:
+            budget.heartbeat = pulse
+            # 저장소 정리도 임대보다 오래 걸릴 수 있다. 같은 checkpoint로 갱신하며
+            # 원문 정리·잠금·클라이언트 준비부터 heartbeat의 보호를 받는다.
+            try:
+                pulse(budget.stats, checkpoint)
+                with (
+                    Store(Path(directory) / "automatic") as store,
+                    store.locked(purge=store.directory not in purged_directories),
+                ):
                     status, reason = run_automatic(
                         remote,
                         job,
@@ -280,33 +283,33 @@ def process(
                         pulse,
                     )
                     pulse(budget.stats)
-                except Stopped:
-                    status, reason = "STOPPED", "operator_stopped"
-                except Interrupted:
-                    # 이전 서버도 이해하는 종료 상태를 사용한다. 새 서버는 같은
-                    # 작업을 즉시 인계하고, 이전 서버는 기존 부분 작업 예약을 따른다.
-                    status, reason, interrupted = "PARTIAL", "network_error", True
-                except sqlite3.OperationalError as exc:
-                    code = getattr(exc, "sqlite_errorcode", 0) & 255
-                    if code not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
-                        raise
-                    # 읽기 점검/백업과의 일시 경합은 같은 체크포인트를 인계한다.
-                    status, reason, interrupted = "PARTIAL", "network_error", True
-                    print(json.dumps({"stage": "sqlite", **sqlite_diagnostics(exc)}), flush=True)
-                except APIError as exc:
-                    status, reason = _api_failure_outcome(exc)
-                    # APIError는 허용된 오류 코드만 보관한다. URL/키/원문은 출력하지 않는다.
-                    print(json.dumps({"stage": "youtube", **exc.diagnostics}), flush=True)
-            remote.post(
-                "finish",
-                {
-                    **credentials,
-                    "status": status,
-                    "reason": reason,
-                    "stats": reported_stats(budget.stats),
-                    **({"interrupted": True} if interrupted else {}),
-                },
-            )
+            except Stopped:
+                status, reason = "STOPPED", "operator_stopped"
+            except Interrupted:
+                # 이전 서버도 이해하는 종료 상태를 사용한다. 새 서버는 같은
+                # 작업을 즉시 인계하고, 이전 서버는 기존 부분 작업 예약을 따른다.
+                status, reason, interrupted = "PARTIAL", "network_error", True
+            except sqlite3.OperationalError as exc:
+                code = getattr(exc, "sqlite_errorcode", 0) & 255
+                if code not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+                    raise
+                # 읽기 점검/백업과의 일시 경합은 같은 체크포인트를 인계한다.
+                status, reason, interrupted = "PARTIAL", "network_error", True
+                print(json.dumps({"stage": "sqlite", **sqlite_diagnostics(exc)}), flush=True)
+            except APIError as exc:
+                status, reason = _api_failure_outcome(exc)
+                # APIError는 허용된 오류 코드만 보관한다. URL/키/원문은 출력하지 않는다.
+                print(json.dumps({"stage": "youtube", **exc.diagnostics}), flush=True)
+        remote.post(
+            "finish",
+            {
+                **credentials,
+                "status": status,
+                "reason": reason,
+                "stats": reported_stats(budget.stats),
+                **({"interrupted": True} if interrupted else {}),
+            },
+        )
         return
     # 종료된 수집·기업 조사 작업은 외부 요청과 outbox 재전송 없이 닫는다.
     # SQLite 원문·영수증은 삭제하지 않고 기존 만료/복구 절차에 맡긴다.
@@ -347,17 +350,17 @@ def main():
     remote = Remote(os.getenv("RESEARCH_API_ORIGIN", ""), os.getenv("RESEARCH_API_TOKEN", ""))
     directory = os.getenv("RESEARCH_DATA_DIR", "/state")
     purged = 0
+    purged_directories = set()
     while not SHUTDOWN.is_set():
         job = None
-        freshly_purged = set()
         try:
             if time.monotonic() - purged >= 3600:
-                freshly_purged = purge(directory)
+                purged_directories = purge(directory)
                 purged = time.monotonic()
             job = remote.post("claim", capabilities())
             Path("/tmp/collector-progress").write_text(str(time.time()))
             if job:
-                process(remote, job, directory, settings, purged_directories=freshly_purged)
+                process(remote, job, directory, settings, purged_directories=purged_directories)
         except Exception as exc:
             if job and (not isinstance(exc, RemoteFailure) or exc.status is not None):
                 try:
@@ -379,6 +382,11 @@ def main():
                         "stage": "collector",
                         "reason": "worker_error",
                         "type": type(exc).__name__,
+                        **(
+                            {"operation": exc.operation, "http_status": exc.status}
+                            if isinstance(exc, RemoteFailure)
+                            else {}
+                        ),
                         **sqlite_diagnostics(exc),
                     }
                 )
