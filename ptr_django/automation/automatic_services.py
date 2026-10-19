@@ -297,11 +297,19 @@ def validate_record(record, *, refresh=False):
 def public_relation_ids(candidate):
     from matching.advertisers import visible_advertisers, visible_ppl_q
 
+    entry_ids = list(
+        CompanyAdvertisingEvidence.objects.filter(candidate=candidate)
+        .order_by()
+        .values_list("entry_id", flat=True)
+        .distinct()
+    )
+    if not entry_ids:
+        return set()
     return set(
         CompanyAdvertisingEvidence.objects.filter(
             visible_ppl_q(prefix=""),
             candidate=candidate,
-            entry_id__in=visible_advertisers().values("pk"),
+            entry_id__in=visible_advertisers(entry_ids=entry_ids).values("pk"),
         ).values_list("entry_id", flat=True)
     )
 
