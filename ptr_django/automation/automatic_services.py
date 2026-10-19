@@ -9,7 +9,8 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import F, Func, Q, Value
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 from compliance.advertiser_policy import advertiser_write
@@ -42,7 +43,10 @@ from .youtube_advertiser_contract import (
     VERSION,
     identity_anchor,
     identity_scopes,
+    invalid_brand_name,
+    name_key,
     observed_identity,
+    relation_hold_reason,
     validate_video_advertisers,
 )
 
@@ -57,7 +61,25 @@ def source_identity_profiles(prefix=""):
     )
 
 
-def _source_identity(name, links, channel_id):
+def youtube_brand_key():
+    """DB 쪽 광고주명 키. 런타임 조회와 정리 명령이 같은 식을 쓴다(소문자·공백 제거)."""
+    return Func(Lower("name"), Value(r"\s+"), Value(""), Value("g"), function="regexp_replace")
+
+
+def youtube_canonical_company(name):
+    """같은 정규화 광고주명의 YOUTUBE 기업 중 가장 먼저 만든 기업. 무효 이름이거나 없으면 None."""
+    if invalid_brand_name(name):
+        return None
+    return (
+        CompanyDirectoryEntry.objects.select_for_update()
+        .annotate(brand_key=youtube_brand_key())
+        .filter(origin="YOUTUBE", observed_identity_key__isnull=False, brand_key=name_key(name))
+        .order_by("created_at", "pk")
+        .first()
+    )
+
+
+def _source_identity(name, links, channel_id, taken=frozenset(), by_name=True):
     """Resolve current or reviewed source profiles without guessing a company."""
     identity_key = observed_identity(name, links, channel_id)
     entry = (
@@ -115,6 +137,18 @@ def _source_identity(name, links, channel_id):
         if len(matches) == 1:
             entry = CompanyDirectoryEntry.objects.select_for_update().get(pk=next(iter(matches)))
             identity_key = entry.observed_identity_key
+    if entry is None or entry.origin == "YOUTUBE":
+        # 같은 광고주명의 영상 기업은 한 기업으로 모은다. 채널·링크가 달라도 새 중복 기업을 만들지 않는다.
+        canonical = youtube_canonical_company(name)
+        # 같은 수집 실행에서 이미 이 기업에 붙은 근거는 같은 영상의 다른 범위 광고주로 보고 분리한다.
+        if (
+            by_name
+            and canonical is not None
+            and canonical.pk not in taken
+            and (entry is None or canonical.pk != entry.pk)
+        ):
+            entry = canonical
+            identity_key = canonical.observed_identity_key
     return {
         "entry": entry,
         "identity_key": identity_key,
@@ -394,8 +428,9 @@ def ingest(job, body):
             for name in item["promoted_names"]:
                 lookup_key = observed_identity(name, item["links"], record["channel_id"])
                 if lookup_key not in resolved_identities:
+                    # 부분 재분석의 범위 판정은 링크 기준으로만 해석한다. 이름 통합을 쓰면 범위가 섞인다.
                     resolved_identities[lookup_key] = _source_identity(
-                        name, item["links"], record["channel_id"]
+                        name, item["links"], record["channel_id"], by_name=False
                     )["entry"]
                 entry = resolved_identities[lookup_key]
                 if entry:
@@ -448,6 +483,12 @@ def ingest(job, body):
         )
     stale.exclude(evidence_id__in=preserved).update(active=False)
     completed, observed = 0, []
+    # 한 영상의 광고주 항목끼리는 이름이 같아도 합치지 않는다. 이미 이 영상에 붙은 기업을 미리 잠근다.
+    taken = set(
+        AutomaticEvidence.objects.filter(candidate=candidate).values_list(
+            "brand__company_id", flat=True
+        )
+    )
     for item in advertisers:
         if not eligible:
             observed.append(
@@ -460,6 +501,11 @@ def ingest(job, body):
                     else "outside_language",
                 }
             )
+            continue
+        hold = relation_hold_reason(record, item)
+        if hold:
+            # 자체 채널·부정형 없는 자체 운영·무효 이름은 모델 판정과 무관하게 공개하지 않는다.
+            observed.append({**item, "state": "HELD", "reason": hold})
             continue
         if (
             candidate.status == AdvertisingCandidate.Status.IGNORED
@@ -475,7 +521,9 @@ def ingest(job, body):
                 }
             )
             continue
-        identity = _source_identity(item["name"], item["links"], record["channel_id"])
+        identity = _source_identity(
+            item["name"], item["links"], record["channel_id"], frozenset(taken)
+        )
         entry, identity_key = identity["entry"], identity["identity_key"]
         anchors = identity["anchors"]
         channel_anchor, host_anchors = identity["channel_anchor"], identity["host_anchors"]
@@ -507,6 +555,7 @@ def ingest(job, body):
         prior_brand = (
             AutomaticBrand.objects.select_for_update().filter(identity_key=identity_key).first()
         )
+        taken.add(entry.pk)
         brand, _ = AutomaticBrand.objects.update_or_create(
             identity_key=identity_key,
             defaults={

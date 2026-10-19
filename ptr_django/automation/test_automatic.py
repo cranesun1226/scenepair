@@ -303,7 +303,7 @@ class AutomaticTests(TestCase):
             all("?" not in item.source_links[0]["url"] for item in AutomaticEvidence.objects.all())
         )
 
-    def test_linkless_brand_repeats_within_channel_and_separates_other_channel(self):
+    def test_linkless_brand_is_one_advertiser_across_channels(self):
         for video_id, channel in (
             ("ABCDEFGHIJK", "channel-a"),
             ("LMNOPQRSTUV", "channel-a"),
@@ -313,7 +313,7 @@ class AutomaticTests(TestCase):
             body["result"]["record"]["channel_id"] = channel
             body["result"]["advertisers"][0]["link_indexes"] = []
             ingest(self.job, body)
-        self.assertEqual(CompanyDirectoryEntry.objects.filter(origin="YOUTUBE").count(), 2)
+        self.assertEqual(CompanyDirectoryEntry.objects.filter(origin="YOUTUBE").count(), 1)
         self.assertEqual(AutomaticEvidence.objects.count(), 3)
 
     def test_product_path_and_extra_link_preserve_profile_id(self):
@@ -581,7 +581,7 @@ class AutomaticTests(TestCase):
         self.assertEqual(CompanyDirectoryEntry.objects.filter(origin="YOUTUBE").count(), 1)
         self.assertEqual(AutomaticBrand.objects.get().company_id, original)
 
-    def test_conflicting_anchors_never_merge_existing_profiles(self):
+    def test_conflicting_links_for_same_name_resolve_to_one_advertiser(self):
         first, second = self.payload(), self.payload("LMNOPQRSTUV")
         second["result"]["record"]["description"] = "브랜드A 홍보 https://other.example/buy"
         second["result"]["advertisers"][0]["excerpt"] = second["result"]["record"]["description"]
@@ -596,7 +596,7 @@ class AutomaticTests(TestCase):
             excerpt=combined["result"]["record"]["description"], link_indexes=[0, 1]
         )
         ingest(self.job, combined)
-        self.assertEqual(CompanyDirectoryEntry.objects.filter(origin="YOUTUBE").count(), 3)
+        self.assertEqual(CompanyDirectoryEntry.objects.filter(origin="YOUTUBE").count(), 1)
         self.assertTrue(
             original_ids.issubset(
                 set(
@@ -607,7 +607,7 @@ class AutomaticTests(TestCase):
             )
         )
 
-    def test_same_name_shared_host_tenants_are_not_merged(self):
+    def test_same_name_tenants_resolve_to_one_advertiser(self):
         for video_id, path in (("ABCDEFGHIJK", "tenant-a"), ("LMNOPQRSTUV", "tenant-b")):
             body = self.payload(video_id)
             record = body["result"]["record"]
@@ -615,7 +615,7 @@ class AutomaticTests(TestCase):
             record["channel_id"] = path
             body["result"]["advertisers"][0]["excerpt"] = record["description"]
             ingest(self.job, body)
-        self.assertEqual(CompanyDirectoryEntry.objects.filter(origin="YOUTUBE").count(), 2)
+        self.assertEqual(CompanyDirectoryEntry.objects.filter(origin="YOUTUBE").count(), 1)
 
     def test_existing_manual_legal_profile_is_never_merged_by_brand_name(self):
         existing = CompanyDirectoryEntry.objects.create(

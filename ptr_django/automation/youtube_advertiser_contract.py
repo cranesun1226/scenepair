@@ -521,3 +521,28 @@ def observed_identity(name, links, channel_id):
 
 def identity_anchor(name, scope):
     return fingerprint(["youtube-advertiser-anchor-v2", canonical(name), scope])
+
+
+def name_key(value):
+    """대소문자·NFKC·공백만 정규화한 광고주명 키. 의미상 같은 법인은 추정하지 않는다."""
+    return re.sub(r"\s+", "", canonical(value))
+
+
+def invalid_brand_name(name):
+    key = name_key(name)
+    return len(key) < 2 or re.fullmatch(r"[\W\d_]+", key) is not None
+
+
+def same_channel_name(name, channel_name):
+    """작성 채널명과 광고주명이 정규화 후 완전히 같은 구조적 사실만 본다. 의미 판정은 모델이 한다."""
+    brand, channel = name_key(name), name_key(channel_name or "")
+    return bool(brand) and brand == channel
+
+
+def relation_hold_reason(record, item):
+    """결정적으로 보류하는 구조적 사유만 둔다. 자체 채널·자체 운영 같은 의미 판정은 모델의 SELF_PROMO가 맡는다."""
+    if invalid_brand_name(item["name"]):
+        return "invalid_name"
+    if same_channel_name(item["name"], record.get("channel_name")):
+        return "self_channel"
+    return None
