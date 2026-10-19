@@ -32,6 +32,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS jobs (
                 run_id TEXT NOT NULL REFERENCES runs(id), key TEXT NOT NULL,
                 payload TEXT NOT NULL, PRIMARY KEY(run_id,key));
+            -- Secondary indexes include rowid. Resume can seek (run_id, rowid)
+            -- without sorting all jobs in that run for every 250-row page.
+            CREATE INDEX IF NOT EXISTS jobs_run_sequence ON jobs(run_id);
             CREATE TABLE IF NOT EXISTS videos (
                 id TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS exports (path TEXT PRIMARY KEY, expires_at TEXT NOT NULL);
