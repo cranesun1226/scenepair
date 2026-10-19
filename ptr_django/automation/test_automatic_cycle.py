@@ -246,27 +246,18 @@ class AutomaticCycleTests(TestCase):
             call_command("automatic_collection_check", stdout=output)
         self.assertEqual(output.getvalue().strip(), "automatic-disabled")
 
-    def test_activation_check_requires_keys_actor_and_llm_source_processing(self):
+    def test_backend_activation_check_requires_actor_without_collector_credentials(self):
         import io
         import os
         from unittest.mock import patch
 
         from django.core.management.base import CommandError
 
-        with (
-            override_settings(ADVERTISER_AUTOMATIC_ACTOR_ID=self.operator.pk),
-            patch.dict(os.environ, {"YOUTUBE_API_KEY": "", "RESEARCH_OPENAI_API_KEY": ""}),
-        ):
-            with self.assertRaises(CommandError):
-                call_command("automatic_collection_check")
         output = io.StringIO()
         env = {
-            "YOUTUBE_API_KEY": "synthetic-key",
-            "RESEARCH_OPENAI_API_KEY": "synthetic-key",
-            "RESEARCH_LLM_DAILY_CALLS": "obsolete",
-            "RESEARCH_LLM_DAILY_SEARCH_CALLS": "obsolete",
-            "RESEARCH_TRANSCRIPT_DAILY_CALLS": "0",
-            "RESEARCH_LLM_APPROVED": "true",
+            "YOUTUBE_API_KEY": "",
+            "RESEARCH_OPENAI_API_KEY": "",
+            "RESEARCH_LLM_APPROVED": "false",
         }
         with (
             override_settings(ADVERTISER_AUTOMATIC_ACTOR_ID=self.operator.pk),
@@ -275,8 +266,8 @@ class AutomaticCycleTests(TestCase):
             call_command("automatic_collection_check", stdout=output)
         self.assertEqual(output.getvalue().strip(), "automatic-collector-v3")
         with (
-            override_settings(ADVERTISER_AUTOMATIC_ACTOR_ID=self.operator.pk),
-            patch.dict(os.environ, {**env, "RESEARCH_LLM_APPROVED": "false"}),
+            override_settings(ADVERTISER_AUTOMATIC_ACTOR_ID=0),
+            patch.dict(os.environ, env),
         ):
             with self.assertRaises(CommandError):
                 call_command("automatic_collection_check")

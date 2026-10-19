@@ -1,7 +1,6 @@
 """자동 수집을 켠 릴리스의 기술 설정만 검사한다. 외부 API는 호출하지 않는다."""
 
 import io
-import os
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -27,10 +26,8 @@ class Command(BaseCommand):
             return
         if not settings.ADVERTISER_RESEARCH_ENABLED or len(settings.ADVERTISER_RESEARCH_TOKEN) < 32:
             raise CommandError("자동 수집의 내부 API 설정을 확인해 주세요.")
-        if not os.getenv("YOUTUBE_API_KEY") or not os.getenv("RESEARCH_OPENAI_API_KEY"):
-            raise CommandError("자동 수집의 외부 API 키 설정을 확인해 주세요.")
-        if os.getenv("RESEARCH_LLM_APPROVED", "false").lower() != "true":
-            raise CommandError("YouTube LLM source processing must be configured.")
+        # Provider credentials belong only to the collector. Its separate preflight
+        # checks those before backup/migration; this process checks the API and actor.
         actor = (
             get_user_model()
             .objects.filter(pk=settings.ADVERTISER_AUTOMATIC_ACTOR_ID, is_active=True)
