@@ -327,8 +327,10 @@ class ReviewTests(TestCase):
             self.assertTrue(pipeline.run_one())
             self.assertFalse(pipeline.run_one())
             stt.assert_called_once()
+            self.assertEqual(stt.call_args.kwargs, {"language": "ko"})
         row.refresh_from_db()
         self.assertEqual(row.status, "AWAITING_SEGMENT")
+        self.assertEqual(row.proposal["transcription_language"], "ko")
         self.assertIn("overview", row.proposal)
         self.assertEqual(row.proposal["overview_version"], media.VISUAL_SCAN_VERSION)
         self.assertEqual(row.segments, [])
@@ -354,6 +356,38 @@ class ReviewTests(TestCase):
         self.assertEqual(sum(k.startswith("audit:") for k in row.receipts), 1)
         audit_keys = {k for k in row.receipts if k.startswith("audit:")}
         self.assertTrue(audit_keys <= row.proposal["batch_cache"].keys())
+
+    def test_transcription_language_is_validated_and_exposed(self):
+        self.assertEqual(self.upload(transcription_language="invalid").status_code, 400)
+        for language in ("ko", "en", "ja", "zh", ""):
+            with self.subTest(language=language):
+                VideoReview.objects.all().delete()
+                response = self.upload(transcription_language=language)
+                self.assertEqual(response.status_code, 201)
+                self.assertEqual(response.json()["review"]["transcription_language"], language)
+
+    def test_video_without_audio_reaches_segment_confirmation_and_reuses_empty_transcript(self):
+        row = self.create()
+        with (
+            patch("video_reviews.media.probe", return_value=4),
+            patch("video_reviews.media.document", return_value=GUIDELINE),
+            patch("video_reviews.media.audio", return_value=False) as audio,
+            patch("video_reviews.provider.transcribe") as stt,
+            patch("video_reviews.provider.structured", side_effect=plan_response),
+        ):
+            pipeline.run_one()
+            row.refresh_from_db()
+            self.assertEqual(row.status, "AWAITING_SEGMENT")
+            self.assertEqual(row.transcript, [])
+            self.assertEqual(row.receipts["transcription"]["skipped"], "no_audio_track")
+            row.status = "FAILED"
+            row.save()
+            self.post(row, action="retry")
+            pipeline.run_one()
+            row.refresh_from_db()
+            self.assertEqual(row.status, "AWAITING_SEGMENT")
+            audio.assert_called_once()
+            stt.assert_not_called()
 
     def test_visual_capacity_failure_stops_before_paid_transcription(self):
         row = self.create()
@@ -802,7 +836,67 @@ class ReviewTests(TestCase):
         self.assertTrue(newer.exists())
 
 
+@override_settings(
+    VIDEO_REVIEW_ENABLED=True,
+    VIDEO_REVIEW_OPENAI_API_KEY="test-key",
+    VIDEO_REVIEW_TRANSCRIPTION_MODEL="whisper-1",
+    VIDEO_REVIEW_STORAGE_LIMIT_BYTES=1024,
+)
+class ConfigurationTests(SimpleTestCase):
+    def test_enabled_release_requires_provider_tools_and_writable_storage(self):
+        from .checks import review_configuration
+
+        with (
+            tempfile.TemporaryDirectory() as root,
+            override_settings(VIDEO_REVIEW_ROOT=root),
+            patch("video_reviews.checks.shutil.which", return_value="/usr/bin/tool"),
+        ):
+            self.assertEqual(review_configuration(None), [])
+            with override_settings(VIDEO_REVIEW_ENABLED=False, VIDEO_REVIEW_OPENAI_API_KEY=""):
+                self.assertEqual(review_configuration(None), [])
+            with (
+                override_settings(
+                    VIDEO_REVIEW_OPENAI_API_KEY="",
+                    VIDEO_REVIEW_TRANSCRIPTION_MODEL="unsupported",
+                    VIDEO_REVIEW_STORAGE_LIMIT_BYTES=0,
+                ),
+                patch("video_reviews.checks.shutil.which", return_value=None),
+            ):
+                self.assertEqual(
+                    {error.id for error in review_configuration(None)},
+                    {
+                        "video_reviews.E001",
+                        "video_reviews.E002",
+                        "video_reviews.E003",
+                        "video_reviews.E004",
+                    },
+                )
+        with override_settings(VIDEO_REVIEW_ROOT="/nonexistent/review-storage"):
+            self.assertIn("video_reviews.E004", {error.id for error in review_configuration(None)})
+
+
 class ProviderTests(SimpleTestCase):
+    def test_requested_language_and_empty_speech_are_preserved_without_invented_timestamps(self):
+        with tempfile.TemporaryDirectory() as root:
+            audio = Path(root) / "audio.mp3"
+            audio.touch()
+            with patch(
+                "video_reviews.provider.post",
+                return_value=({"segments": [], "text": "", "language": "korean"}, "synthetic"),
+            ) as post:
+                rows, receipt = provider.transcribe(audio, language="ko")
+                self.assertEqual(rows, [])
+                self.assertEqual(post.call_args.kwargs["data"]["language"], "ko")
+                self.assertEqual(receipt["detected_language"], "korean")
+                provider.transcribe(audio)
+                self.assertNotIn("language", post.call_args.kwargs["data"])
+            with patch(
+                "video_reviews.provider.post",
+                return_value=({"segments": [], "text": "음성이 있으나 시각 누락"}, "synthetic"),
+            ):
+                with self.assertRaisesMessage(ReviewError, "INVALID_TRANSCRIPT"):
+                    provider.transcribe(audio)
+
     @override_settings(VIDEO_REVIEW_OPENAI_API_KEY="synthetic-review-key")
     def test_billing_limits_are_distinct_from_temporary_rate_limits(self):
         for code, expected in [
@@ -1094,6 +1188,37 @@ class QueueShutdownTests(TransactionTestCase):
 
 
 class MediaTests(SimpleTestCase):
+    def test_video_without_an_audio_track_can_be_probed_and_cut(self):
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg is installed in the Docker verification image")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            video = root / "video.mp4"
+            media.ffmpeg(
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=blue:s=320x180:r=10:d=4",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                video,
+            )
+            duration = media.probe(video)
+            self.assertAlmostEqual(duration, 4, delta=0.3)
+            self.assertFalse(media.audio(video, root / "audio.mp3"))
+            self.assertFalse((root / "audio.mp3").exists())
+            frames = media.extract(
+                SimpleNamespace(
+                    video_suffix=".mp4", duration=duration, segments=[{"start": 1, "end": 3}]
+                ),
+                root,
+                root,
+            )
+            self.assertTrue(frames)
+            self.assertAlmostEqual(media.probe(root / "clip-0.mp4"), 2, delta=0.3)
+
     def test_docx_rejects_encoded_dtd_and_deeply_nested_markup(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "guide.docx"

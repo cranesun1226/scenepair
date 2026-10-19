@@ -800,7 +800,7 @@ export function VideoReviewWorkspace({
               onConfirm={(segments) => void act("confirm_segments", { segments })}
             />
           ) : null}
-          {selectedReview.transcript.length ? (
+          {selectedReview.transcript.length || selectedReview.status === "COMPLETED" ? (
             <>
               <Tabs
                 label="검수 결과 보기"
@@ -844,6 +844,11 @@ export function VideoReviewWorkspace({
                 ) : null}
                 {view === "transcript" || selectedReview.status !== "COMPLETED" ? (
                   <section className="review-section review-transcript" aria-label="전체 자막">
+                    {!selectedReview.transcript.length ? (
+                      <p className="small-muted">
+                        인식된 음성 자막이 없습니다. 화면 검수 결과를 확인해 주세요.
+                      </p>
+                    ) : null}
                     {selectedReview.transcript.map((row, i) => (
                       <div key={i}>
                         <button

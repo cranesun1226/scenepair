@@ -58,6 +58,7 @@ export type Review = ReviewSummary & {
   clip_urls: string[];
   requirements: ReviewRequirement[];
   transcript: (ReviewRange & { text: string })[];
+  transcription_language?: string;
   proposal: { segments?: ReviewRange[]; reason?: string };
   segments: ReviewRange[];
   frames: ReviewFrame[];
