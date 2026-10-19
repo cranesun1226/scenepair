@@ -7,6 +7,7 @@ import pytest
 from automation.collector import automatic_worker
 from automation.collector.automatic_analysis import evaluate
 from automation.collector.automatic_limits import AutomaticBudget
+from automation.collector.automatic_llm import model_text
 from automation.collector.automatic_usage import CallLedger
 from automation.collector.automatic_worker import CACHE_VERSION, AutomaticCache
 from automation.collector.relationship_sources import creator_comments
@@ -49,7 +50,7 @@ def test_comment_forbidden_is_retryable_but_credentials_still_fail(tmp_path, mon
                 creator_comments(video, client, cache)
 
 
-def test_initial_and_bounded_repair_both_use_none(tmp_path):
+def test_initial_and_bounded_repair_both_use_high_reasoning(tmp_path):
     llm, calls = model([raw("없는브랜드")])
     with Store(tmp_path) as store:
         ledger, cache = CallLedger(store), AutomaticCache(store)
@@ -57,8 +58,12 @@ def test_initial_and_bounded_repair_both_use_none(tmp_path):
         for _ in range(10):
             evaluate(record(), {}, llm, cache, store, {}, CACHE_VERSION)
         assert len(calls) == 2
-        assert all(call["reasoning"] == {"effort": "none"} for call in calls)
+        assert all(call["reasoning"] == {"effort": "high"} for call in calls)
         assert ledger.totals()["llm_repair_calls"] == 1
+        assert all(
+            json.loads(row[0])["reasoning_effort"] == "high"
+            for row in store.connection.execute("SELECT payload FROM llm_calls")
+        )
     llm.client.close()
 
 
@@ -76,6 +81,58 @@ def test_entire_description_and_long_creator_comment_are_sent_once_with_grounded
     assert all(len(a["excerpt"]) <= 900 for a in value["advertisers"])
     assert text.endswith(value["advertisers"][1]["excerpt"].split("브랜드B")[1])
     llm.client.close()
+
+
+def test_model_input_redacts_contacts_in_all_source_fields_without_mutating_evidence():
+    video = record()
+    video["title"] = "브랜드A 전화 1600-1234"
+    video["channel_name"] = "제작자 KakaoTalk ID: creator_contact"
+    video["description"] = (
+        "브랜드A 유료광고입니다. 전화주문 1599 - 4890, 휴대폰 010-1234-5678, "
+        "이메일 contact@example.com, 카톡: maker_contact "
+        "https://brand.example/buy/1670-2571?secret=query_value"
+    )
+    video["supplemental_sources"] = [
+        comment(video, "creator", "브랜드A 구매 문의 Telegram: @creator_contact")
+    ]
+    original = json.dumps(video, ensure_ascii=False)
+    llm, calls = model([raw()])
+    llm.advertisers(video)
+    sent = calls[0]["input"][1]["content"][0]["text"]
+    data = json.loads(sent)
+    for contact in (
+        "1600-1234",
+        "1599 - 4890",
+        "010-1234-5678",
+        "contact@example.com",
+        "maker_contact",
+        "creator_contact",
+        "1670-2571",
+        "query_value",
+    ):
+        assert contact not in sent
+    assert "브랜드A" in data["documents"][0]["text"]
+    assert data["source_links"][0]["host"] == "brand.example"
+    assert "[연락처 생략]" in data["source_links"][0]["path"]
+    assert json.dumps(video, ensure_ascii=False) == original
+    llm.client.close()
+
+
+@pytest.mark.parametrize(
+    "phone",
+    [
+        "1599-4890",
+        "1599 - 4890",
+        "전화15994890문의",
+        "+82 (10) 1234 5678",
+        "02.1234.5678",
+    ],
+)
+def test_phone_formats_are_redacted_without_losing_short_product_counts(phone):
+    text = model_text("브랜드A 3kg 28팩 구매 문의 " + phone, [])
+    assert "브랜드A 3kg 28팩" in text
+    assert "[연락처 생략]" in text
+    assert not any(digit in text.split("구매 문의 ")[1] for digit in "0123456789")
 
 
 def test_creator_comment_scan_does_not_stop_at_four_and_preserves_important_tail():
@@ -235,7 +292,7 @@ def test_source_first_waits_for_missing_comments_without_paying_for_partial_inpu
     llm.client.close()
 
 
-def test_truncated_none_output_retries_with_more_json_space_and_stops_at_limit(tmp_path):
+def test_truncated_output_retries_with_more_json_space_and_stops_at_limit(tmp_path):
     import httpx
 
     from automation.collector.automatic_llm import LLMError, ResearchLLM
@@ -266,7 +323,7 @@ def test_truncated_none_output_retries_with_more_json_space_and_stops_at_limit(t
             except LLMError as exc:
                 assert str(exc) == "llm_output_incomplete"
         assert [call["max_output_tokens"] for call in calls] == [6500, 13000, 24000]
-        assert all(call["reasoning"] == {"effort": "none"} for call in calls)
+        assert all(call["reasoning"] == {"effort": "high"} for call in calls)
     llm.client.close()
 
 
