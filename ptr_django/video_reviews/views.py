@@ -93,6 +93,7 @@ def detail(row, side):
         "clip_urls": [base + f"clip-{i}/" for i in range(len(row.segments))] if row.frames else [],
         "requirements": row.requirements,
         "transcript": row.transcript,
+        "transcription_language": row.proposal.get("transcription_language", ""),
         # Checkpoints (overview frames, paid batch responses) stay server-side.
         "proposal": {
             key: row.proposal[key] for key in ("segments", "reason") if key in row.proposal
@@ -191,6 +192,9 @@ def collection_view(side):
             raise ReviewError("INVALID_VIDEO")
         check_capacity(guideline.size + video.size)
         category = request.POST.get("category", "general")
+        language = request.POST.get("transcription_language", "ko")
+        if language not in {"", "ko", "en", "ja", "zh"}:
+            raise ReviewError("INVALID_REQUEST")
         title = request.POST.get("title", "").strip() or Path(video.name).stem
         if category not in CATEGORIES or len(title) > 120:
             raise ReviewError("INVALID_REQUEST")
@@ -220,6 +224,7 @@ def collection_view(side):
                     video_suffix=vs,
                     upload_bytes=size,
                     category=category,
+                    proposal={"transcription_language": language},
                     consented_at=timezone.now(),
                     expires_at=timezone.now() + timedelta(days=7),
                 )

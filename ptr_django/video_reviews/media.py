@@ -129,8 +129,8 @@ def probe(path):
             raise ReviewError("VIDEO_DURATION_UNKNOWN")
         duration = float(info["format"]["duration"])
         videos = [s for s in info["streams"] if s.get("codec_type") == "video"]
-        if not videos or not any(s.get("codec_type") == "audio" for s in info["streams"]):
-            raise ReviewError("VIDEO_AUDIO_REQUIRED")
+        if not videos:
+            raise ReviewError("INVALID_VIDEO")
         if (
             not math.isfinite(duration)
             or not 1 <= duration <= 1800
@@ -232,6 +232,28 @@ def document(path):
 
 
 def audio(video, output):
+    streams = json.loads(
+        run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-f",
+                "matroska" if video.suffix == ".webm" else "mov",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "stream=index",
+                "-of",
+                "json",
+                video,
+            ]
+        ).stdout
+    ).get("streams", [])
+    if not streams:
+        return False
     ffmpeg(
         "-protocol_whitelist",
         "file,pipe",
@@ -250,6 +272,7 @@ def audio(video, output):
     )
     if output.stat().st_size > 24 * 1024 * 1024:
         raise ReviewError("AUDIO_TOO_LARGE")
+    return True
 
 
 def sample_images(video, pattern, times, *, start=0, duration, first=0):
@@ -314,7 +337,7 @@ def extract(review, root, output):
             "-map",
             "0:v:0",
             "-map",
-            "0:a:0",
+            "0:a:0?",
             "-vf",
             "scale=960:540:force_original_aspect_ratio=decrease:force_divisible_by=2",
             "-c:v",

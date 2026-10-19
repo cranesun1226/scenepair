@@ -63,7 +63,7 @@ export function ReviewOptions() {
   return (
     <details className="review-options">
       <summary>
-        검수 설정 <span className="small-muted">이름 · 업종</span>
+        검수 설정 <span className="small-muted">이름 · 업종 · 음성 언어</span>
       </summary>
       <div className="review-options-fields">
         <label className="field">
@@ -81,6 +81,17 @@ export function ReviewOptions() {
             <option value="finance">금융·투자</option>
             <option value="alcohol">주류</option>
           </select>
+        </label>
+        <label className="field">
+          음성 언어
+          <select name="transcription_language" defaultValue="ko">
+            <option value="ko">한국어</option>
+            <option value="en">영어</option>
+            <option value="ja">일본어</option>
+            <option value="zh">중국어</option>
+            <option value="">자동 감지</option>
+          </select>
+          <span className="small-muted">음성이 없는 영상도 화면으로 검수할 수 있습니다.</span>
         </label>
       </div>
     </details>

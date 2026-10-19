@@ -277,7 +277,7 @@ def post(endpoint, **kwargs):
         raise ReviewError("AI_UNAVAILABLE") from exc
 
 
-def transcribe(audio):
+def transcribe(audio, language=""):
     # Text-only transcription cannot supply evidence-aligned segment timestamps.
     model = settings.VIDEO_REVIEW_TRANSCRIPTION_MODEL
     if model != "whisper-1":
@@ -290,6 +290,7 @@ def transcribe(audio):
                 "model": model,
                 "response_format": "verbose_json",
                 "timestamp_granularities[]": "segment",
+                **({"language": language} if language else {}),
             },
         )
     rows = data.get("segments")
@@ -309,12 +310,16 @@ def transcribe(audio):
         ):
             raise ReviewError("INVALID_TRANSCRIPT")
         result.append(item)
-    if not result or sum(len(row["text"]) for row in result) > 90000:
+    if sum(len(row["text"]) for row in result) > 90000:
         raise ReviewError("EMPTY_OR_LONG_TRANSCRIPT")
+    if not result and data.get("text"):
+        raise ReviewError("INVALID_TRANSCRIPT")
     return result, {
         "model": model,
         "request_id": request_id,
         "duration": data.get("duration"),
+        "requested_language": language,
+        "detected_language": data.get("language"),
     }
 
 

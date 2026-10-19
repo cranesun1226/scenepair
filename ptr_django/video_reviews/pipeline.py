@@ -466,13 +466,18 @@ def process(review):
                     "overview_version": media.VISUAL_SCAN_VERSION,
                 },
             )
-        if not review.transcript:
+        if not review.transcript and not review.receipts.get("transcription"):
             checkpoint(review, status="TRANSCRIBING")
             audio = output / "audio.mp3"
             try:
-                media.audio(video, audio)
+                has_audio = media.audio(video, audio)
                 checkpoint(review)
-                transcript, record = provider.transcribe(audio)
+                if has_audio is False:
+                    transcript, record = [], {"skipped": "no_audio_track"}
+                else:
+                    transcript, record = provider.transcribe(
+                        audio, language=review.proposal.get("transcription_language", "")
+                    )
                 if any(
                     row["end"] > review.duration + 1
                     or row["start"] >= min(row["end"], review.duration)
@@ -517,6 +522,7 @@ def process(review):
             checkpoint(
                 review,
                 proposal={
+                    **review.proposal,
                     **plan,
                     "analysis_model": settings.VIDEO_REVIEW_MODEL,
                     "analysis_options": provider.request_options(),
