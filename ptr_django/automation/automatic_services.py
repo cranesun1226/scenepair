@@ -2,14 +2,16 @@
 
 import re
 import uuid
+from collections import Counter, defaultdict
 from datetime import timedelta
 from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.db.models import F, Q
+from django.db import connection, transaction
+from django.db.models import F, Func, Q, Value
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 from compliance.advertiser_policy import advertiser_write
@@ -42,7 +44,10 @@ from .youtube_advertiser_contract import (
     VERSION,
     identity_anchor,
     identity_scopes,
+    invalid_brand_name,
+    name_key,
     observed_identity,
+    relation_hold_reason,
     validate_video_advertisers,
 )
 
@@ -57,7 +62,36 @@ def source_identity_profiles(prefix=""):
     )
 
 
-def _source_identity(name, links, channel_id):
+def youtube_brand_key():
+    """Python name_key와 같은 NFKC·소문자·공백 정규화(PostgreSQL UTF-8)."""
+    normalized = Func("name", function="normalize", template="%(function)s(%(expressions)s, NFKC)")
+    spaces = r"[\s" + "\x1c-\x1f\x85" + "]+"
+    return Func(Lower(normalized), Value(spaces), Value(""), Value("g"), function="regexp_replace")
+
+
+def lock_youtube_names(names):
+    """행 생성 전에도 같은 이름의 수집·정리를 직렬화한다. 호출자는 트랜잭션을 소유한다."""
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            for brand_key in sorted({name_key(name) for name in names}):
+                lock_key = int(fingerprint(["youtube-brand", brand_key])[:15], 16)
+                cursor.execute("SELECT pg_advisory_xact_lock(%s)", [lock_key])
+
+
+def youtube_canonical_company(name):
+    """같은 정규화 광고주명의 YOUTUBE 기업 중 가장 먼저 만든 기업. 무효 이름이거나 없으면 None."""
+    if invalid_brand_name(name):
+        return None
+    return (
+        CompanyDirectoryEntry.objects.select_for_update()
+        .annotate(brand_key=youtube_brand_key())
+        .filter(origin="YOUTUBE", observed_identity_key__isnull=False, brand_key=name_key(name))
+        .order_by("created_at", "pk")
+        .first()
+    )
+
+
+def _source_identity(name, links, channel_id, taken=frozenset(), by_name=True, strict_scope=False):
     """Resolve current or reviewed source profiles without guessing a company."""
     identity_key = observed_identity(name, links, channel_id)
     entry = (
@@ -84,7 +118,7 @@ def _source_identity(name, links, channel_id):
         )
         for link in links
     ]
-    if entry is None:
+    if entry is None and not strict_scope:
         matches = set(
             AutomaticIdentityAnchor.objects.filter(
                 source_identity_profiles("company__"), key__in=[key for key, _ in anchors]
@@ -115,6 +149,18 @@ def _source_identity(name, links, channel_id):
         if len(matches) == 1:
             entry = CompanyDirectoryEntry.objects.select_for_update().get(pk=next(iter(matches)))
             identity_key = entry.observed_identity_key
+    if by_name and (entry is None or entry.origin == "YOUTUBE"):
+        # 같은 광고주명의 영상 기업은 한 기업으로 모은다. 채널·링크가 달라도 새 중복 기업을 만들지 않는다.
+        canonical = youtube_canonical_company(name)
+        # 같은 수집 실행에서 이미 이 기업에 붙은 근거는 같은 영상의 다른 범위 광고주로 보고 분리한다.
+        if (
+            by_name
+            and canonical is not None
+            and canonical.pk not in taken
+            and (entry is None or canonical.pk != entry.pk)
+        ):
+            entry = canonical
+            identity_key = canonical.observed_identity_key
     return {
         "entry": entry,
         "identity_key": identity_key,
@@ -126,6 +172,21 @@ def _source_identity(name, links, channel_id):
 
 def enabled():
     return settings.ADVERTISER_AUTOMATIC_ENABLED
+
+
+def default_job_options():
+    """정기 자동 작업과 재판정 작업이 같은 판정 옵션을 쓰도록 한 곳에서 만든다."""
+    return {
+        "version": VERSION,
+        "advertiser_identity_version": VERSION,
+        "refresh_feed_version": 1,
+        "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
+        "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
+        "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,
+        "title_source_version": 1,
+        "paid_discovery_version": 1,
+        "source_collection_version": 2,
+    }
 
 
 @transaction.atomic
@@ -147,7 +208,12 @@ def schedule_if_due():
         return
     require_manager(actor)
     # 부분 수집은 같은 체크포인트로 재개하며 새 영상 구간은 worker가 우선 추가한다.
-    prior = CollectionJob.objects.filter(kind="automatic").order_by("-created_at").first()
+    prior = (
+        CollectionJob.objects.filter(kind="automatic")
+        .exclude(reason="self_channel_rejudge")
+        .order_by("-created_at")
+        .first()
+    )
     # 수동 중지는 운영자가 명시적으로 재개할 때까지 유지한다.
     # 프로세스 교체는 finish에서 같은 작업을 QUEUED로 인계한다.
     if prior and prior.status == "STOPPED":
@@ -169,19 +235,11 @@ def schedule_if_due():
     ):
         return
     checkpoint = prior.checkpoint if prior and prior.status in {"PARTIAL", "FAILED"} else {}
-    options = {
-        "version": VERSION,
-        "advertiser_identity_version": VERSION,
-        "refresh_feed_version": 1,
-        "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
-        "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
-        "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,
-        "title_source_version": 1,
-        "paid_discovery_version": 1,
-        "source_collection_version": 2,
-    }
     CollectionJob.objects.create(
-        requested_by=actor, kind="automatic", options=options, checkpoint=checkpoint
+        requested_by=actor,
+        kind="automatic",
+        options=default_job_options(),
+        checkpoint=checkpoint,
     )
     schedule.next_run_at = now + timedelta(hours=1)
     schedule.last_started_at = now
@@ -300,6 +358,8 @@ def ingest(job, body):
         )
     except (ValueError, TypeError, KeyError, AttributeError):
         raise ValidationError("광고주 이름·홍보 원문·안내 링크가 일치하지 않습니다.") from None
+    # 아직 행이 없는 같은 이름도 병렬 접수에서 하나만 생성한다. 다중 광고주는 일정한 순서로 잠근다.
+    lock_youtube_names(item["name"] for item in advertisers)
     if not valid_video(record) and advertisers:
         raise ValidationError("유효하지 않은 영상에 광고주를 연결할 수 없습니다.")
     reason = payload.get("reason", "")
@@ -385,6 +445,9 @@ def ingest(job, body):
     prior_evidence = list(
         AutomaticEvidence.objects.filter(candidate=candidate).select_related("brand")
     )
+    prior_name_companies = defaultdict(set)
+    for previous in prior_evidence:
+        prior_name_companies[name_key(previous.brand.brand)].add(previous.brand.company_id)
     scoped_partial = (
         old and partial and eligible and candidate.status != AdvertisingCandidate.Status.IGNORED
     )
@@ -394,12 +457,24 @@ def ingest(job, body):
             for name in item["promoted_names"]:
                 lookup_key = observed_identity(name, item["links"], record["channel_id"])
                 if lookup_key not in resolved_identities:
+                    # 부분 재분석의 범위 판정은 링크 기준으로만 해석한다. 이름 통합을 쓰면 범위가 섞인다.
                     resolved_identities[lookup_key] = _source_identity(
-                        name, item["links"], record["channel_id"]
+                        name, item["links"], record["channel_id"], by_name=False
                     )["entry"]
                 entry = resolved_identities[lookup_key]
                 if entry:
                     resolved_names.setdefault(canonical(name), set()).add(entry.pk)
+                # 정리 명령으로 옮긴 근거는 옛 기업 키 대신 보존된 원래 링크 범위로 찾는다.
+                for previous in prior_evidence:
+                    if (
+                        canonical(name)
+                        in {canonical(n) for n in [previous.brand.brand, *previous.promoted_names]}
+                        and observed_identity(name, previous.source_links, record["channel_id"])
+                        == lookup_key
+                    ):
+                        resolved_names.setdefault(canonical(name), set()).add(
+                            previous.brand.company_id
+                        )
     for previous in prior_evidence:
         shared_names = accounted_names.intersection(
             canonical(name) for name in [previous.brand.brand, *previous.promoted_names]
@@ -448,6 +523,9 @@ def ingest(job, body):
         )
     stale.exclude(evidence_id__in=preserved).update(active=False)
     completed, observed = 0, []
+    # 이번 결과에서 이미 사용한 기업만 제외한다. 이전 근거까지 제외하면 통합 후 재수집이 역행한다.
+    taken = set()
+    name_counts = Counter(name_key(item["name"]) for item in advertisers)
     for item in advertisers:
         if not eligible:
             observed.append(
@@ -460,6 +538,11 @@ def ingest(job, body):
                     else "outside_language",
                 }
             )
+            continue
+        hold = relation_hold_reason(record, item)
+        if hold:
+            # 채널명 완전 일치·무효 이름은 모델 판정과 무관하게 보류한다.
+            observed.append({**item, "state": "HELD", "reason": hold})
             continue
         if (
             candidate.status == AdvertisingCandidate.Status.IGNORED
@@ -475,7 +558,15 @@ def ingest(job, body):
                 }
             )
             continue
-        identity = _source_identity(item["name"], item["links"], record["channel_id"])
+        identity = _source_identity(
+            item["name"],
+            item["links"],
+            record["channel_id"],
+            frozenset(taken),
+            by_name=name_counts[name_key(item["name"])] == 1
+            and len(prior_name_companies[name_key(item["name"])]) <= 1,
+            strict_scope=name_counts[name_key(item["name"])] > 1,
+        )
         entry, identity_key = identity["entry"], identity["identity_key"]
         anchors = identity["anchors"]
         channel_anchor, host_anchors = identity["channel_anchor"], identity["host_anchors"]
@@ -507,6 +598,7 @@ def ingest(job, body):
         prior_brand = (
             AutomaticBrand.objects.select_for_update().filter(identity_key=identity_key).first()
         )
+        taken.add(entry.pk)
         brand, _ = AutomaticBrand.objects.update_or_create(
             identity_key=identity_key,
             defaults={
