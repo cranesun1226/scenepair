@@ -176,10 +176,17 @@ class Store:
                 for r in records[index:]
             )
         )
+        needs_source = self._index_analysis_priority(run_id, job, kind, sequence)
+        if needs_source is False and job.get("retry_reason") == "source_retry_pending":
+            # 결과가 준비된 작업의 유효 ready_at을 먼저 계산해 중간값 재쓰기를 피한다.
+            ready_at = ""
         self.connection.execute(
             "INSERT INTO job_queue VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,key) "
             "DO UPDATE SET kind=excluded.kind,done=excluded.done,ready_at=excluded.ready_at,"
-            "urgent=excluded.urgent,remaining=excluded.remaining,retrying=excluded.retrying",
+            "urgent=excluded.urgent,remaining=excluded.remaining,retrying=excluded.retrying "
+            "WHERE (kind,done,ready_at,urgent,remaining,retrying) IS NOT "
+            "(excluded.kind,excluded.done,excluded.ready_at,excluded.urgent,"
+            "excluded.remaining,excluded.retrying)",
             (
                 run_id,
                 job["key"],
@@ -192,7 +199,6 @@ class Store:
                 bool(job.get("retry_at")),
             ),
         )
-        self._index_analysis_priority(run_id, job, kind, sequence)
 
     def _index_analysis_priority(self, run_id, job, kind, sequence):
         if kind != "analysis" or job.get("done"):
@@ -254,15 +260,12 @@ class Store:
         self.connection.execute(
             "INSERT INTO analysis_priority VALUES (?,?,?,?,?,?) ON CONFLICT(run_id,key) "
             "DO UPDATE SET priority=excluded.priority,published_at=excluded.published_at,"
-            "needs_source=excluded.needs_source",
+            "needs_source=excluded.needs_source "
+            "WHERE (priority,published_at,needs_source) IS NOT "
+            "(excluded.priority,excluded.published_at,excluded.needs_source)",
             (run_id, job["key"], priority, record.get("published_at", ""), sequence, needs_source),
         )
-        if not needs_source and job.get("retry_reason") == "source_retry_pending":
-            # 원문 재시도 시각은 payload에 유지하고 독립적인 결과 회수만 즉시 허용한다.
-            self.connection.execute(
-                "UPDATE job_queue SET ready_at='' WHERE run_id=? AND key=?",
-                (run_id, job["key"]),
-            )
+        return needs_source
 
     def index_jobs(self, run_id):
         """이전 worker의 기록도 시작 시 작은 페이지로 재색인한다."""
