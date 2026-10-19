@@ -3,6 +3,7 @@
 import io
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from time import monotonic, sleep
 from unittest import skipUnless
 from unittest.mock import patch
@@ -18,7 +19,7 @@ from django.utils import timezone
 from accounts.operator_roles import OPERATIONS_MANAGER, sync_operator_roles
 from matching.models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
 
-from .automatic_services import ingest, lock_youtube_names, schedule_if_due
+from .automatic_services import ingest, lock_youtube_names, public_relation_ids, schedule_if_due
 from .management.commands.rejudge_youtube_advertisers import apply_review
 from .management.commands.remediate_youtube_advertisers import apply_plan, build_plan
 from .models import (
@@ -117,6 +118,81 @@ class YouTubeQualityTests(TestCase):
                 "reason": "",
             },
         }
+
+    def test_receipt_visibility_keeps_legacy_hidden_expired_and_empty_policies(self):
+        names = ["공개브랜드", "숨김브랜드", "이전브랜드", "만료브랜드"]
+        parts = [
+            self.body(
+                "AAAAAAAAAAA",
+                name=name,
+                channel_id="creator-main",
+                channel_name="제작자",
+                links=False,
+            )
+            for name in names
+        ]
+        body = parts[0]
+        body["result"]["record"]["description"] = "\n".join(
+            part["result"]["record"]["description"] for part in parts
+        )
+        body["result"]["advertisers"] = [part["result"]["advertisers"][0] for part in parts]
+        ingest(self.job, body)
+        edges = {
+            edge.brand.brand: edge
+            for edge in AutomaticEvidence.objects.filter(
+                candidate__video_id="AAAAAAAAAAA"
+            ).select_related("brand", "candidate")
+        }
+        # Company eligibility may come from another video's current evidence.
+        ingest(
+            self.job,
+            self.body(
+                "BBBBBBBBBBB",
+                name="이전브랜드",
+                channel_id="creator-other",
+                channel_name="다른제작자",
+                links=False,
+            ),
+        )
+        AutomaticEvidence.objects.filter(pk=edges["이전브랜드"].pk).update(policy_version=1)
+        CompanyDirectoryEntry.objects.filter(pk=edges["숨김브랜드"].brand.company_id).update(
+            status="HIDDEN"
+        )
+        AutomaticEvidence.objects.filter(pk=edges["만료브랜드"].pk).update(
+            expires_at=timezone.now() - timedelta(seconds=1)
+        )
+        ingest(
+            self.job,
+            self.body(
+                "CCCCCCCCCCC",
+                name="무관한공개브랜드",
+                channel_id="unrelated",
+                channel_name="다른채널",
+                links=False,
+            ),
+        )
+        candidate = edges["공개브랜드"].candidate
+        self.assertEqual(
+            public_relation_ids(candidate),
+            {
+                edges["공개브랜드"].brand.company_id,
+                edges["이전브랜드"].brand.company_id,
+            },
+        )
+        empty = self.body(
+            "DDDDDDDDDDD",
+            name="미식별브랜드",
+            channel_id="empty",
+            channel_name="새채널",
+            links=False,
+        )
+        empty["result"]["advertisers"] = []
+        ingest(self.job, empty)
+        from matching.models import AdvertisingCandidate
+
+        self.assertEqual(
+            public_relation_ids(AdvertisingCandidate.objects.get(video_id="DDDDDDDDDDD")), set()
+        )
 
     def test_same_name_as_creator_channel_is_held_without_evidence(self):
         counts = ingest(
