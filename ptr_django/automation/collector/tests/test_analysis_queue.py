@@ -70,6 +70,46 @@ def test_old_writer_reindex_and_run_updates_preserve_queue(tmp_path):
         assert store.queue_totals(run["id"]) == (0, 0, 0)
 
 
+def test_unchanged_restart_index_does_not_rewrite_the_preserved_queue(tmp_path):
+    from automation.collector.automatic_worker import AutomaticCache
+
+    with Store(tmp_path) as store:
+        run = queue(store, 25)
+        AutomaticCache(store)
+        retry = (utcnow() + timedelta(hours=1)).isoformat()
+        add_candidate(
+            store,
+            run,
+            candidate("ready", description="브랜드A 제품을 구매하세요."),
+            retry_at=retry,
+            retry_reason="source_retry_pending",
+        )
+        for index in range(25):
+            store.save_job(
+                run["id"], {"key": f"refresh:{index}", "ids": [f"SYN{index:08d}"], "done": False}
+            )
+        previous = list(store.connection.execute("SELECT * FROM job_queue ORDER BY sequence"))
+        writes = store.connection.total_changes
+        store.index_jobs(run["id"])
+        assert store.connection.total_changes == writes
+        assert (
+            list(store.connection.execute("SELECT * FROM job_queue ORDER BY sequence")) == previous
+        )
+        assert store.job(run["id"], "analysis:ready")["retry_at"] == retry
+        # An older writer's changed payload must still be repaired on restart.
+        store.connection.execute(
+            "UPDATE jobs SET payload=json_set(payload,'$.done',1) WHERE key='analysis:0'"
+        )
+        store.connection.commit()
+        store.index_jobs(run["id"])
+        assert (
+            store.connection.execute(
+                "SELECT done FROM job_queue WHERE run_id=? AND key='analysis:0'", (run["id"],)
+            ).fetchone()[0]
+            == 1
+        )
+
+
 def test_ready_lookup_decodes_only_selected_payloads(tmp_path, monkeypatch):
     import automation.collector.research_store as module
 
