@@ -25,7 +25,7 @@ scripts/production deploy
 
 홈·탐색의 숫자는 `matching_discoverysummary`의 숫자 전용 읽기 모델에서 가져온다. `matching-worker`가 기존 작업에 앞서 약 30초 주기로 갱신하고, 배포는 트래픽 전환 전에 `refresh_discovery_summary`로 준비한다. 첫 세션 응답에 포함해 목록·순위 요청 전부터 표시하며, 원문·순위·권한 판단은 이 모델을 사용하지 않는다. 집계 시각은 홈 숫자 카드에서 확인할 수 있다. 5분 넘게 갱신되지 않은 값은 폐기하고 기존 집계 경로를 사용한다. 운영자가 필요할 때 `python manage.py refresh_discovery_summary`로 다시 준비할 수 있다. Redis를 비우거나 이전 앱 슬롯으로 돌아가도 숫자 행과 기존 수집 결과는 보존된다.
 
-4 vCPU·8GB 호스트의 웹·DB 프로필은 [환경 예시](production.env.example)의 `WEB_CONCURRENCY`·`DB_POOL_*`·`POSTGRES_*`로 지정한다. 기본 웹 프로세스 수는 2개로 유지한다. DB 풀은 프로세스별이므로 두 슬롯과 worker의 최대 연결 합계를 PostgreSQL `max_connections`보다 낮게 둔다. DB 메모리와 공유 메모리 변경은 DB 컨테이너를 재시작한다. 최신 백업을 확인하고 작업자를 정지한 점검 시간에 DB 설정을 적용한 뒤 정상 배포한다. 공개 집계의 단일·동시 조회 시간과 요청 실패, 메모리 여유를 전후에 확인한다. DB 설정은 앱 슬롯 rollback과 별도로 원복해야 한다.
+4 vCPU·8GB 호스트의 웹·DB 프로필은 [환경 예시](production.env.example)의 `WEB_CONCURRENCY`·`DB_POOL_*`·`POSTGRES_*`로 지정한다. 기본 웹 프로세스 수는 2개로 유지한다. DB 풀은 프로세스별이므로 두 슬롯과 worker의 최대 연결 합계를 PostgreSQL `max_connections`보다 낮게 둔다. DB 메모리와 공유 메모리 변경은 DB 컨테이너를 재시작한다. 최신 백업을 확인하고 작업자를 정지한 점검 시간에 DB 설정을 적용한 뒤 정상 배포한다. 공개 집계의 단일·동시 조회 시간과 요청 실패, 메모리 여유를 전후에 확인한다. DB 설정은 앱 슬롯 rollback과 별도로 원복해야 한다. 수집기는 SQLite 파일 캐시도 컨테이너 메모리 한도에 포함된다. `RESEARCH_COLLECTOR_MEMORY_LIMIT`로 상한을 조절하고 호스트 가용 메모리·파일 캐시 재읽기·실제 처리량을 함께 확인한다.
 
 앱 문제는 `scripts/production status`로 상태를 확인한 뒤 호환되는 이전 슬롯에 `scripts/production rollback`한다. DB는 자동으로 되돌리지 않는다. 인증·금융·공식 검수·로고·수집기 호환성은 배포 스크립트의 검사 결과를 따른다.
 

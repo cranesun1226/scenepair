@@ -214,6 +214,16 @@ class ComposeEnvironmentTests(unittest.TestCase):
                     str(20 * 1024**3),
                 )
 
+    def test_collector_memory_limit_is_host_configurable(self):
+        for limit, expected in (("768m", 768), ("1536m", 1536)):
+            with self.subTest(limit=limit):
+                config, _ = self.render(
+                    "compose.release.yml", {"RESEARCH_COLLECTOR_MEMORY_LIMIT": limit}
+                )
+                collector = config["services"]["advertiser-collector"]
+                self.assertEqual(int(collector["mem_limit"]), expected * 1024**2)
+                self.assertNotIn("RESEARCH_COLLECTOR_MEMORY_LIMIT", collector["environment"])
+
     def test_release_explicitly_forwards_every_backend_setting(self):
         config, _ = self.render("compose.release.yml")
         expected = {"DATABASE_URL", "WEB_CONCURRENCY"}

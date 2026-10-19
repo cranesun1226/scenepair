@@ -144,7 +144,7 @@ services:
       retries: 4
     stop_grace_period: 180s
     cpus: 0.75
-    mem_limit: 768m
+    mem_limit: ${RESEARCH_COLLECTOR_MEMORY_LIMIT:-768m}
     pids_limit: 128
 
   django:
