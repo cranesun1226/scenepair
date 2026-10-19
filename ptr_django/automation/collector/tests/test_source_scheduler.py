@@ -162,3 +162,51 @@ def test_worker_allocates_comments_before_intake_and_keeps_receipts_and_calls(
         assert all(
             store.job(run["id"], "analysis:" + video["video_id"])["done"] for video in videos
         )
+
+
+def test_description_first_worker_publishes_ready_analysis_before_optional_intake(
+    tmp_path, monkeypatch
+):
+    from unittest.mock import Mock
+
+    import pytest
+
+    from automation.collector import automatic_worker
+    from automation.collector.automatic_limits import AutomaticBudget
+    from automation.collector.research_store import Store
+    from automation.collector.server_worker import Interrupted
+    from automation.collector.tests.test_automatic import model, queue, raw, record
+    from automation.collector.tests.test_none_analysis import acquisition_off
+
+    monkeypatch.setenv("RESEARCH_LLM_APPROVED", "true")
+    monkeypatch.setenv("RESEARCH_BATCH_ENABLED", "false")
+    acquisition_off(monkeypatch)
+    events = []
+    monkeypatch.setattr(
+        automatic_worker, "priority_intake", lambda *args: events.append("intake") or ""
+    )
+    llm, calls = model([raw()])
+    monkeypatch.setattr(automatic_worker, "ResearchLLM", lambda *args: llm)
+
+    def post(operation, body):
+        assert operation == "automatic-results"
+        events.append("published")
+        return {"completed": 1, "newly_public_videos": 1}
+
+    def pulse(*args):
+        if "published" in events:
+            raise Interrupted()
+
+    remote = Mock()
+    remote.post.side_effect = post
+    with Store(tmp_path) as store:
+        run, job = queue(store, [record()])
+        job["options"]["source_collection_version"] = 2
+        with pytest.raises(Interrupted):
+            automatic_worker.run_automatic(
+                remote, job, store, Mock(), AutomaticBudget(pulse), pulse
+            )
+        assert events == ["published"]
+        assert len(calls) == 1
+        assert store.get_run(run["id"])["publication_usage"]["newly_public_videos"] == 1
+    llm.client.close()

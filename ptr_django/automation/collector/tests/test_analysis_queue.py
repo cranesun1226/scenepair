@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+import pytest
+
 from automation.collector.research_store import Store, utcnow
 
 
@@ -146,7 +148,8 @@ def add_candidate(store, run, video, **changes):
     )
 
 
-def test_prepared_sources_then_partial_scan_then_recent_paid_candidate(tmp_path):
+@pytest.mark.parametrize("source_version", [2, 3])
+def test_prepared_sources_then_partial_scan_then_recent_paid_candidate(tmp_path, source_version):
     from automation.collector.automatic_worker import AutomaticCache
 
     with Store(tmp_path) as store:
@@ -161,7 +164,7 @@ def test_prepared_sources_then_partial_scan_then_recent_paid_candidate(tmp_path)
             "comments:complete",
             {
                 "expanded": True,
-                "source_version": 2,
+                "source_version": source_version,
                 "errors": [],
                 "next_at": (utcnow() + timedelta(hours=1)).isoformat(),
             },
@@ -197,7 +200,10 @@ def test_priority_does_not_starve_old_work_with_continuous_arrivals(tmp_path):
         assert {f"analysis:{i}" for i in range(5)} <= visited
 
 
-def test_quota_wait_skips_unfinished_sources_but_drains_results_without_changing_retries(tmp_path):
+@pytest.mark.parametrize("source_version", [2, 3])
+def test_quota_wait_skips_unfinished_sources_but_drains_results_without_changing_retries(
+    tmp_path, source_version
+):
     from automation.collector.automatic_worker import AutomaticCache
 
     with Store(tmp_path) as store:
@@ -209,7 +215,7 @@ def test_quota_wait_skips_unfinished_sources_but_drains_results_without_changing
             "comments:prepared",
             {
                 "expanded": True,
-                "source_version": 2,
+                "source_version": source_version,
                 "errors": ["commentsDisabled"],
                 "next_at": (utcnow() + timedelta(hours=1)).isoformat(),
             },

@@ -923,7 +923,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
             if youtube_pause:
                 discovery_reason = youtube_pause["reason"]
             active_analysis = (
-                options.get("source_collection_version") == 1
+                options.get("source_collection_version") in {1, 2}
                 and not getattr(budget, "analysis_paused", False)
                 and not youtube_pause
             )
@@ -977,7 +977,7 @@ def run_automatic(remote, job, store, client, budget, heartbeat):
                         [item[0] for item in pending.values()] + list(deferred | bulk_waiting)
                     ),
                     sources_blocked=bool(cache.get("youtube-pause:other"))
-                    and options.get("source_collection_version") == 1,
+                    and options.get("source_collection_version") in {1, 2},
                     llm_blocked=llm_blocked,
                 )
             )

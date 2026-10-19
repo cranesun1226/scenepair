@@ -231,7 +231,7 @@ class Store:
                 comments = cached("comments:" + record.get("video_id", ""))
                 if (
                     comments.get("expanded")
-                    and comments.get("source_version") == 2
+                    and comments.get("source_version") in {2, 3}
                     and comments.get("next_at", "") > stamp()
                     and not set(comments.get("errors", [])) & TRANSIENT_SOURCES
                 ):
