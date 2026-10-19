@@ -539,6 +539,14 @@ def same_channel_name(name, channel_name):
     return bool(brand) and brand == channel
 
 
+def names_overlap(name, channel_name):
+    """광고주명과 채널명이 같거나 한쪽이 다른 쪽을 포함하는 구조적 관계. 자체 여부는 판정하지 않는다."""
+    brand, channel = name_key(name), name_key(channel_name or "")
+    if len(brand) < 2 or len(channel) < 2:
+        return False
+    return brand in channel or channel in brand
+
+
 def relation_hold_reason(record, item):
     """결정적으로 보류하는 구조적 사유만 둔다. 자체 채널·자체 운영 같은 의미 판정은 모델의 SELF_PROMO가 맡는다."""
     if invalid_brand_name(item["name"]):

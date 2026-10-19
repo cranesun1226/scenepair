@@ -12,7 +12,11 @@ from django.db import transaction
 
 from automation.automatic_services import youtube_brand_key
 from automation.models import AutomaticBrand, AutomaticEvidence
-from automation.youtube_advertiser_contract import invalid_brand_name, name_key, same_channel_name
+from automation.youtube_advertiser_contract import (
+    invalid_brand_name,
+    names_overlap,
+    same_channel_name,
+)
 from matching.directory_services import require_directory_manager, transition_entries
 from matching.models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
 
@@ -99,13 +103,6 @@ class Plan:
         return sum(len(d["retires"]) for d in self.dupes)
 
 
-def _overlaps(brand_name, channel_name):
-    brand, channel = name_key(brand_name), name_key(channel_name or "")
-    if len(brand) < 2 or len(channel) < 2 or brand == channel:
-        return False
-    return brand in channel or channel in brand
-
-
 def build_plan():
     plan = Plan()
     companies = {
@@ -156,7 +153,7 @@ def build_plan():
             reason = "invalid_name"
         elif same_channel_name(brand_name, channel_name):
             reason = "self_channel"
-        elif _overlaps(brand_name, channel_name):
+        elif names_overlap(brand_name, channel_name):
             # 자체 채널 여부는 모델이 판정해야 한다. 여기서는 재판정 대상만 센다.
             plan.review_candidates += 1
         if reason:

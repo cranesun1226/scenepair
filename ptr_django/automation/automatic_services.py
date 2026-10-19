@@ -163,6 +163,21 @@ def enabled():
 
 
 @transaction.atomic
+def default_job_options():
+    """정기 자동 작업과 재판정 작업이 같은 판정 옵션을 쓰도록 한 곳에서 만든다."""
+    return {
+        "version": VERSION,
+        "advertiser_identity_version": VERSION,
+        "refresh_feed_version": 1,
+        "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
+        "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
+        "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,
+        "title_source_version": 1,
+        "paid_discovery_version": 1,
+        "source_collection_version": 2,
+    }
+
+
 def schedule_if_due():
     if not enabled():
         return
@@ -203,19 +218,11 @@ def schedule_if_due():
     ):
         return
     checkpoint = prior.checkpoint if prior and prior.status in {"PARTIAL", "FAILED"} else {}
-    options = {
-        "version": VERSION,
-        "advertiser_identity_version": VERSION,
-        "refresh_feed_version": 1,
-        "days": settings.ADVERTISER_AUTOMATIC_LOOKBACK_DAYS,
-        "min_views": settings.ADVERTISER_AUTOMATIC_MIN_VIEWS,
-        "target_language": settings.ADVERTISER_AUTOMATIC_TARGET_LANGUAGE,
-        "title_source_version": 1,
-        "paid_discovery_version": 1,
-        "source_collection_version": 2,
-    }
     CollectionJob.objects.create(
-        requested_by=actor, kind="automatic", options=options, checkpoint=checkpoint
+        requested_by=actor,
+        kind="automatic",
+        options=default_job_options(),
+        checkpoint=checkpoint,
     )
     schedule.next_run_at = now + timedelta(hours=1)
     schedule.last_started_at = now
