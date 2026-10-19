@@ -8,6 +8,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 
 @pytest.fixture(autouse=True)
+def serial_analysis_by_default(monkeypatch):
+    # 기존 목(Mock) LLM은 동시 경로의 plan()을 흉내 내지 않는다. 동시성 테스트는 값을 명시한다.
+    monkeypatch.setenv("RESEARCH_ANALYSIS_CONCURRENCY", "1")
+
+
+@pytest.fixture(autouse=True)
 def skip_api_retry_waits(monkeypatch):
     from automation.collector import research
 

@@ -71,3 +71,16 @@ def test_refresh_is_capped_at_500_or_a_quarter_of_the_other_budget(tmp_path):
         assert budget.refresh_limit() == 500
         budget.limits["other"] = 1000
         assert budget.refresh_limit() == 250
+
+
+def test_search_stays_outside_the_unit_pool(tmp_path, monkeypatch):
+    monkeypatch.setattr(automatic_limits, "POOL_UNITS_DAILY", 1)
+    with Store(tmp_path) as store:
+        run, budget = budget_for(store)
+        pacific(monkeypatch, hour=12)
+        with purpose(budget, "paid_recent", run["id"]):
+            budget.reserve("search", {})
+            budget.reserve("search", {})
+            budget.reserve("videos", {})
+            with pytest.raises(APIError, match="budget_exhausted"):
+                budget.reserve("videos", {})

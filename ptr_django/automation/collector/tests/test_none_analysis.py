@@ -7,7 +7,7 @@ import pytest
 from automation.collector import automatic_worker
 from automation.collector.automatic_analysis import evaluate
 from automation.collector.automatic_limits import AutomaticBudget
-from automation.collector.automatic_llm import model_text
+from automation.collector.automatic_llm import REASONING_EFFORT, model_text
 from automation.collector.automatic_usage import CallLedger
 from automation.collector.automatic_worker import CACHE_VERSION, AutomaticCache
 from automation.collector.relationship_sources import creator_comments
@@ -50,7 +50,7 @@ def test_comment_forbidden_is_retryable_but_credentials_still_fail(tmp_path, mon
                 creator_comments(video, client, cache)
 
 
-def test_initial_and_bounded_repair_both_use_high_reasoning(tmp_path):
+def test_initial_and_bounded_repair_use_configured_reasoning_effort(tmp_path):
     llm, calls = model([raw("없는브랜드")])
     with Store(tmp_path) as store:
         ledger, cache = CallLedger(store), AutomaticCache(store)
@@ -58,10 +58,10 @@ def test_initial_and_bounded_repair_both_use_high_reasoning(tmp_path):
         for _ in range(10):
             evaluate(record(), {}, llm, cache, store, {}, CACHE_VERSION)
         assert len(calls) == 2
-        assert all(call["reasoning"] == {"effort": "high"} for call in calls)
+        assert all(call["reasoning"] == {"effort": REASONING_EFFORT} for call in calls)
         assert ledger.totals()["llm_repair_calls"] == 1
         assert all(
-            json.loads(row[0])["reasoning_effort"] == "high"
+            json.loads(row[0])["reasoning_effort"] == REASONING_EFFORT
             for row in store.connection.execute("SELECT payload FROM llm_calls")
         )
     llm.client.close()
@@ -323,7 +323,7 @@ def test_truncated_output_retries_with_more_json_space_and_stops_at_limit(tmp_pa
             except LLMError as exc:
                 assert str(exc) == "llm_output_incomplete"
         assert [call["max_output_tokens"] for call in calls] == [6500, 13000, 24000]
-        assert all(call["reasoning"] == {"effort": "high"} for call in calls)
+        assert all(call["reasoning"] == {"effort": REASONING_EFFORT} for call in calls)
     llm.client.close()
 
 

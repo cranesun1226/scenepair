@@ -10,7 +10,7 @@ from automation.collector import youtube_requests
 from automation.collector.research import APIError
 from automation.collector.research_store import utcnow
 
-# 프로젝트 쿼터 풀(기본 10,000단위/일)의 보수적 상한이다. 검색은 100단위로 계산한다.
+# 검색을 제외한 엔드포인트의 쿼터 풀(기본 10,000단위/일)에 대한 보수적 상한이다.
 POOL_UNITS_DAILY = 7000
 # 갱신은 기타 예산의 1/4과 이 값 중 작은 쪽까지만 쓴다.
 REFRESH_DAILY_CALLS = 500
@@ -30,8 +30,8 @@ class AutomaticBudget:
         self.cache = cache
         self.limits = {
             "search": int(os.getenv("RESEARCH_YOUTUBE_DAILY_SEARCH_CALLS", "40")),
-            "other": int(os.getenv("RESEARCH_YOUTUBE_DAILY_OTHER_CALLS", "4000")),
-            "comments": int(os.getenv("RESEARCH_YOUTUBE_DAILY_COMMENT_CALLS", "2000")),
+            "other": int(os.getenv("RESEARCH_YOUTUBE_DAILY_OTHER_CALLS", "10000")),
+            "comments": int(os.getenv("RESEARCH_YOUTUBE_DAILY_COMMENT_CALLS", "6000")),
         }
         if any(value < 0 for value in self.limits.values()):
             raise ValueError("YouTube 일일 예산은 0 이상이어야 합니다.")
@@ -119,15 +119,16 @@ class AutomaticBudget:
         day = local.date().isoformat()
         reset = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         reset = reset.astimezone(ZoneInfo("UTC"))
-        buckets = ["search" if resource == "search" else "other", "units"]
+        buckets = ["search" if resource == "search" else "other"]
+        if resource != "search":
+            # search.list는 별도 버킷(100회/일)이라 공통 쿼터 풀에서 뺀다. 나머지만 풀로 센다.
+            buckets.append("units")
         if resource in COMMENT_RESOURCES:
             buckets.append("comments")
         route = getattr(self, "request_purpose", "other")
         if route == "refresh":
             buckets.append("refresh")
         limits = {**self.limits, "refresh": self.refresh_limit(), "units": POOL_UNITS_DAILY}
-        # 쿼터 풀은 검색을 100단위로 계산한다. 실제 단가가 더 낮아도 가드는 보수적으로 동작한다.
-        amounts = {"units": 100 if resource == "search" else 1}
         db = self.cache.db
         blocked = None
         paced_until = None
@@ -148,16 +149,15 @@ class AutomaticBudget:
                 row = db.execute(
                     "SELECT calls FROM youtube_daily_usage WHERE day=? AND bucket=?", (day, bucket)
                 ).fetchone()
-                if (row[0] if row else 0) + amounts.get(bucket, 1) > limits[bucket]:
+                if (row[0] if row else 0) >= limits[bucket]:
                     blocked = bucket
                     break
             if blocked is None:
                 for bucket in buckets:
-                    amount = amounts.get(bucket, 1)
                     db.execute(
-                        "INSERT INTO youtube_daily_usage VALUES (?,?,?) "
-                        "ON CONFLICT(day,bucket) DO UPDATE SET calls=calls+?",
-                        (day, bucket, amount, amount),
+                        "INSERT INTO youtube_daily_usage VALUES (?,?,1) "
+                        "ON CONFLICT(day,bucket) DO UPDATE SET calls=calls+1",
+                        (day, bucket),
                     )
                 request_id = youtube_requests.start(
                     db,

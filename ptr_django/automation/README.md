@@ -22,7 +22,8 @@ just check-automation
 | `ADVERTISER_AUTOMATIC_LOOKBACK_DAYS`, `ADVERTISER_AUTOMATIC_MIN_VIEWS`, `ADVERTISER_AUTOMATIC_TARGET_LANGUAGE` | 발굴 기간·조회수·언어; 원문 보존 기한과 별개 |
 | `YOUTUBE_API_KEY`, `RESEARCH_OPENAI_API_KEY`, `RESEARCH_LLM_APPROVED` | 실제 제공자 호출 |
 | `RESEARCH_ANALYSIS_CONCURRENCY` | 실시간 판정 동시성 |
-| `RESEARCH_YOUTUBE_DAILY_SEARCH_CALLS`, `RESEARCH_YOUTUBE_DAILY_OTHER_CALLS`, `RESEARCH_YOUTUBE_DAILY_COMMENT_CALLS` | 저장소 전체의 일일 호출 예산; 기본 검색 40·기타 4000·댓글 2000; 쿼터 풀 가드 7,000단위/일 |
+| `RESEARCH_YOUTUBE_DAILY_SEARCH_CALLS`, `RESEARCH_YOUTUBE_DAILY_OTHER_CALLS`, `RESEARCH_YOUTUBE_DAILY_COMMENT_CALLS` | 저장소 전체의 일일 호출 예산; 기본 검색 40·기타 10000·댓글 6000; 쿼터 풀 가드 7,000단위/일(검색 제외) |
+| `RESEARCH_ANALYSIS_CONCURRENCY`, `RESEARCH_REASONING_EFFORT` | 실시간 판정 동시성(기본 8)과 추론 강도(`none`·`low`·`medium`·`high`, 기본 `low`) |
 | `RESEARCH_BATCH_ENABLED`, `RESEARCH_BATCH_SIZE` | 24시간 이전 영상의 최초·보정 판정 Batch 대기열 |
 
 신규 발굴은 공식 `videoPaidProductPlacement=true`, `relevanceLanguage=ko`, `regionCode=KR`로 영상을 직접 검색한다. 한국어 수집은 같은 페이지 예산 안에서 다음 경로를 병행한다.
@@ -40,7 +41,7 @@ just check-automation
 
 동일한 실행 구간은 고정된 검색 조건·페이지 커서를 재사용한다. 페이지 상한에 도달하면 `truncated=true`로 남겨 전체 탐색 완료와 구분한다. ID는 중복 제거하고, 하루 이내 상세 원문은 다시 요청하지 않는다. 이전 채널·90일 uploads·날짜별 3종 정렬의 신규 예약은 종료한다. 기존 채널 후보 DB는 삭제하지 않고, 이전 검색/업로드 커서는 `retired_discovery`로 보존한다. 이미 확보한 미처리 ID는 상세 갱신 큐에 원자적으로 인계하고, 기존 영상·판정·호출 원장·미완료 Batch·영수증을 그대로 이어 처리한다. 기존 결과·ID·커서·원장은 보존하되 갱신을 위해 모든 보관 영상을 다시 예약하지 않는다. 신규 검색 구간을 먼저 끝내고, 선택 갱신 feed v2가 확인한 최근 30일 광고 또는 3일 내 만료·최근 7일 내 만료된 검증 자료를 갱신한다. 이전의 불필요한 갱신은 ID를 보존한 채 정책 보류 표식을 남긴다. 작업 간 중복 ID 예약을 하루 단위로 억제하고, 실행 직전에도 하루 이내 상세 캐시를 재사용한다. 서버는 `paid_discovery_version=1` 준비 응답을 보내는 수집기에만 작업을 배정해 이전 수집기가 새 정책을 무시하지 않도록 한다.
 
-`youtube_daily_usage`는 같은 저장소의 모든 run에 대해 태평양 날짜별 검색·기타·댓글 호출을 전송 전에 기록한다. 재시작·작업 교체로 예산이 초기화되지 않으며 댓글은 기타 예산에도 포함된다. 갱신은 기타 예산의 1/4과 500회/일 중 작은 쪽으로 별도 제한한다. 댓글 호출은 태평양 하루에 고르게 나누어, 시간당 몫과 1/24 버스트 여유를 넘으면 다음 정시까지 기다린다. 쿼터 풀 가드는 검색을 100단위로 계산해 하루 7,000단위에서 호출을 멈추고 기타 예산과 같은 재개 시각을 쓴다. 남은 검색 호출마다 상세조회·재시도 3회분을 예약해 갱신과 댓글이 신규 확보 몫을 사용하지 못하게 한다. 이 값은 우리 수집기의 상한이고 실제 Cloud 프로젝트 할당량이나 다른 앱 사용량을 대신하지 않는다. 검색 예산이 소진돼도 저장된 ID 상세조회와 이미 준비된 분석/결과 회수는 계속한다. 제공자의 실제 bucket별 pause/circuit도 유지한다. 로컬 예산 소진은 다음 태평양 자정에 재개한다.
+`youtube_daily_usage`는 같은 저장소의 모든 run에 대해 태평양 날짜별 검색·기타·댓글 호출을 전송 전에 기록한다. 재시작·작업 교체로 예산이 초기화되지 않으며 댓글은 기타 예산에도 포함된다. 갱신은 기타 예산의 1/4과 500회/일 중 작은 쪽으로 별도 제한한다. 댓글 호출은 태평양 하루에 고르게 나누어, 시간당 몫과 1/24 버스트 여유를 넘으면 다음 정시까지 기다린다. 쿼터 풀 가드는 검색(별도 버킷, 1단위)을 뺀 엔드포인트를 하루 7,000단위에서 멈추고 기타 예산과 같은 재개 시각을 쓴다. 남은 검색 호출마다 상세조회·재시도 3회분을 예약해 갱신과 댓글이 신규 확보 몫을 사용하지 못하게 한다. 이 값은 우리 수집기의 상한이고 실제 Cloud 프로젝트 할당량이나 다른 앱 사용량을 대신하지 않는다. 검색 예산이 소진돼도 저장된 ID 상세조회와 이미 준비된 분석/결과 회수는 계속한다. 제공자의 실제 bucket별 pause/circuit도 유지한다. 로컬 예산 소진은 다음 태평양 자정에 재개한다.
 
 최초·보정 요청은 모두 `gpt-6-luna`의 `reasoning.effort=high`이다. 이전 요청은 당시 저장된 추론 설정과 영수증으로 회수하며, 배포 때 기존 지문·캐시·호출 원장을 초기화하지 않는다. 승인된 영상만 별도 재판정한다. 새 작업은 설명·지원되는 제목 근거를 먼저 판정하고, 미식별·부분 실패·댓글 안내가 있는 경우에만 제작자 댓글을 보강한다. 자동 10% 댓글 표본 탐색은 종료한다. 신규 댓글 보강은 영상당 최대 4회 요청하고 커서·작성 채널이 검증된 원문을 보존한다. `source_scan_limited`는 일부 댓글만 확인했다는 뜻이며 광고주가 없다는 확정이 아니다. 시청자 댓글 원문은 저장하지 않는다. 기존 제출 결과와 댓글 우선 작업의 재개 계약은 유지한다. API에는 고정 여부가 없어 고정댓글 전수 확보는 보장하지 않는다.
 
