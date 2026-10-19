@@ -1,12 +1,22 @@
 """재시작에도 유지되는 일일 수집 예산과 제공자 bucket별 대기."""
 
+import math
 import os
+import sys
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from automation.collector import youtube_requests
 from automation.collector.research import APIError
 from automation.collector.research_store import utcnow
+
+# 프로젝트 쿼터 풀(기본 10,000단위/일)의 보수적 상한이다. 검색은 100단위로 계산한다.
+POOL_UNITS_DAILY = 7000
+# 갱신은 기타 예산의 1/4과 이 값 중 작은 쪽까지만 쓴다.
+REFRESH_DAILY_CALLS = 500
+# 댓글 호출은 태평양 하루에 고르게 나누고, 시간당 몫의 1/24만큼 버스트 여유를 둔다.
+COMMENT_BURST_DIVISOR = 24
+COMMENT_RESOURCES = {"commentThreads", "comments"}
 
 
 class AutomaticBudget:
@@ -20,8 +30,8 @@ class AutomaticBudget:
         self.cache = cache
         self.limits = {
             "search": int(os.getenv("RESEARCH_YOUTUBE_DAILY_SEARCH_CALLS", "40")),
-            "other": int(os.getenv("RESEARCH_YOUTUBE_DAILY_OTHER_CALLS", "1000")),
-            "comments": int(os.getenv("RESEARCH_YOUTUBE_DAILY_COMMENT_CALLS", "200")),
+            "other": int(os.getenv("RESEARCH_YOUTUBE_DAILY_OTHER_CALLS", "4000")),
+            "comments": int(os.getenv("RESEARCH_YOUTUBE_DAILY_COMMENT_CALLS", "2000")),
         }
         if any(value < 0 for value in self.limits.values()):
             raise ValueError("YouTube 일일 예산은 0 이상이어야 합니다.")
@@ -52,6 +62,23 @@ class AutomaticBudget:
     def check(self):
         self.heartbeat(self.stats)
 
+    def refresh_limit(self):
+        return min(REFRESH_DAILY_CALLS, self.limits["other"] // 4)
+
+    def comment_pacing_retry(self, db, day, local):
+        """Return the next Pacific hour when comment calls are ahead of their even share, else None."""
+        cap = self.limits["comments"]
+        row = db.execute(
+            "SELECT calls FROM youtube_daily_usage WHERE day=? AND bucket='comments'", (day,)
+        ).fetchone()
+        used = row[0] if row else 0
+        elapsed = (local - local.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds()
+        allowed = min(cap, math.ceil(cap * elapsed / 86400) + max(10, cap // COMMENT_BURST_DIVISOR))
+        if used < allowed:
+            return None
+        next_hour = local.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        return next_hour.astimezone(ZoneInfo("UTC"))
+
     def allowance(self, resource, route=None):
         """Maintenance cannot consume the remaining search/detail retry reserve."""
         if self.cache is None:
@@ -81,7 +108,7 @@ class AutomaticBudget:
             )
             if used.get("other", 0) >= self.limits["other"] - reserved:
                 return False
-        if route == "refresh" and used.get("refresh", 0) >= min(100, self.limits["other"] // 10):
+        if route == "refresh" and used.get("refresh", 0) >= self.refresh_limit():
             return False
         return True
 
@@ -92,15 +119,18 @@ class AutomaticBudget:
         day = local.date().isoformat()
         reset = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         reset = reset.astimezone(ZoneInfo("UTC"))
-        buckets = ["search" if resource == "search" else "other"]
-        if resource in {"commentThreads", "comments"}:
+        buckets = ["search" if resource == "search" else "other", "units"]
+        if resource in COMMENT_RESOURCES:
             buckets.append("comments")
         route = getattr(self, "request_purpose", "other")
         if route == "refresh":
             buckets.append("refresh")
-        limits = {**self.limits, "refresh": min(100, self.limits["other"] // 10)}
+        limits = {**self.limits, "refresh": self.refresh_limit(), "units": POOL_UNITS_DAILY}
+        # 쿼터 풀은 검색을 100단위로 계산한다. 실제 단가가 더 낮아도 가드는 보수적으로 동작한다.
+        amounts = {"units": 100 if resource == "search" else 1}
         db = self.cache.db
         blocked = None
+        paced_until = None
         # 같은 저장소를 쓰는 모든 run/프로세스의 예약을 한 트랜잭션에서 차감한다.
         # API 전송 전에 예약을 디스크에 확정한다. 저장소는 worker 주 스레드가 소유한다.
         db.commit()
@@ -108,21 +138,26 @@ class AutomaticBudget:
         try:
             if not self.allowance(resource):
                 blocked = "refresh" if route == "refresh" else "maintenance"
+            if blocked is None and resource in COMMENT_RESOURCES:
+                paced_until = self.comment_pacing_retry(db, day, local)
+                if paced_until:
+                    blocked = "comments"
             for bucket in buckets:
                 if blocked:
                     break
                 row = db.execute(
                     "SELECT calls FROM youtube_daily_usage WHERE day=? AND bucket=?", (day, bucket)
                 ).fetchone()
-                if (row[0] if row else 0) >= limits[bucket]:
+                if (row[0] if row else 0) + amounts.get(bucket, 1) > limits[bucket]:
                     blocked = bucket
                     break
             if blocked is None:
                 for bucket in buckets:
+                    amount = amounts.get(bucket, 1)
                     db.execute(
-                        "INSERT INTO youtube_daily_usage VALUES (?,?,1) "
-                        "ON CONFLICT(day,bucket) DO UPDATE SET calls=calls+1",
-                        (day, bucket),
+                        "INSERT INTO youtube_daily_usage VALUES (?,?,?) "
+                        "ON CONFLICT(day,bucket) DO UPDATE SET calls=calls+?",
+                        (day, bucket, amount, amount),
                     )
                 request_id = youtube_requests.start(
                     db,
@@ -141,10 +176,22 @@ class AutomaticBudget:
             db.rollback()
             raise
         if blocked:
+            if blocked == "units" and not self.cache.get("youtube-pool-guard:" + day):
+                self.cache.set(
+                    "youtube-pool-guard:" + day, {"limit": POOL_UNITS_DAILY}, expires=reset
+                )
+                print(
+                    "YouTube 쿼터 풀 가드 작동: 오늘 예약 단위가 "
+                    f"{POOL_UNITS_DAILY}에 도달해 호출을 멈춥니다.",
+                    file=sys.stderr,
+                )
+            # 풀 가드는 기타 예산과 같은 재개 시각을 쓰고, 댓글 분산은 다음 정시에 재개한다.
+            retry = paced_until or reset
+            key = "other" if blocked == "units" else blocked
             self.cache.set(
-                "youtube-budget-pause:" + blocked,
-                {"reason": "budget_exhausted", "retry_at": reset.isoformat()},
-                expires=reset,
+                "youtube-budget-pause:" + key,
+                {"reason": "budget_exhausted", "retry_at": retry.isoformat()},
+                expires=retry,
             )
             raise APIError("budget_exhausted", resource=resource)
         return request_id
