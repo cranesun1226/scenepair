@@ -640,6 +640,8 @@ deploy() {
     scripts/time-step production.build "${release[@]}" --profile research build django next advertiser-collector
     docker volume create "$DEPLOY_PROJECT-video-reviews" >/dev/null
     scripts/time-step production.gateway-check "${release[@]}" run --rm --no-deps gateway nginx -t
+    docker volume create "$DEPLOY_PROJECT-advertiser-research" >/dev/null
+    scripts/time-step production.collector-preflight "${release[@]}" --profile research run --rm --no-deps --entrypoint python advertiser-collector -m automation.collector.config
     scripts/time-step production.preflight "${release[@]}" run --rm --no-deps django python manage.py release_check preflight
     backup
     old_workers_stopped=0

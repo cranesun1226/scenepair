@@ -101,6 +101,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "VIDEO_REVIEW_TRANSCRIPTION_MODEL": "whisper-1",
             "VIDEO_REVIEW_OPENAI_API_KEY": "synthetic-review-key",
             "RESEARCH_OPENAI_API_KEY": "synthetic-collector-key",
+            "ADVERTISER_AUTOMATIC_ENABLED": "true",
             "YOUTUBE_API_KEY": "synthetic-youtube-key",
             "ADVERTISER_RESEARCH_TOKEN": "synthetic-intake-token",
             "RESEARCH_ANALYSIS_CONCURRENCY": "12",
@@ -150,6 +151,8 @@ class ComposeEnvironmentTests(unittest.TestCase):
                 services = config["services"]
                 collector = services["advertiser-collector"]["environment"]
                 backend = services["django"]["environment"]
+                if filename == "compose.release.yml":
+                    self.assertEqual(collector["ADVERTISER_AUTOMATIC_ENABLED"], "true")
                 for name in (
                     "RESEARCH_ANALYSIS_CONCURRENCY",
                     "RESEARCH_BATCH_ENABLED",

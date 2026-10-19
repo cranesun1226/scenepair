@@ -115,7 +115,8 @@ synthetic_base() {
 docker() {
     printf 'docker %s\n' "$*" >> "$CASE_ROOT/trace"
     if [[ "$1" = volume && "$2" = create ]]; then
-        synthetic_fail review_volume && return 42
+        [[ "$3" != synthetic-video-reviews ]] || { synthetic_fail review_volume && return 42; }
+        [[ "$3" != synthetic-advertiser-research ]] || { synthetic_fail research_volume && return 42; }
         return 0
     fi
     if [[ "$1" = exec ]]; then
@@ -244,6 +245,8 @@ deploy transition
         for failed in (
             "review_volume",
             "nginx -t",
+            "research_volume",
+            "automation.collector.config",
             "release_check preflight",
             "release_check migrated",
             "none",
@@ -256,10 +259,11 @@ deploy transition
                 trace = files["trace"]
                 self.assertEqual(trace.count("gateway nginx -t"), 0 if failed == "review_volume" else 1)
                 self.assertEqual(trace.count("docker volume create synthetic-video-reviews"), 1)
-                if failed in ("review_volume", "nginx -t", "release_check preflight"):
+                if failed in ("review_volume", "nginx -t", "research_volume", "automation.collector.config", "release_check preflight"):
                     self.assertNotIn("backup\n", trace)
                     self.assertNotIn("advertiser_schema --migrate-stage", trace)
                 else:
+                    self.assertEqual(trace.count("-m automation.collector.config"), 1)
                     self.assertEqual(trace.count("release_check preflight"), 1)
                     self.assertEqual(trace.count("release_check migrated"), 1)
                     self.assertNotIn("unified_auth_check", trace)

@@ -20,3 +20,30 @@ def analysis_concurrency():
     if value < 1:
         raise ValueError("분석 동시성은 양수여야 합니다.")
     return value
+
+
+def check_automatic_configuration():
+    """Validate collector-only credentials without an API call or a database connection."""
+    if os.getenv("ADVERTISER_AUTOMATIC_ENABLED", "false").strip().lower() not in {
+        "true",
+        "on",
+        "ok",
+        "y",
+        "yes",
+        "1",
+    }:
+        return "automatic-disabled"
+    if not all(
+        os.getenv(name, "").strip() for name in ("YOUTUBE_API_KEY", "RESEARCH_OPENAI_API_KEY")
+    ):
+        raise ValueError("자동 수집의 외부 API 키 설정을 확인해 주세요.")
+    if os.getenv("RESEARCH_LLM_APPROVED", "false").lower() != "true":
+        raise ValueError("YouTube LLM source processing must be configured.")
+    return "automatic-collector-config-v1"
+
+
+if __name__ == "__main__":
+    try:
+        print(check_automatic_configuration())
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
