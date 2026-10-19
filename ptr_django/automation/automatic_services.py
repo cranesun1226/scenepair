@@ -72,10 +72,14 @@ def youtube_brand_key():
 def lock_youtube_names(names):
     """행 생성 전에도 같은 이름의 수집·정리를 직렬화한다. 호출자는 트랜잭션을 소유한다."""
     if connection.vendor == "postgresql":
+        # 전체 카탈로그 정리도 PG 공유 잠금 테이블을 소진하지 않도록 고정 버킷을 쓴다.
+        # 충돌한 이름은 잠시 함께 기다릴 뿐이며, 같은 이름은 항상 같은 잠금을 공유한다.
+        buckets = sorted(
+            {int(fingerprint(["youtube-brand", name_key(name)])[:8], 16) % 256 for name in names}
+        )
         with connection.cursor() as cursor:
-            for brand_key in sorted({name_key(name) for name in names}):
-                lock_key = int(fingerprint(["youtube-brand", brand_key])[:15], 16)
-                cursor.execute("SELECT pg_advisory_xact_lock(%s)", [lock_key])
+            for bucket in buckets:
+                cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", [726260002, bucket])
 
 
 def youtube_canonical_company(name):

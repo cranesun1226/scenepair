@@ -18,7 +18,7 @@ from django.utils import timezone
 from accounts.operator_roles import OPERATIONS_MANAGER, sync_operator_roles
 from matching.models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
 
-from .automatic_services import ingest, schedule_if_due
+from .automatic_services import ingest, lock_youtube_names, schedule_if_due
 from .management.commands.rejudge_youtube_advertisers import apply_review
 from .management.commands.remediate_youtube_advertisers import apply_plan, build_plan
 from .models import (
@@ -398,6 +398,12 @@ class LegacyCleanupGuardTests(TestCase):
 class YouTubeIdentityRaceTests(TransactionTestCase):
     setUp = YouTubeQualityTests.setUp
     body = YouTubeQualityTests.body
+
+    def test_catalog_sized_name_set_does_not_exhaust_postgres_lock_table(self):
+        with transaction.atomic():
+            lock_youtube_names(f"광고주 {index}" for index in range(20000))
+            # 잠금을 유지한 상태에서도 일반 DB 작업이 정상적으로 이어져야 한다.
+            self.assertEqual(CollectionJob.objects.filter(active_key=1).count(), 1)
 
     def test_scheduling_owns_transaction_and_preserves_checkpoint(self):
         self.job.active_key = None
