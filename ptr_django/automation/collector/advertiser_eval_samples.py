@@ -22,11 +22,12 @@ def _case(
     aliases=None,
     forbidden_aliases=None,
     forbidden_links=None,
+    channel_name=None,
 ):
     return {
         "id": key,
         "category": category,
-        "record": {"description": text},
+        "record": {"description": text, **({"channel_name": channel_name} if channel_name else {})},
         "expected_public": expected,
         "expected_aliases": aliases or [],
         "forbidden_aliases": forbidden_aliases or [],
@@ -179,9 +180,9 @@ def samples(now=None):
         _case(
             "unrelated_owned_shop_link",
             "wrong_link",
-            "합성세제의 유료광고입니다. 합성세제 구매 혜택을 소개합니다. 아래 합성목공 링크는 제가 직접 운영하는 별도의 가게 안내이며 합성세제와 관련 없습니다. https://wood.example/own",
-            ["합성세제"],
-            forbidden_links=[["합성세제", "https://wood.example/own"]],
+            "세제 브랜드 합성클린별의 유료광고입니다. 합성클린별 구매 혜택을 소개합니다. 아래 합성목공 링크는 제가 직접 운영하는 별도의 가게 안내이며 합성클린별와 관련 없습니다. https://wood.example/own",
+            ["합성클린별"],
+            forbidden_links=[["합성클린별", "https://wood.example/own"]],
         ),
         _case(
             "verified_creator_comment",
@@ -211,6 +212,52 @@ def samples(now=None):
             links=[["합성별빛", "https://star.example/buy"]],
         ),
     ]
+    cases.extend(
+        [
+            _case(
+                "owned_co_brand",
+                "owned_co_brand",
+                "합성방송 X 합성쿠키 공동 쿠키세트를 예약 구매하세요. https://cookie.example/buy\n합성방송 멤버십에 가입하세요. https://video.example/join",
+                ["합성쿠키"],
+                links=[["합성쿠키", "https://cookie.example/buy"]],
+                forbidden_aliases=[["합성쿠키", "합성방송"]],
+                channel_name="합성방송",
+            ),
+            _case(
+                "unnamed_product_benefits",
+                "unnamed_product",
+                "고당도 애플망고 3kg 구매 특가! https://fruit.example/buy\n인터넷 TV 신규 가입과 휴대폰 구매, 정수기 렌탈 총 최대 132만원 현금 혜택 https://join.example/offer",
+                [],
+            ),
+            _case(
+                "brand_generic_product",
+                "brand_generic_product",
+                "합성명장 수제 함박스테이크 28팩 구매 혜택 https://chef.example/buy",
+                ["합성명장"],
+                links=[["합성명장", "https://chef.example/buy"]],
+            ),
+            _case(
+                "owned_separate_name",
+                "owned_separate_name",
+                "합성캠퍼스가 운영하는 합성지식톡 공식카페에 가입해 주세요. 매일 자료와 전자책을 제공합니다. https://community.example/join",
+                [],
+                channel_name="합성캠퍼스",
+            ),
+            _case(
+                "owned_literal_name",
+                "owned_literal_name",
+                "합성미디어 공식 채널 구독하기 https://video.example/subscribe",
+                [],
+                channel_name="합성 미디어",
+            ),
+            _case(
+                "participant_brand_list",
+                "participant_brand_list",
+                "합성리그 참가 구단 명단입니다. 합성치킨 킹즈: 선수 갑, 을 / 합성메디칼 스타즈: 선수 병, 정. #합성치킨 #합성메디칼\n정규 리그 방송은 매주 수요일입니다.",
+                [],
+            ),
+        ]
+    )
     for index, case in enumerate(cases, 1):
         video_id = f"SYNEVAL{index:04d}"
         case["record"].update(
@@ -220,7 +267,7 @@ def samples(now=None):
             paid_promotion=True,
             views=20000,
             title="합성 영상 평가 사례",
-            channel_name="합성 제작자",
+            channel_name=case["record"].get("channel_name", "합성 제작자"),
             channel_id="synthetic-creator",
             default_audio_language="ko",
             fetched_at=now.isoformat(),

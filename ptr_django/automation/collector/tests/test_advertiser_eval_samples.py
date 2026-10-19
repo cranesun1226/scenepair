@@ -31,8 +31,8 @@ def test_independently_annotated_cases_are_fresh_synthetic_and_contract_valid():
     before = datetime.now(timezone.utc)
     cases = samples()
     validate_cases(cases)
-    assert len(cases) == 20 and len({case["id"] for case in cases}) == 20
-    assert len({case["record"]["video_id"] for case in cases}) == 20
+    assert len(cases) == 26 and len({case["id"] for case in cases}) == 26
+    assert len({case["record"]["video_id"] for case in cases}) == 26
     assert all(case["record"]["video_id"].startswith("SYNEVAL") for case in cases)
     assert all(case["record"]["channel_id"] == "synthetic-creator" for case in cases)
     assert all(
@@ -93,7 +93,11 @@ def test_prefix_grouping_and_wrong_shop_link_fail_independent_negative_annotatio
     wrong_link = cases["unrelated_owned_shop_link"]
     report = grade(
         [wrong_link],
-        {wrong_link["id"]: {"advertisers": [prediction(wrong_link, "합성세제", link_indexes=[0])]}},
+        {
+            wrong_link["id"]: {
+                "advertisers": [prediction(wrong_link, "합성클린별", link_indexes=[0])]
+            }
+        },
     )
     assert report["results"][0]["wrong_links"] and report["passed"] == 0
 
@@ -111,10 +115,10 @@ def test_export_is_new_private_offline_json_and_never_overwrites(tmp_path, capsy
     main(["--output", str(path)])
     exported = json.loads(path.read_text())
     validate_cases(exported)
-    assert len(exported) == 20
+    assert len(exported) == 26
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert json.loads(capsys.readouterr().out) == {
-        "cases": 20,
+        "cases": 26,
         "synthetic": True,
         "api_calls": 0,
         "publish": False,
@@ -123,6 +127,23 @@ def test_export_is_new_private_offline_json_and_never_overwrites(tmp_path, capsy
     with pytest.raises(SystemExit, match="artifact_exists"):
         main(["--output", str(path)])
     assert path.read_bytes() == original
+
+
+def test_real_failure_categories_have_independent_positive_and_negative_labels():
+    cases = indexed_cases()
+    assert cases["owned_co_brand"]["record"]["channel_name"] == "합성방송"
+    assert cases["owned_co_brand"]["expected_public"] == ["합성쿠키"]
+    assert cases["brand_generic_product"]["expected_public"] == ["합성명장"]
+    for key, fabricated in (
+        ("unnamed_product_benefits", "애플망고"),
+        ("participant_brand_list", "합성치킨"),
+        ("owned_separate_name", "합성지식톡"),
+    ):
+        case = cases[key]
+        assert case["expected_public"] == []
+        report = grade([case], {key: {"advertisers": [prediction(case, fabricated)]}})
+        assert report["passed"] == 0
+        assert report["results"][0]["extra"]
 
 
 def test_stale_case_creation_time_is_rejected_before_export(tmp_path, monkeypatch):
