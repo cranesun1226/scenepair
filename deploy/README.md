@@ -19,6 +19,8 @@ scripts/production deploy
 
 환경 파일은 기존 비밀값을 유지하며 필요한 키만 갱신하고 권한 600으로 보관한다. 공개 URL은 `PUBLIC_SITE_URL=INFLUENCER_SITE_URL=https://porturun.com`, `ADVERTISER_SITE_URL=https://advertiser.porturun.com`이다. 환경 변경은 정상 재배포로 반영한다. 암호화·서명 키 교체는 저장된 데이터와 별도로 계획한다.
 
+운영 환경 파일은 Compose 치환 입력이며 컨테이너에 통째로 주입하지 않는다. Django·worker는 [릴리스 Compose](../compose.release.yml)에 명시한 설정만 받으며 수집기 전용 `RESEARCH_OPENAI_API_KEY`·`YOUTUBE_API_KEY`는 수집기에만 전달한다. 검수에는 별도 `VIDEO_REVIEW_OPENAI_API_KEY`를 등록하고 `VIDEO_REVIEW_ENABLED=True`를 설정한다. 검수 볼륨에는 `VIDEO_REVIEW_STORAGE_LIMIT_BYTES`(기본 20GiB)를 넘는 신규 제출을 거절하는 상한을 두며, 볼륨이 놓인 디스크의 여유가 이 값보다 충분히 커야 한다. `matching-worker`는 FFmpeg 때문에 CPU 1.5개·메모리 1.5GiB·프로세스 192개로 제한하고, SIGTERM에서 진행 중인 검수를 즉시 풀어 90초 종료 유예 안에 끝낸다. `NEXT_PUBLIC_*`는 브라우저 공개 값이며 서버 비밀키를 넣지 않는다. 개발 `.env` 동기화 도구는 운영 환경 파일에 적용하지 않는다.
+
 ## 복구
 
 홈·탐색의 숫자는 `matching_discoverysummary`의 숫자 전용 읽기 모델에서 가져온다. `matching-worker`가 기존 작업에 앞서 약 30초 주기로 갱신하고, 배포는 트래픽 전환 전에 `refresh_discovery_summary`로 준비한다. 첫 세션 응답에 포함해 목록·순위 요청 전부터 표시하며, 원문·순위·권한 판단은 이 모델을 사용하지 않는다. 집계 시각은 홈 숫자 카드에서 확인할 수 있다. 5분 넘게 갱신되지 않은 값은 폐기하고 기존 집계 경로를 사용한다. 운영자가 필요할 때 `python manage.py refresh_discovery_summary`로 다시 준비할 수 있다. Redis를 비우거나 이전 앱 슬롯으로 돌아가도 숫자 행과 기존 수집 결과는 보존된다.

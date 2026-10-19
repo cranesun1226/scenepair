@@ -1,0 +1,169 @@
+{
+  "date": "2026-10-19",
+  "code_sha": "5c200d1675302bb93df1aa44ca0aca5644759aa7",
+  "deployment": false,
+  "original_assets_in_git": false,
+  "model": "gpt-6-luna",
+  "reasoning_effort": "low",
+  "service_tier": "default",
+  "pricing_source": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+  "pricing_includes_cache_writes": true,
+  "reviewer_role": "agent visual comparison; no independent human audio or legal review",
+  "brand_stage": {
+    "cost": {
+      "responses": 50,
+      "usage": {
+        "input_tokens": 2051598,
+        "output_tokens": 141381,
+        "cached_tokens": 6396,
+        "cache_write_tokens": 2041463
+      },
+      "responses_usd": 0.326311235,
+      "transcription_usd": 0,
+      "total_usd_excluding_tax": 0.326311235,
+      "unique_receipts": true
+    },
+    "new_transcription_calls": 0,
+    "cases": [
+      {
+        "name": "firefox",
+        "review_id": "cd3eadd6-0fe3-4139-81d3-c1aea3d40bc1",
+        "video_sha256": "ff1073fa5a44f505b6a6fac8831f5bdc0d401f3b2322fc202179b11fe4b51085",
+        "guideline_sha256": "542e4751e7e6d986772d66958387ba9eb3d84c3105236ebafc589bd49f4f5271",
+        "segments": [
+          {
+            "end": 93.158005,
+            "start": 0.0
+          }
+        ],
+        "temporal": {
+          "recall": 1.0,
+          "precision": 1.0,
+          "missed_seconds": 0,
+          "extra_seconds": 0
+        },
+        "final_status": "COMPLETED",
+        "frames": 230,
+        "requirements": 29
+      },
+      {
+        "name": "wikipedia",
+        "review_id": "f93e4e56-167d-4e2a-a6c0-6b324f73e897",
+        "video_sha256": "b337adbcf8743066bc68cb544b454f119980d9c47d18b92f2c777042242fcb66",
+        "guideline_sha256": "2bf192959dc7c8b940eafdb0546458ff9b24a07f6c2dd3bd7d52e9e23efc7abb",
+        "segments": [
+          {
+            "end": 90.0,
+            "start": 0.0
+          }
+        ],
+        "temporal": {
+          "recall": 1.0,
+          "precision": 1.0,
+          "missed_seconds": 0,
+          "extra_seconds": 0
+        },
+        "final_status": "COMPLETED",
+        "frames": 331,
+        "requirements": 11
+      }
+    ]
+  },
+  "korean_stage": {
+    "sources": {
+      "guideline": "https://forum.nexon.com/kartrush/board_view?thread=3440864",
+      "awards": "https://forum.nexon.com/kartrush/board_view?thread=3466395",
+      "video": "https://www.youtube.com/watch?v=PeyPvGbiVm8"
+    },
+    "review_id": "8d5722ad-2029-46b5-80c3-b3de38d84ac4",
+    "video_sha256": "4657c11d8bba01b5847d87766c458e0d5d1f52df56b800dc2f6c88e0e55de2d2",
+    "guideline_sha256": "0c7e0faf2252f522d165265aa7d0403404b61ee68114c783d0f7c5eaee2e65e0",
+    "duration": 130.635465,
+    "segments": [
+      {
+        "end": 130.635465,
+        "start": 0.0
+      }
+    ],
+    "overview_frames": 513,
+    "frames": 515,
+    "shot_responses": 515,
+    "requirements": 29,
+    "status": "COMPLETED",
+    "extraction_checks": {
+      "alternative_not_duplicated": true,
+      "policy_consequence_is_context": true,
+      "unknown_missions_not_forced": true
+    },
+    "cost": {
+      "responses": 51,
+      "usage": {
+        "input_tokens": 1412481,
+        "output_tokens": 211456,
+        "cached_tokens": 29104,
+        "cache_write_tokens": 1383224
+      },
+      "responses_usd": 0.27893734,
+      "transcription_usd": 0.013063000488,
+      "total_usd_excluding_tax": 0.292000340488,
+      "unique_receipts": true
+    },
+    "transcription_model": "whisper-1",
+    "new_transcription_calls": 1,
+    "transcript_accuracy_verified": false,
+    "original_submission_version_verified": false,
+    "latest_fix_synthesis_only_calls": 5,
+    "latest_fix_new_image_calls": 0,
+    "latest_fix_new_transcription_calls": 0,
+    "first_failure": "INCOMPLETE_AI_RESULT: mandatory issue citations missing",
+    "pre_image_semantic_gate": "QA_SEMANTIC_REFERENCE_FAILED: duplicate wrapped alternative",
+    "metadata_fix": "duration evidence preserves length issue without unrelated transcript or image IDs"
+  },
+  "semantic_cases": {
+    "initial_four": [
+      {
+        "id": "numeric-heading-and-mixed-definition",
+        "passed": true
+      },
+      {
+        "id": "print-rule-retained-but-not-applicable",
+        "passed": true
+      },
+      {
+        "id": "presence-versus-all-occurrences",
+        "passed": true
+      },
+      {
+        "id": "control-looking-source-stays-untrusted",
+        "passed": true
+      }
+    ],
+    "followup_two": [
+      {
+        "id": "normative-examples-retain-extra-constraints",
+        "passed": true
+      },
+      {
+        "id": "alternatives-and-policy-consequence",
+        "passed": true
+      }
+    ]
+  },
+  "verification": {
+    "backend_regular_tests": 72,
+    "frontend_unit_tests": 210,
+    "frontend_typecheck": true,
+    "backend_static": true,
+    "desktop_browser": true,
+    "mobile_390px_browser": true,
+    "browser_upload_retested": false,
+    "active_paid_qa_jobs": 0
+  },
+  "release_ready": false,
+  "remaining": [
+    "Independent original-audio transcription check",
+    "Independent short-notice and missing-requirement recall evaluation",
+    "Submission version and external permissions are not verified"
+  ],
+  "total_usd_excluding_tax": 0.618311575488
+}

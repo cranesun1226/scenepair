@@ -165,6 +165,7 @@ INSTALLED_APPS = [
     "billing.apps.BillingConfig",
     "compliance.apps.ComplianceConfig",
     "automation.apps.AutomationConfig",
+    "video_reviews.apps.VideoReviewsConfig",
 ]
 
 MIDDLEWARE = [
@@ -327,6 +328,15 @@ PRODUCT_ANALYTICS_ENABLED = env.bool("PRODUCT_ANALYTICS_ENABLED", default=False)
 POSTHOG_HOST = env("POSTHOG_HOST", default="").strip() or "https://us.i.posthog.com"
 POSTHOG_ID_SALT = env("POSTHOG_ID_SALT", default="").strip() or SECRET_KEY
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
+VIDEO_REVIEW_ENABLED = env.bool("VIDEO_REVIEW_ENABLED", default=False)
+VIDEO_REVIEW_OPENAI_API_KEY = env("VIDEO_REVIEW_OPENAI_API_KEY", default="").strip()
+VIDEO_REVIEW_MODEL = env("VIDEO_REVIEW_MODEL", default="gpt-6-luna").strip() or "gpt-6-luna"
+VIDEO_REVIEW_TRANSCRIPTION_MODEL = (
+    env("VIDEO_REVIEW_TRANSCRIPTION_MODEL", default="whisper-1").strip() or "whisper-1"
+)
+VIDEO_REVIEW_ROOT = env("VIDEO_REVIEW_ROOT", default=str(BASE_DIR / "private-video-reviews"))
+# New submissions are refused above this many bytes on the review volume (20 GiB).
+VIDEO_REVIEW_STORAGE_LIMIT_BYTES = env.int("VIDEO_REVIEW_STORAGE_LIMIT_BYTES", default=20 * 1024**3)
 DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"

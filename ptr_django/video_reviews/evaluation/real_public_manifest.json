@@ -1,0 +1,256 @@
+{
+  "date": "2026-10-18",
+  "scope": "public promotional media QA; not original paid-campaign brief pairs",
+  "deployment": false,
+  "original_assets_in_git": false,
+  "sources": [
+    {
+      "id": "firefox",
+      "author": "Mozilla",
+      "title": "Meet Firefox 3.5",
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:Meet_Firefox.ogv",
+      "download": "https://upload.wikimedia.org/wikipedia/commons/4/4f/Meet_Firefox_3.5.ogv",
+      "sha256": "e77e482a6c43fcdf1949c81261f0c4dd8049a41714b35b5a7c97bc7c85c9623a",
+      "conversion": "full-length Ogg to H.264/AAC MP4; no source content removed",
+      "expected_full_visual_status": "VISUAL_COVERAGE_LIMIT",
+      "stt_segments_returned": 29,
+      "word_error_rate": null
+    },
+    {
+      "id": "wikipedia",
+      "author": "Wikimedia Foundation; individual credits on file description page",
+      "title": "WP25 Anthem video",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "page": "https://commons.wikimedia.org/wiki/File:WP25_Anthem_video.webm",
+      "download": "https://upload.wikimedia.org/wikipedia/commons/0/09/WP25_Anthem_video.webm",
+      "sha256": "b337adbcf8743066bc68cb544b454f119980d9c47d18b92f2c777042242fcb66",
+      "conversion": null,
+      "expected_full_visual_status": "VISUAL_COVERAGE_LIMIT",
+      "stt_segments_returned": 27,
+      "word_error_rate": null
+    }
+  ],
+  "guideline": {
+    "page": "https://www-archive.mozilla.org/foundation/identity-guidelines/firefox",
+    "last_modified": "2007-12-10",
+    "author": "Mozilla contributors",
+    "saved_html_sha256": "3b1193cd17f384f7867d4e982f2a9ab9246830f75e4f5440d6ea6e816140baf2",
+    "text_sha256": "542e4751e7e6d986772d66958387ba9eb3d84c3105236ebafc589bd49f4f5271",
+    "scope": "entire main text with headings and captions; diagram images unavailable to TXT input; not proven original campaign brief",
+    "baseline_source_units": 30,
+    "baseline_context_units": 0,
+    "baseline_requirements": 32,
+    "gold": [
+      "solid light/dark background",
+      "shadow must not be excluded",
+      "no parts/color variations/superimposition",
+      "TM",
+      "24px screen minimum with system-icon exception",
+      "3/8 inch print minimum is inapplicable to video",
+      "conditional logo+wordmark arrangements",
+      "MetaBoldLF-Roman font unverified without reference",
+      "registered trademark symbol",
+      "#666666 and RGB 102 102 102",
+      "#D64203 and RGB 214 66 3"
+    ],
+    "expected_context": [
+      "Visual Identity Guidelines: Firefox",
+      "Firefox Logo Usage",
+      "Logo size:",
+      "Colors:",
+      "Common Mistakes",
+      "figure captions"
+    ]
+  },
+  "partial_diagnostic": {
+    "source": "firefox full MP4, full STT retained",
+    "manually_selected_seconds": [
+      85,
+      93.158005
+    ],
+    "review_id": "888b7d3b-dfe1-4d1e-9a51-888e0e3babf5",
+    "frames": 22,
+    "status": "COMPLETED",
+    "model": "gpt-4.1-2025-04-14",
+    "full_video_pass": false,
+    "quality_pass": false,
+    "before_fix_error": "MEDIA_PROCESSING_FAILED",
+    "after_fix": "last visual frame based on video stream duration, not audio/container tail",
+    "observed": "print, exact font/color, rights and disclosure remain uncertain; structural heading requirements remain; broad heading met decisions can conflict with uncertain detailed rules"
+  },
+  "limitations": [
+    "one reviewer",
+    "no independent listening gold transcript",
+    "no real paid sponsor and original campaign brief pair",
+    "no browser upload proof",
+    "full-video planning and report not scored"
+  ],
+  "verification": {
+    "backend_regular_tests": 47,
+    "passed": true,
+    "new_regressions": [
+      "capacity refusal precedes paid transcription",
+      "audio tail does not cause missing final context image"
+    ]
+  },
+  "followup_v12": {
+    "paid_qa_stopped": true,
+    "deployment": false,
+    "actual_model": "gpt-4.1-2025-04-14",
+    "new_stt_calls": 0,
+    "plan_and_report_separate_checkpoints": true,
+    "cases": [
+      {
+        "name": "firefox",
+        "plan_review_id": "180878ef-9dcf-4edb-9b2e-71bd8d9547bd",
+        "report_review_id": "03a967d6-b47c-4766-a919-f275bc592516",
+        "overview_count": 233,
+        "frame_count": 230,
+        "shot_count": 230,
+        "video_sha256": "ff1073fa5a44f505b6a6fac8831f5bdc0d401f3b2322fc202179b11fe4b51085",
+        "guideline_sha256": "542e4751e7e6d986772d66958387ba9eb3d84c3105236ebafc589bd49f4f5271",
+        "plan_segments": [
+          {
+            "start": 0.0,
+            "end": 93.158005
+          }
+        ],
+        "temporal": {
+          "recall": 1.0,
+          "precision": 1.0,
+          "missed_seconds": 0,
+          "extra_seconds": 0
+        },
+        "checks": {
+          "source_matches_plan": true,
+          "all_frames": true,
+          "all_requirements": true,
+          "no_heading_obligations": true,
+          "multi_batch": true,
+          "external_uncertain": true,
+          "ad_recall": true,
+          "ad_precision": true,
+          "critical_bodies_retained": true
+        },
+        "passed": true
+      },
+      {
+        "name": "wikipedia",
+        "plan_review_id": "d42cf67f-dccb-4694-b475-41ede65cefb7",
+        "report_review_id": "dde82b70-526f-4c75-bb9d-42e07246ff87",
+        "overview_count": 329,
+        "frame_count": 331,
+        "shot_count": 331,
+        "video_sha256": "b337adbcf8743066bc68cb544b454f119980d9c47d18b92f2c777042242fcb66",
+        "guideline_sha256": "2bf192959dc7c8b940eafdb0546458ff9b24a07f6c2dd3bd7d52e9e23efc7abb",
+        "plan_segments": [
+          {
+            "start": 0.0,
+            "end": 90.0
+          }
+        ],
+        "temporal": {
+          "recall": 1.0,
+          "precision": 1.0,
+          "missed_seconds": 0,
+          "extra_seconds": 0
+        },
+        "checks": {
+          "source_matches_plan": true,
+          "all_frames": true,
+          "all_requirements": true,
+          "no_heading_obligations": true,
+          "multi_batch": true,
+          "external_uncertain": true,
+          "ad_recall": true,
+          "ad_precision": true,
+          "critical_bodies_retained": true
+        },
+        "passed": true
+      }
+    ],
+    "cost": {
+      "deduplicated_requests": 59,
+      "input_tokens": 2956141,
+      "cached_input_tokens": 19968,
+      "output_tokens": 166088,
+      "estimated_usd_before_tax": 7.211034,
+      "scope": "this followup QA only; not a card settlement or lifetime account total"
+    }
+  },
+  "wikipedia_guideline_followup": {
+    "source": "https://meta.wikimedia.org/wiki/Wikipedia_25/Celebration_toolkit/en",
+    "scope": "logo and font sections only; diagram images omitted; official public campaign toolkit, not original commissioning contract",
+    "html_sha256": "a3ed1da09029acdae8fcd93ba754d76fb9a23ff28d1dc7a8ec0e198764dd6089",
+    "text_sha256": "2bf192959dc7c8b940eafdb0546458ff9b24a07f6c2dd3bd7d52e9e23efc7abb"
+  },
+  "followup_luna": {
+    "date": "2026-10-18",
+    "deployment": false,
+    "model": "gpt-6-luna",
+    "reasoning_effort": "low",
+    "api_calls": 28,
+    "new_stt_calls": 0,
+    "estimate_usd": 0.20300717000000001,
+    "budget_usd": 1,
+    "semantic_quality_passed": false,
+    "details": "docs/video-review-luna-qa.md",
+    "cases": [
+      {
+        "name": "firefox",
+        "review_id": "6ac92155-843f-4bef-a794-043ddb21578d",
+        "video_sha256": "ff1073fa5a44f505b6a6fac8831f5bdc0d401f3b2322fc202179b11fe4b51085",
+        "guideline_sha256": "542e4751e7e6d986772d66958387ba9eb3d84c3105236ebafc589bd49f4f5271",
+        "images": 230,
+        "requirements": 36,
+        "temporal": {
+          "recall": 1.0,
+          "precision": 1.0,
+          "missed_seconds": 0,
+          "extra_seconds": 0
+        },
+        "structural_checks": {
+          "all_frames": true,
+          "all_requirements": true,
+          "no_heading_obligations": true,
+          "multi_batch": true,
+          "external_uncertain": true,
+          "ad_recall": true,
+          "ad_precision": true,
+          "critical_bodies_retained": true,
+          "scope_matches_selected_ranges": true
+        },
+        "structural_passed": true
+      },
+      {
+        "name": "wikipedia",
+        "review_id": "92d32b84-d76d-4b5a-ac5d-c89db6eb918f",
+        "video_sha256": "b337adbcf8743066bc68cb544b454f119980d9c47d18b92f2c777042242fcb66",
+        "guideline_sha256": "2bf192959dc7c8b940eafdb0546458ff9b24a07f6c2dd3bd7d52e9e23efc7abb",
+        "images": 331,
+        "requirements": 16,
+        "temporal": {
+          "recall": 1.0,
+          "precision": 1.0,
+          "missed_seconds": 0,
+          "extra_seconds": 0
+        },
+        "structural_checks": {
+          "all_frames": true,
+          "all_requirements": true,
+          "no_heading_obligations": true,
+          "multi_batch": true,
+          "external_uncertain": true,
+          "ad_recall": true,
+          "ad_precision": true,
+          "critical_bodies_retained": true,
+          "scope_matches_selected_ranges": true
+        },
+        "structural_passed": true
+      }
+    ]
+  }
+}

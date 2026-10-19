@@ -37,6 +37,13 @@ function NavIcon({ tabKey }: { tabKey: string }) {
     "aria-hidden": true,
   } as const;
   switch (tabKey) {
+    case "review":
+      return (
+        <svg {...common}>
+          <path d="m10 2 2.2 5.8L18 10l-5.8 2.2L10 18l-2.2-5.8L2 10l5.8-2.2Z" />
+          <path d="M16 2v4M14 4h4" />
+        </svg>
+      );
     case "home":
       return (
         <svg {...common}>
@@ -329,7 +336,7 @@ export function AppShell({
   const meta = role && navigation ? consoleTabMeta(role, navigation.value) : undefined;
   const searchFocusPending = useRef(false);
   const [contextHost, setContextHost] = useState<HTMLElement | null>(null);
-  const contextRoute = ["home", "workspace", "market", "creators"].includes(
+  const contextRoute = ["home", "workspace", "market", "creators", "review"].includes(
     navigation?.value || "",
   );
 

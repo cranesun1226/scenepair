@@ -13,6 +13,7 @@ export function productQuery(params: EntryParams) {
 
 const TABS = {
   creator: {
+    review: "/console/review",
     home: "/console",
     workspace: "/console/chat",
     market: "/console/discover",
@@ -20,6 +21,7 @@ const TABS = {
     settings: "/settings",
   },
   advertiser: {
+    review: "/console/review",
     workspace: "/console",
     creators: "/console/discover",
     company: "/console/company",

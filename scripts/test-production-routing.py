@@ -114,6 +114,10 @@ synthetic_base() {
 }
 docker() {
     printf 'docker %s\n' "$*" >> "$CASE_ROOT/trace"
+    if [[ "$1" = volume && "$2" = create ]]; then
+        synthetic_fail review_volume && return 42
+        return 0
+    fi
     if [[ "$1" = exec ]]; then
         if [[ "$*" = *'environ.Env().bool'* ]]; then
             synthetic_fail auth_probe && return 42
@@ -238,6 +242,7 @@ quiesce_legacy_writer() { :; }
 deploy transition
 """
         for failed in (
+            "review_volume",
             "nginx -t",
             "release_check preflight",
             "release_check migrated",
@@ -249,8 +254,9 @@ deploy transition
                     result.returncode, 91 if failed == "none" else 42, result.stderr
                 )
                 trace = files["trace"]
-                self.assertEqual(trace.count("gateway nginx -t"), 1)
-                if failed in ("nginx -t", "release_check preflight"):
+                self.assertEqual(trace.count("gateway nginx -t"), 0 if failed == "review_volume" else 1)
+                self.assertEqual(trace.count("docker volume create synthetic-video-reviews"), 1)
+                if failed in ("review_volume", "nginx -t", "release_check preflight"):
                     self.assertNotIn("backup\n", trace)
                     self.assertNotIn("advertiser_schema --migrate-stage", trace)
                 else:

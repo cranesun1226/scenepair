@@ -12,8 +12,15 @@ x-backend: &backend
   build:
     context: ./ptr_django
     target: production
-  env_file: ${DEPLOY_ENV_FILE:?DEPLOY_ENV_FILE이 필요합니다}
-  environment:
+  volumes: [video_review_data:/state/video-reviews]
+  # --env-file은 Compose 치환에만 사용한다. 서버에는 아래 허용한 값만 전달한다.
+  environment: &backend-environment
+    VIDEO_REVIEW_ROOT: /state/video-reviews
+    VIDEO_REVIEW_ENABLED: ${VIDEO_REVIEW_ENABLED:-False}
+    VIDEO_REVIEW_OPENAI_API_KEY: ${VIDEO_REVIEW_OPENAI_API_KEY:-}
+    VIDEO_REVIEW_MODEL: ${VIDEO_REVIEW_MODEL:-gpt-6-luna}
+    VIDEO_REVIEW_TRANSCRIPTION_MODEL: ${VIDEO_REVIEW_TRANSCRIPTION_MODEL:-whisper-1}
+    VIDEO_REVIEW_STORAGE_LIMIT_BYTES: ${VIDEO_REVIEW_STORAGE_LIMIT_BYTES:-21474836480}
     ADVERTISER_RESEARCH_ENABLED: ${ADVERTISER_RESEARCH_ENABLED:-False}
     ADVERTISER_RESEARCH_TOKEN: ${ADVERTISER_RESEARCH_TOKEN:-}
     ADVERTISER_AUTOMATIC_ENABLED: ${ADVERTISER_AUTOMATIC_ENABLED:-false}
@@ -37,11 +44,55 @@ x-backend: &backend
     SLACK_PROPOSAL_CHANNEL_ID: ${SLACK_PROPOSAL_CHANNEL_ID:-}
     DATABASE_URL: postgres://porturun:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD가 필요합니다}@postgres:5432/porturun
     DB_JIT: ${DB_JIT:-False}
+    DB_POOL: ${DB_POOL:-True}
+    DB_POOL_MIN_SIZE: ${DB_POOL_MIN_SIZE:-2}
+    DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-10}
+    DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+    DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
+    DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-30000}
+    DB_CONN_HEALTH_CHECKS: ${DB_CONN_HEALTH_CHECKS:-False}
+    WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
     REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-    # 결제 비밀값은 backend env_file에서만 읽는다. next 빌드 인자로 전달하지 않는다.
+    KAKAO_APP_ID: ${KAKAO_APP_ID:-}
+    KAKAO_REST_API_KEY: ${KAKAO_REST_API_KEY:-}
+    KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+    KAKAO_ADMIN_KEY: ${KAKAO_ADMIN_KEY:-}
+    KAKAO_IDENTITY_HMAC_KEY: ${KAKAO_IDENTITY_HMAC_KEY:-}
+    KAKAO_SIGNUP_TERMS_TAGS: ${KAKAO_SIGNUP_TERMS_TAGS:-}
+    GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    YOUTUBE_TOKEN_ENCRYPTION_KEY: ${YOUTUBE_TOKEN_ENCRYPTION_KEY:-}
+    UNIFIED_AUTH_ENABLED: ${UNIFIED_AUTH_ENABLED:-false}
+    ADVERTISER_AUDIENCE_ENABLED: ${ADVERTISER_AUDIENCE_ENABLED:-false}
+    MATCHING_EMAIL_ENABLED: ${MATCHING_EMAIL_ENABLED:-False}
+    EMAIL_HOST: ${EMAIL_HOST:-}
+    EMAIL_PORT: ${EMAIL_PORT:-587}
+    EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+    EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+    EMAIL_USE_TLS: ${EMAIL_USE_TLS:-True}
+    EMAIL_USE_SSL: ${EMAIL_USE_SSL:-False}
+    DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-noreply@porturun.com}
+    SLACK_NOTIFICATIONS_ENABLED: ${SLACK_NOTIFICATIONS_ENABLED:-False}
+    SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+    SLACK_SIGNUP_CHANNEL_ID: ${SLACK_SIGNUP_CHANNEL_ID:-}
+    SMS_ENABLED: ${SMS_ENABLED:-false}
+    SMS_DAILY_LIMIT: ${SMS_DAILY_LIMIT:-100}
+    SENS_ACCESS_KEY: ${SENS_ACCESS_KEY:-}
+    SENS_SECRET_KEY: ${SENS_SECRET_KEY:-}
+    SENS_SERVICE_ID: ${SENS_SERVICE_ID:-}
+    SENS_SENDER_NUMBER: ${SENS_SENDER_NUMBER:-}
+    MATCHING_MAX_PITCHES_PER_DAY: ${MATCHING_MAX_PITCHES_PER_DAY:-10}
+    DISCOVERY_ACCOUNT_RATE: ${DISCOVERY_ACCOUNT_RATE:-60}
+    DISCOVERY_IP_RATE: ${DISCOVERY_IP_RATE:-240}
+    DISCOVERY_REPEAT_RATE: ${DISCOVERY_REPEAT_RATE:-20}
+    DISCOVERY_TRUSTED_PROXY_CIDRS: ${DISCOVERY_TRUSTED_PROXY_CIDRS:-}
+    # 결제 비밀값은 backend에만 전달한다. next 빌드 인자로 전달하지 않는다.
     ADVERTISER_MONETIZATION_ENABLED: ${ADVERTISER_MONETIZATION_ENABLED:-False}
     PAYMENTS_WRITE_ENABLED: ${PAYMENTS_WRITE_ENABLED:-False}
     PRODUCT_ANALYTICS_ENABLED: ${PRODUCT_ANALYTICS_ENABLED:-False}
+    POSTHOG_PROJECT_API_KEY: ${POSTHOG_PROJECT_API_KEY:-}
+    POSTHOG_HOST: ${POSTHOG_HOST:-}
+    POSTHOG_ID_SALT: ${POSTHOG_ID_SALT:-}
     TOSS_MODE: ${TOSS_MODE:-off}
     TOSS_CLIENT_KEY: ${TOSS_CLIENT_KEY:-}
     TOSS_SECRET_KEY: ${TOSS_SECRET_KEY:-}
@@ -50,6 +101,9 @@ x-backend: &backend
     YOUTUBE_DERIVED_TERMS_ACCEPTED: ${YOUTUBE_DERIVED_TERMS_ACCEPTED:-False}
     YOUTUBE_PAID_SHARING_APPROVED: ${YOUTUBE_PAID_SHARING_APPROVED:-False}
     SENTRY_RELEASE: ${RELEASE_TAG}
+    SENTRY_DSN: ${SENTRY_DSN:-}
+    SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
+    SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-}
     # 프론트 소스맵 업로드 자격 증명은 Django·worker 런타임에서 사용하지 않는다.
     SENTRY_AUTH_TOKEN: ""
   stop_grace_period: 90s
@@ -180,6 +234,10 @@ services:
 
   youtube-worker:
     <<: *backend
+    environment:
+      <<: *backend-environment
+      VIDEO_REVIEW_ENABLED: "False"
+      VIDEO_REVIEW_OPENAI_API_KEY: ""
     command: python manage.py youtube_worker
     profiles: [workers]
 
@@ -187,6 +245,11 @@ services:
     <<: *backend
     command: python manage.py matching_worker
     profiles: [workers]
+    # FFmpeg decodes untrusted video here. Without a cap one 4K review can take the 4 vCPU·8GB
+    # host's CPU, memory or process table from the web tier and database.
+    cpus: 1.5
+    mem_limit: 1536m
+    pids_limit: 192
 
 secrets:
   sentry_auth_token:
@@ -198,6 +261,9 @@ networks:
     name: ${PRODUCTION_NETWORK:?PRODUCTION_NETWORK가 필요합니다}
 
 volumes:
+  video_review_data:
+    external: true
+    name: ${DEPLOY_PROJECT:-porturun-production}-video-reviews
   advertiser_research_data:
     external: true
     name: ${DEPLOY_PROJECT:-porturun-production}-advertiser-research

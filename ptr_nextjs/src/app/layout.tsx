@@ -13,6 +13,7 @@ import "./legal.css";
 import "./context-panel.css";
 import "./home.css";
 import "./channel.css";
+import "./video-review.css";
 
 import { SITE_DESCRIPTION, SITE_NAME_KO, SITE_NAME_LATIN, SITE_ORIGIN } from "@/lib/site";
 import { PerformanceMetrics } from "@/components/performance-metrics";

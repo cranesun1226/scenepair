@@ -23,13 +23,7 @@ hooks:
     @echo "git hooks 경로를 .githooks로 설정했습니다. (main 직접 push 차단)"
 
 env:
-    @if [[ -f .env ]]; then \
-        echo ".env가 이미 존재합니다."; \
-    else \
-        umask 077; \
-        cp .env.example .env; \
-        echo ".env를 생성했습니다."; \
-    fi
+    @python3 scripts/sync-env.py
 
 up *services: env
     {{ compose }} up --detach --build --wait --remove-orphans {{ services }}

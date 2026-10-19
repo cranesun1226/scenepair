@@ -74,6 +74,8 @@ networks:
     name: ${PRODUCTION_NETWORK:-porturun-production_default}
 
 volumes:
+  video_review_data:
+    name: ${DEPLOY_PROJECT:-porturun-production}-video-reviews
   pgdata:
   redisdata:
   caddy_data:

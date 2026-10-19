@@ -14,7 +14,9 @@ just setup
 
 인플루언서 <http://localhost:3000>, 광고주 <http://localhost:3200>, API <http://localhost:8100/api/health/>. `just --list`로 명령을 확인한다.
 
-`just setup`은 기존 값을 보존하며 `.env`·Git hook·개발 서비스를 준비한다. 설정 원본은 [.env.example](.env.example)과 [docker-compose.yml](docker-compose.yml)이다.
+`just setup`은 기존 값을 보존하며 `.env`·Git hook·개발 서비스를 준비한다. `just env`는 [.env.example](.env.example)에 추가된 항목만 채우고 기존 비밀값·활성화 상태는 유지한다. 변경 전 `.env.backup-*` 사본을 권한 600으로 보관한다. 미사용 Sheets·Naver 설정을 정리할 때는 `python3 scripts/sync-env.py --retire-legacy`를 명시한다. 설정 전달 원본은 [docker-compose.yml](docker-compose.yml)이다.
+
+API 키는 용도별로 분리한다. YouTube 연결은 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, 수집은 `YOUTUBE_API_KEY`·`RESEARCH_OPENAI_API_KEY`, 검수는 `VIDEO_REVIEW_OPENAI_API_KEY`를 사용한다. 키를 등록해도 기능은 자동 활성화되지 않는다. 검수의 처리·보관 범위는 [검수 AI 문서](docs/video-review-ai.md)를 따른다. SMS·결제·외부 알림은 필요한 기능만 활성화하며, 프런트에는 공개 설정만 전달한다. 환경값 변경은 `just up <대상 서비스>`로 컨테이너를 재생성해 반영한다.
 
 | 명령 | 용도 |
 | --- | --- |

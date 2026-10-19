@@ -599,6 +599,7 @@ expand() {
     "${base[@]}" up -d --wait postgres redis
     select_slot blue
     scripts/time-step production.build-backend "${release[@]}" build django
+    docker volume create "$DEPLOY_PROJECT-video-reviews" >/dev/null
     backup
     "${release[@]}" run --rm --no-deps django python manage.py advertiser_schema --migrate-stage expansion --check-legacy-empty
     echo '확장 완료: 공개 경로와 실행 중 슬롯은 유지됩니다.'
@@ -637,6 +638,7 @@ deploy() {
     "${release[@]}" config --quiet
     # Django and collector share the production stage with separate image contracts.
     scripts/time-step production.build "${release[@]}" --profile research build django next advertiser-collector
+    docker volume create "$DEPLOY_PROJECT-video-reviews" >/dev/null
     scripts/time-step production.gateway-check "${release[@]}" run --rm --no-deps gateway nginx -t
     scripts/time-step production.preflight "${release[@]}" run --rm --no-deps django python manage.py release_check preflight
     backup
