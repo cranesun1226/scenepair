@@ -17,6 +17,11 @@ class Command(BaseCommand):
         parser.add_argument("--expected-digest")
 
     def handle(self, *args, **options):
+        # 판정 근거가 정규식 목록(ppl_policy)이라 삭제·보존 결정을 자동 적용하지 않는다. 검토 결과만 출력한다.
+        if options["apply"]:
+            raise CommandError(
+                "정규식 기준 정리는 자동 적용하지 않습니다. 검토 출력만 사용하고 LLM 재판정 절차를 따르세요."
+            )
         try:
             actor = get_user_model().objects.get(username=options["actor"])
             result = clean_candidates(

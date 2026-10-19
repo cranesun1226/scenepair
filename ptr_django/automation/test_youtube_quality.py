@@ -7,6 +7,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -247,3 +248,9 @@ class YouTubeQualityTests(TestCase):
             stdout=second,
         )
         self.assertIn("숨길 중복 기업: 0", second.getvalue())
+
+
+class LegacyCleanupGuardTests(TestCase):
+    def test_regex_based_cleanup_refuses_apply(self):
+        with self.assertRaises(CommandError):
+            call_command("clean_unreviewed_ppl", "--actor", "missing", "--apply")
