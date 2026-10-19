@@ -8,6 +8,7 @@
 """
 
 import json
+import re
 import uuid
 from collections import Counter, defaultdict
 
@@ -17,18 +18,16 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from automation.automatic_services import default_job_options, ingest
+from automation.automatic_services import default_job_options, ingest, lock_youtube_names
 from automation.models import AutomaticEvidence, CollectionJob
 from automation.youtube_advertiser_contract import (
     MODEL,
-    PUBLIC_KINDS,
     VERSION,
     name_key,
     names_overlap,
-    relation_hold_reason,
-    validate_video_advertisers,
 )
 from matching.directory_services import require_directory_manager
+from matching.models import AdvertisingCandidate
 
 
 class Command(BaseCommand):
@@ -48,25 +47,36 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         if options["export"]:
+            if options["apply"] or options["judgments"]:
+                raise CommandError("--export는 --apply·--judgments와 함께 쓸 수 없습니다.")
             self.stdout.write(json.dumps(export_payload(), ensure_ascii=False))
             return
         if not options["judgments"]:
             raise CommandError("--export 또는 --judgments 중 하나가 필요합니다.")
-        with open(options["judgments"], encoding="utf-8") as handle:
-            payload = json.load(handle)
+        try:
+            with open(options["judgments"], encoding="utf-8") as handle:
+                payload = json.load(handle)
+        except (OSError, ValueError) as exc:
+            raise CommandError("재판정 결과 파일을 읽을 수 없습니다.") from exc
+        if (
+            not isinstance(payload, dict)
+            or payload.get("model") != MODEL
+            or payload.get("version") != VERSION
+        ):
+            raise CommandError("재판정 모델·계약 버전이 현재 서버와 다릅니다.")
         results = payload.get("results")
         if not isinstance(results, list):
             raise CommandError("재판정 결과 형식을 확인해 주세요.")
-        review = build_review(results)
+        actor = self._actor(options["actor_email"])
+        review = build_review(results, actor)
         self._report(review, options["top"], applied=options["apply"])
         if options["apply"]:
-            actor = self._actor(options["actor_email"])
             counts = apply_review(results, actor)
             self.stdout.write(json.dumps(counts, ensure_ascii=False, sort_keys=True))
 
     def _actor(self, email):
         if not email:
-            raise CommandError("--apply에는 --actor-email이 필요합니다.")
+            raise CommandError("실제 서버 규칙으로 차이를 검토하려면 --actor-email이 필요합니다.")
         user = get_user_model().objects.filter(email__iexact=email).first()
         if user is None:
             raise CommandError("관리자 계정을 찾을 수 없습니다.")
@@ -78,11 +88,11 @@ class Command(BaseCommand):
         for key, count in sorted(review.summary.items()):
             self.stdout.write(f"  {key}: {count}")
         self.stdout.write(f"  제거 예정 기존 근거: {sum(review.removed.values())}")
-        self.stdout.write(f"  새로 공개될 근거: {sum(review.added.values())}")
+        self.stdout.write(f"  새로 활성화될 근거: {sum(review.added.values())}")
         self.stdout.write(f"제거 예정 광고주명 상위 {top}:")
         for name, count in review.removed.most_common(top):
             self.stdout.write(f"  {name}: {count}")
-        self.stdout.write(f"새로 공개될 광고주명 상위 {top}:")
+        self.stdout.write(f"새로 활성화될 광고주명 상위 {top}:")
         for name, count in review.added.most_common(top):
             self.stdout.write(f"  {name}: {count}")
 
@@ -115,44 +125,81 @@ def _current_labels(video_ids):
     labels = defaultdict(dict)
     rows = AutomaticEvidence.objects.filter(
         candidate__video_id__in=list(video_ids), active=True
-    ).values_list("candidate__video_id", "brand__brand")
-    for video_id, brand in rows:
-        labels[video_id].setdefault(name_key(brand), brand)
+    ).values_list("candidate__video_id", "brand__company_id", "brand__brand")
+    for video_id, company_id, brand in rows:
+        labels[video_id][(company_id, name_key(brand))] = brand
     return labels
 
 
-def build_review(results):
-    """쓰기 없이 기존 근거와 재판정 결과의 차이만 계산한다."""
-    review = Review()
-    ok_ids = [r.get("video_id", "") for r in results if r.get("status") == "ok"]
-    current = _current_labels(ok_ids)
+def validate_results(results):
+    if not isinstance(results, list):
+        raise CommandError("재판정 결과는 목록이어야 합니다.")
+    seen = set()
     for result in results:
-        status = result.get("status")
-        review.summary[f"status:{status}"] += 1
-        if status != "ok":
-            continue
-        record, items = result.get("record"), result.get("advertisers")
-        try:
-            validated = validate_video_advertisers(record, items)
-        except (ValueError, TypeError, KeyError):
-            review.summary["invalid_result"] += 1
-            continue
-        judged = {
-            name_key(item["name"]): item["name"]
-            for item in validated
-            if item["kind"] in PUBLIC_KINDS and not relation_hold_reason(record, item)
-        }
-        before = current.get(result["video_id"], {})
-        for key in set(before) - set(judged):
-            review.removed[before[key]] += 1
-        for key in set(judged) - set(before):
-            review.added[judged[key]] += 1
-        review.summary["videos_checked"] += 1
+        if not isinstance(result, dict):
+            raise CommandError("재판정 결과 항목이 올바르지 않습니다.")
+        video_id = result.get("video_id")
+        if (
+            not isinstance(video_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id)
+            or video_id in seen
+        ):
+            raise CommandError("영상 ID가 올바르지 않거나 중복되었습니다.")
+        seen.add(video_id)
+        if result.get("status") not in {"ok", "no_record", "llm_error", "error"}:
+            raise CommandError("재판정 상태가 올바르지 않습니다.")
+        if result["status"] == "ok" and (
+            not isinstance(result.get("record"), dict)
+            or result["record"].get("video_id") != video_id
+            or not isinstance(result.get("advertisers"), list)
+        ):
+            raise CommandError("재판정 원문의 영상 ID·광고주 목록이 올바르지 않습니다.")
+
+
+def build_review(results, actor):
+    """실제 ingest를 트랜잭션 안에서 미리 실행하고 모든 변경을 롤백한다."""
+    validate_results(results)
+    review = Review()
+    video_ids = [r["video_id"] for r in results]
+    for result in results:
+        review.summary[f"status:{result['status']}"] += 1
+    with transaction.atomic():
+        _lock_results(results)
+        current = _current_labels(video_ids)
+        review.summary.update(apply_review(results, actor))
+        after = _current_labels(video_ids)
+        for video_id in video_ids:
+            before, judged = current.get(video_id, {}), after.get(video_id, {})
+            for key in set(before) - set(judged):
+                review.removed[before[key]] += 1
+            for key in set(judged) - set(before):
+                review.added[judged[key]] += 1
+        transaction.set_rollback(True)
     return review
 
 
+def _lock_results(results):
+    # 일괄 미리보기·반영도 일반 ingest와 같은 이름 → 후보 순서로 잠근다.
+    lock_youtube_names(
+        item["name"]
+        for result in results
+        for item in result.get("advertisers", [])
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
+    )
+    list(
+        AdvertisingCandidate.objects.select_for_update()
+        .filter(video_id__in=[result["video_id"] for result in results])
+        .order_by("pk")
+        .values_list("pk", flat=True)
+    )
+
+
+@transaction.atomic
 def apply_review(results, actor):
     """수집기 결과를 ingest로 반영한다. 원문이 없는 겹치는 근거는 보관(비활성)한다."""
+    require_directory_manager(actor)
+    validate_results(results)
+    _lock_results(results)
     counts = Counter()
     # 재판정은 정기 수집 워커가 가져가지 않는 감사용 작업이다. active_key를 비워 정기 작업과 충돌하지 않게 한다.
     job = CollectionJob.objects.create(

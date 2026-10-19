@@ -24,7 +24,7 @@ from .management.commands.rejudge_youtube_advertisers import (
     export_payload,
 )
 from .models import AutomaticEvidence, CollectionJob
-from .youtube_advertiser_contract import VERSION
+from .youtube_advertiser_contract import MODEL, VERSION
 
 
 def body(video_id, *, name, channel_name, kind="PAID", channel_id=None, links=False):
@@ -116,7 +116,7 @@ class RejudgeTests(TestCase):
                 "diagnostics": {},
             }
         ]
-        review = build_review(results)
+        review = build_review(results, self.operator)
         self.assertEqual(review.removed["브랜드A"], 1)
         self.assertEqual(sum(review.added.values()), 0)
         self.assertEqual(list(AutomaticEvidence.objects.values_list("pk", "active")), before)
@@ -167,7 +167,9 @@ class RejudgeTests(TestCase):
         viewer = get_user_model().objects.create_user(username="plain", email="plain@example.test")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "results.json"
-            path.write_text(json.dumps({"results": []}), encoding="utf-8")
+            path.write_text(
+                json.dumps({"model": MODEL, "version": VERSION, "results": []}), encoding="utf-8"
+            )
             with self.assertRaises((PermissionDenied, CommandError)):
                 call_command(
                     "rejudge_youtube_advertisers",
@@ -183,3 +185,32 @@ class RejudgeTests(TestCase):
         out = io.StringIO()
         call_command("rejudge_youtube_advertisers", "--export", stdout=out)
         self.assertEqual(json.loads(out.getvalue())["video_ids"], ["OVERLAP0001"])
+
+    def test_preview_includes_no_record_archives_and_rolls_back_audit_job(self):
+        results = [{"video_id": "OVERLAP0001", "status": "no_record"}]
+        jobs_before = CollectionJob.objects.count()
+        review = build_review(results, self.operator)
+        self.assertEqual(review.removed["브랜드A"], 1)
+        self.assertTrue(AutomaticEvidence.objects.get(candidate__video_id="OVERLAP0001").active)
+        self.assertEqual(CollectionJob.objects.count(), jobs_before)
+        self.assertEqual(apply_review(results, self.operator)["archived_relations"], 1)
+
+    def test_preview_respects_newer_snapshot_and_server_rejections(self):
+        result = body("OVERLAP0001", name="브랜드A", channel_name="브랜드A리뷰", kind="SELF_PROMO")[
+            "result"
+        ]
+        result.update(status="ok", video_id="OVERLAP0001")
+        result["record"]["fetched_at"] = "2020-01-01T00:00:00+00:00"
+        review = build_review([result], self.operator)
+        self.assertEqual(review.summary["rejected_by_server"], 1)
+        self.assertEqual(sum(review.removed.values()), 0)
+
+    def test_mismatched_and_duplicate_ids_fail_before_any_changes(self):
+        result = body("OVERLAP0001", name="브랜드A", channel_name="브랜드A리뷰")["result"]
+        result.update(status="ok", video_id="UNRELATED01")
+        jobs_before = CollectionJob.objects.count()
+        for results in ([result], [{"video_id": "OVERLAP0001", "status": "no_record"}] * 2, [None]):
+            with self.assertRaises(CommandError):
+                apply_review(results, self.operator)
+        self.assertEqual(CollectionJob.objects.count(), jobs_before)
+        self.assertEqual(AutomaticEvidence.objects.filter(active=True).count(), 2)

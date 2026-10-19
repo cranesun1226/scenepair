@@ -2,13 +2,14 @@
 
 import re
 import uuid
+from collections import Counter, defaultdict
 from datetime import timedelta
 from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import F, Func, Q, Value
 from django.db.models.functions import Lower
 from django.utils import timezone
@@ -62,8 +63,19 @@ def source_identity_profiles(prefix=""):
 
 
 def youtube_brand_key():
-    """DB 쪽 광고주명 키. 런타임 조회와 정리 명령이 같은 식을 쓴다(소문자·공백 제거)."""
-    return Func(Lower("name"), Value(r"\s+"), Value(""), Value("g"), function="regexp_replace")
+    """Python name_key와 같은 NFKC·소문자·공백 정규화(PostgreSQL UTF-8)."""
+    normalized = Func("name", function="normalize", template="%(function)s(%(expressions)s, NFKC)")
+    spaces = r"[\s" + "\x1c-\x1f\x85" + "]+"
+    return Func(Lower(normalized), Value(spaces), Value(""), Value("g"), function="regexp_replace")
+
+
+def lock_youtube_names(names):
+    """행 생성 전에도 같은 이름의 수집·정리를 직렬화한다. 호출자는 트랜잭션을 소유한다."""
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            for brand_key in sorted({name_key(name) for name in names}):
+                lock_key = int(fingerprint(["youtube-brand", brand_key])[:15], 16)
+                cursor.execute("SELECT pg_advisory_xact_lock(%s)", [lock_key])
 
 
 def youtube_canonical_company(name):
@@ -79,7 +91,7 @@ def youtube_canonical_company(name):
     )
 
 
-def _source_identity(name, links, channel_id, taken=frozenset(), by_name=True):
+def _source_identity(name, links, channel_id, taken=frozenset(), by_name=True, strict_scope=False):
     """Resolve current or reviewed source profiles without guessing a company."""
     identity_key = observed_identity(name, links, channel_id)
     entry = (
@@ -106,7 +118,7 @@ def _source_identity(name, links, channel_id, taken=frozenset(), by_name=True):
         )
         for link in links
     ]
-    if entry is None:
+    if entry is None and not strict_scope:
         matches = set(
             AutomaticIdentityAnchor.objects.filter(
                 source_identity_profiles("company__"), key__in=[key for key, _ in anchors]
@@ -137,7 +149,7 @@ def _source_identity(name, links, channel_id, taken=frozenset(), by_name=True):
         if len(matches) == 1:
             entry = CompanyDirectoryEntry.objects.select_for_update().get(pk=next(iter(matches)))
             identity_key = entry.observed_identity_key
-    if entry is None or entry.origin == "YOUTUBE":
+    if by_name and (entry is None or entry.origin == "YOUTUBE"):
         # 같은 광고주명의 영상 기업은 한 기업으로 모은다. 채널·링크가 달라도 새 중복 기업을 만들지 않는다.
         canonical = youtube_canonical_company(name)
         # 같은 수집 실행에서 이미 이 기업에 붙은 근거는 같은 영상의 다른 범위 광고주로 보고 분리한다.
@@ -162,7 +174,6 @@ def enabled():
     return settings.ADVERTISER_AUTOMATIC_ENABLED
 
 
-@transaction.atomic
 def default_job_options():
     """정기 자동 작업과 재판정 작업이 같은 판정 옵션을 쓰도록 한 곳에서 만든다."""
     return {
@@ -178,6 +189,7 @@ def default_job_options():
     }
 
 
+@transaction.atomic
 def schedule_if_due():
     if not enabled():
         return
@@ -196,7 +208,12 @@ def schedule_if_due():
         return
     require_manager(actor)
     # 부분 수집은 같은 체크포인트로 재개하며 새 영상 구간은 worker가 우선 추가한다.
-    prior = CollectionJob.objects.filter(kind="automatic").order_by("-created_at").first()
+    prior = (
+        CollectionJob.objects.filter(kind="automatic")
+        .exclude(reason="self_channel_rejudge")
+        .order_by("-created_at")
+        .first()
+    )
     # 수동 중지는 운영자가 명시적으로 재개할 때까지 유지한다.
     # 프로세스 교체는 finish에서 같은 작업을 QUEUED로 인계한다.
     if prior and prior.status == "STOPPED":
@@ -341,6 +358,8 @@ def ingest(job, body):
         )
     except (ValueError, TypeError, KeyError, AttributeError):
         raise ValidationError("광고주 이름·홍보 원문·안내 링크가 일치하지 않습니다.") from None
+    # 아직 행이 없는 같은 이름도 병렬 접수에서 하나만 생성한다. 다중 광고주는 일정한 순서로 잠근다.
+    lock_youtube_names(item["name"] for item in advertisers)
     if not valid_video(record) and advertisers:
         raise ValidationError("유효하지 않은 영상에 광고주를 연결할 수 없습니다.")
     reason = payload.get("reason", "")
@@ -426,6 +445,9 @@ def ingest(job, body):
     prior_evidence = list(
         AutomaticEvidence.objects.filter(candidate=candidate).select_related("brand")
     )
+    prior_name_companies = defaultdict(set)
+    for previous in prior_evidence:
+        prior_name_companies[name_key(previous.brand.brand)].add(previous.brand.company_id)
     scoped_partial = (
         old and partial and eligible and candidate.status != AdvertisingCandidate.Status.IGNORED
     )
@@ -442,6 +464,17 @@ def ingest(job, body):
                 entry = resolved_identities[lookup_key]
                 if entry:
                     resolved_names.setdefault(canonical(name), set()).add(entry.pk)
+                # 정리 명령으로 옮긴 근거는 옛 기업 키 대신 보존된 원래 링크 범위로 찾는다.
+                for previous in prior_evidence:
+                    if (
+                        canonical(name)
+                        in {canonical(n) for n in [previous.brand.brand, *previous.promoted_names]}
+                        and observed_identity(name, previous.source_links, record["channel_id"])
+                        == lookup_key
+                    ):
+                        resolved_names.setdefault(canonical(name), set()).add(
+                            previous.brand.company_id
+                        )
     for previous in prior_evidence:
         shared_names = accounted_names.intersection(
             canonical(name) for name in [previous.brand.brand, *previous.promoted_names]
@@ -490,12 +523,9 @@ def ingest(job, body):
         )
     stale.exclude(evidence_id__in=preserved).update(active=False)
     completed, observed = 0, []
-    # 한 영상의 광고주 항목끼리는 이름이 같아도 합치지 않는다. 이미 이 영상에 붙은 기업을 미리 잠근다.
-    taken = set(
-        AutomaticEvidence.objects.filter(candidate=candidate).values_list(
-            "brand__company_id", flat=True
-        )
-    )
+    # 이번 결과에서 이미 사용한 기업만 제외한다. 이전 근거까지 제외하면 통합 후 재수집이 역행한다.
+    taken = set()
+    name_counts = Counter(name_key(item["name"]) for item in advertisers)
     for item in advertisers:
         if not eligible:
             observed.append(
@@ -511,7 +541,7 @@ def ingest(job, body):
             continue
         hold = relation_hold_reason(record, item)
         if hold:
-            # 자체 채널·부정형 없는 자체 운영·무효 이름은 모델 판정과 무관하게 공개하지 않는다.
+            # 채널명 완전 일치·무효 이름은 모델 판정과 무관하게 보류한다.
             observed.append({**item, "state": "HELD", "reason": hold})
             continue
         if (
@@ -529,7 +559,13 @@ def ingest(job, body):
             )
             continue
         identity = _source_identity(
-            item["name"], item["links"], record["channel_id"], frozenset(taken)
+            item["name"],
+            item["links"],
+            record["channel_id"],
+            frozenset(taken),
+            by_name=name_counts[name_key(item["name"])] == 1
+            and len(prior_name_companies[name_key(item["name"])]) <= 1,
+            strict_scope=name_counts[name_key(item["name"])] > 1,
         )
         entry, identity_key = identity["entry"], identity["identity_key"]
         anchors = identity["anchors"]

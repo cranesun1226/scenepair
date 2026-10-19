@@ -9,8 +9,9 @@ from collections import Counter, defaultdict
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 
-from automation.automatic_services import youtube_brand_key
+from automation.automatic_services import lock_youtube_names, youtube_brand_key
 from automation.models import AutomaticBrand, AutomaticEvidence
 from automation.youtube_advertiser_contract import (
     invalid_brand_name,
@@ -110,6 +111,7 @@ def build_plan():
         for row in CompanyDirectoryEntry.objects.filter(
             origin="YOUTUBE", observed_identity_key__isnull=False
         )
+        .order_by("pk")
         .annotate(brand_key=youtube_brand_key())
         .values(
             "pk",
@@ -134,7 +136,9 @@ def build_plan():
         if brand["identity_key"] == company["observed_identity_key"]:
             canonical_brand[brand["company_id"]] = brand
     rows = list(
-        AutomaticEvidence.objects.filter(active=True, brand__company__origin="YOUTUBE").values_list(
+        AutomaticEvidence.objects.filter(active=True, brand__company__origin="YOUTUBE")
+        .order_by("pk")
+        .values_list(
             "pk",
             "brand_id",
             "brand__brand",
@@ -142,11 +146,12 @@ def build_plan():
             "candidate_id",
             "candidate__channel_name",
             "excerpt",
+            "evidence__research_context__pk",
         )
     )
     owner = {}
     active_by_company = defaultdict(list)
-    for pk, brand_id, brand_name, company_id, candidate_id, channel_name, excerpt in rows:
+    for pk, brand_id, brand_name, company_id, candidate_id, channel_name, excerpt, review in rows:
         owner[pk] = company_id
         reason = None
         if invalid_brand_name(brand_name):
@@ -156,7 +161,7 @@ def build_plan():
         elif names_overlap(brand_name, channel_name):
             # 자체 채널 여부는 모델이 판정해야 한다. 여기서는 재판정 대상만 센다.
             plan.review_candidates += 1
-        if reason:
+        if reason and review is None:
             plan.deactivate[pk] = reason
             plan.deactivate_reasons[reason] += 1
         else:
@@ -164,9 +169,16 @@ def build_plan():
 
     manual_entries = set(
         CompanyAdvertisingEvidence.objects.filter(
-            entry__origin="YOUTUBE", automatic_context__isnull=True
+            Q(automatic_context__isnull=True) | Q(research_context__isnull=False),
+            entry__origin="YOUTUBE",
         ).values_list("entry_id", flat=True)
     )
+    # 비활성 근거도 (candidate, brand) 고유 제약과 기존 영상 범위에 참여한다.
+    candidates_by_company = defaultdict(list)
+    for company_id, candidate_id in AutomaticEvidence.objects.filter(
+        brand__company_id__in=companies
+    ).values_list("brand__company_id", "candidate_id"):
+        candidates_by_company[company_id].append(candidate_id)
     by_key = defaultdict(list)
     for pk, row in companies.items():
         by_key[row["brand_key"]].append(pk)
@@ -185,7 +197,7 @@ def build_plan():
         if base is None:
             plan.skipped["기준 기업에 대표 브랜드 없음"] += len(dupes)
             continue
-        seen = {candidate_id for _, candidate_id in active_by_company[canonical]}
+        seen = set(candidates_by_company[canonical])
         group = {"canonical": canonical, "brand": base["pk"], "dupes": [], "expiry": None}
         expires, verified = base["expires_at"], base["verified_at"]
         for dupe in dupes:
@@ -198,14 +210,15 @@ def build_plan():
             if dupe in manual_entries:
                 plan.skipped["수동 근거가 있는 중복 기업"] += 1
                 continue
+            candidate_ids = candidates_by_company[dupe]
+            if seen.intersection(candidate_ids) or len(candidate_ids) != len(set(candidate_ids)):
+                plan.skipped["같은 영상의 별도 광고주 범위"] += 1
+                continue
+            seen.update(candidate_ids)
             moves, retires = [], []
             for pk, candidate_id in active_by_company[dupe]:
-                if candidate_id in seen:
-                    retires.append(pk)
-                else:
-                    seen.add(candidate_id)
-                    moves.append(pk)
-                    moved_to[pk] = canonical
+                moves.append(pk)
+                moved_to[pk] = canonical
             for brand in brands_by_company[dupe]:
                 expires = max(expires, brand["expires_at"])
                 verified = max(verified, brand["verified_at"])
@@ -230,7 +243,11 @@ def build_plan():
     plan.zombies = [
         pk
         for pk, row in companies.items()
-        if row["status"] == "PUBLISHED" and pk not in merged_dupes and after[pk] == 0
+        if row["status"] == "PUBLISHED"
+        and pk not in merged_dupes
+        and pk not in manual_entries
+        and row["linked_business_id"] is None
+        and after[pk] == 0
     ]
     plan.public_after = sum(
         1
@@ -240,7 +257,24 @@ def build_plan():
     return plan
 
 
+@transaction.atomic
 def apply_plan(plan, actor):
+    require_directory_manager(actor)
+    companies = CompanyDirectoryEntry.objects.filter(
+        origin="YOUTUBE", observed_identity_key__isnull=False
+    )
+    lock_youtube_names(companies.values_list("name", flat=True))
+    list(companies.select_for_update().order_by("pk").values_list("pk", flat=True))
+    # 보고한 계획 뒤 원문·검수·공개 상태가 바뀌었으면 일부만 적용하지 않고 새 검토를 요구한다.
+    current = build_plan()
+    if (
+        current.deactivate != plan.deactivate
+        or current.groupsets != plan.groupsets
+        or current.zombies != plan.zombies
+    ):
+        raise CommandError(
+            "검토 뒤 광고주 상태가 바뀌었습니다. 수집기를 정지하고 계획을 다시 확인하세요."
+        )
     for pk in plan.deactivate:
         _deactivate(pk)
     for group in plan.groupsets:

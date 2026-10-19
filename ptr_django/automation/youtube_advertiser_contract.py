@@ -2,6 +2,7 @@
 
 import ipaddress
 import re
+import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .automatic_contract import canonical, clean_keywords, fingerprint, relation_source
@@ -525,7 +526,7 @@ def identity_anchor(name, scope):
 
 def name_key(value):
     """대소문자·NFKC·공백만 정규화한 광고주명 키. 의미상 같은 법인은 추정하지 않는다."""
-    return re.sub(r"\s+", "", canonical(value))
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value).lower())
 
 
 def invalid_brand_name(name):

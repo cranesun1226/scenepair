@@ -66,6 +66,31 @@ API 원문·댓글·자동 판정·발췌·이름·링크와 외부 복사본은
 
 구현 계약은 [automatic_contract.py](automatic_contract.py), 판정은 [automatic_llm.py](collector/automatic_llm.py), 공개는 [automatic_services.py](automatic_services.py), 실행은 [server_worker.py](collector/server_worker.py)에 있다. 버전·호출 한도·응답 schema·재시도 수치는 코드에서 확인한다.
 
+## 기존 YouTube 광고주 통합과 자체 채널 재판정
+
+두 정리 명령은 기본 실행에서 변경을 저장하지 않는다. 운영 반영은 별도 데이터 작업이다. 먼저 Admin에서 수집을 중지하고 기존 작업·체크포인트·호출 원장을 보존한 상태에서 계획을 검토한다. `remediate_youtube_advertisers`는 같은 정규화 이름을 최초 기업으로 통합하되, 같은 영상의 별도 광고주 범위·가입 연결·수동/사람 검수 근거는 보호한다. 적용 중 오류나 계획 변경이 발생하면 전체 변경을 롤백한다. 정규식 기반 `clean_unreviewed_ppl --apply`는 지원하지 않는다.
+
+서버 관리 환경에서 실행한다. `<관리자 이메일>`은 기업 관리 권한이 있는 계정이다.
+
+```sh
+python manage.py remediate_youtube_advertisers
+python manage.py remediate_youtube_advertisers --apply --actor-email '<관리자 이메일>'
+python manage.py rejudge_youtube_advertisers --export > /보존경로/ids.json
+```
+
+내보낸 목록을 수집기 환경으로 전달한 뒤 아래 실행기로 현재 보존된 설명·제작자 댓글을 재판정한다. 실제 유료 호출이며 기존 `RESEARCH_OPENAI_API_KEY`와 `RESEARCH_LLM_APPROVED=true` 설정을 사용한다. SQLite는 읽기 전용으로 열고 기존 run·Batch·호출 원장을 수정하지 않는다. 출력 파일은 새 경로여야 하며, 호출 전에 소유자 전용 권한으로 확보한다. 완료 결과를 순차 저장하고, 요청 전후의 비밀값 없는 호출 기록은 `<출력 경로>.calls.jsonl`에 즉시 기록한다. 중단된 불완전 JSON은 서버에서 거부하므로 원본 결과와 호출 기록을 보존해 복구 검토한다. 원문을 포함한 목록·결과 사본도 원래 조회 시각부터 30일 보존 정책에 맞춰 정리한다.
+
+```sh
+python -m automation.collector.rejudge --ids /보존경로/ids.json --output /보존경로/results.json --workers 4 --max-calls 5000
+```
+
+결과를 서버 관리 환경으로 전달한 뒤 같은 관리자 계정으로 미리보기와 적용을 실행한다. 미리보기는 실제 `ingest` 경로를 트랜잭션 안에서 실행한 뒤 전부 롤백하므로 쓰기 가능한 DB 연결이 필요하다. 서버 거부·더 최신인 원문·부분 분석 보존·원문 없는 근거 보관도 실제 규칙대로 계산한다. 출력은 활성 근거의 차이이며, 실제 공개 여부에는 공개 설정·기업 상태·만료 규칙이 추가로 적용된다. 적용도 전체 트랜잭션으로 처리하며 감사 작업은 정기 수집기가 가져가지 않는다. 원문이 없으면 겹치는 자동 근거만 비활성화하고 사람이 검수한 근거는 보존한다. 댓글 캐시가 없거나 부분 실패면 미확인 댓글을 삭제된 것으로 취급하지 않는다.
+
+```sh
+python manage.py rejudge_youtube_advertisers --judgments /보존경로/results.json --actor-email '<관리자 이메일>'
+python manage.py rejudge_youtube_advertisers --judgments /보존경로/results.json --actor-email '<관리자 이메일>' --apply
+```
+
 ## 검증
 
 `just check-automation`은 합성 원문·모의 API를 사용하며 실제 수집·GPT 호출·Sheets 기록을 하지 않는다. 모델 품질은 단위 검사와 별도로 정답·동결 출력 또는 실제 호출을 비교한다.
