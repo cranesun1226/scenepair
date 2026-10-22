@@ -37,6 +37,7 @@ import { HomeVideoFilters } from "./home-video-filters";
 import { hasHomeVideoFilters, readHomeVideoFilters } from "@/lib/home-video-params";
 import { usePanelPerformance } from "./use-panel-performance";
 import { useHomeLoadPerformance } from "./use-home-load-performance";
+import { useBetaPreview } from "./beta-context";
 
 type Props = {
   csrf: string;
@@ -91,6 +92,7 @@ export function CreatorHome({
   onConfigureChannel,
   onConnectChannel,
 }: Props) {
+  const beta = useBetaPreview();
   const [batchSize, setBatchSize] = useState(advertiserPageSize);
   const [visibleCount, setVisibleCount] = useState(advertiserPageSize);
   useEffect(() => {
@@ -655,9 +657,13 @@ export function CreatorHome({
                 </>
               ) : (
                 <>
-                  <p>YouTube 채널을 연결하면 광고주에게 제안할 수 있어요.</p>
+                  <p>
+                    {beta
+                      ? "채널 연결과 광고 제안은 준비 중이에요."
+                      : "YouTube 채널을 연결하면 광고주에게 제안할 수 있어요."}
+                  </p>
                   <button type="button" className="button quiet" onClick={onConnectChannel}>
-                    YouTube 채널 연결
+                    {beta ? "채널 연결 · 준비 중" : "YouTube 채널 연결"}
                   </button>
                 </>
               )}

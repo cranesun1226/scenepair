@@ -25,6 +25,7 @@ from matching.services import log
 from .admin_security import REASONS, require_admin_session, revoke_sessions
 from .models import (
     AdminAuditEvent,
+    BetaSubscription,
     ConsoleTicket,
     EmailIdentity,
     EntryAttempt,
@@ -38,6 +39,19 @@ from .services import apply_kakao_unlink, invalidate_sessions, withdraw_user
 
 User = get_user_model()
 admin.site.unregister(User)
+
+
+@admin.register(BetaSubscription)
+class BetaSubscriptionAdmin(ReadOnlyAdmin):
+    list_display = ("masked_email", "created_at", "expires_at")
+    fields = ("email", "consent_version", "created_at", "expires_at")
+    readonly_fields = fields
+    search_fields = ("email",)
+
+    @admin.display(description="알림 이메일")
+    def masked_email(self, obj):
+        local, _, domain = obj.email.partition("@")
+        return f"{local[:1]}***@{domain}"
 
 
 @admin.register(EmailIdentity)

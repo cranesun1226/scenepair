@@ -147,8 +147,9 @@ def withdraw_privacy(user):
 @transaction.atomic
 def purge_expired(now=None):
     now = now or timezone.now()
-    from accounts.models import ConsoleTicket, EntryAttempt, EntryLimit
+    from accounts.models import BetaSubscription, ConsoleTicket, EntryAttempt, EntryLimit
 
+    BetaSubscription.objects.filter(expires_at__lte=now).delete()
     EntryAttempt.objects.filter(expires_at__lte=now).delete()
     ConsoleTicket.objects.filter(expires_at__lte=now).delete()
     EntryLimit.objects.filter(window_at__lte=now - timedelta(days=2)).delete()

@@ -94,6 +94,8 @@ export function identityChannel(channels: Channel[]): Channel | undefined {
 }
 
 export const MESSAGES: Record<string, string> = {
+  BETA_FEATURE_UNAVAILABLE:
+    "공개 베타에서는 이 기능을 준비 중이에요. 새로고침하면 로그인 없이 둘러볼 수 있어요.",
   LEGAL_REQUIRED: "가입 전 이용약관과 만 14세 이상 확인을 완료해 주세요.",
   BUSINESS_NOT_READY: "사업자·상품 승인 확인을 진행 중입니다.",
   KAKAO_NOT_CONFIGURED: "카카오 로그인 설정을 준비하고 있습니다.",

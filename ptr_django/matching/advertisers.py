@@ -31,7 +31,7 @@ from creators.models import Channel, CreatorProfile
 from creators.views import body, require_verified_creator
 
 from .advertiser_services import approved_business, deliver_to_member, expire_pending
-from .api import surface_api
+from .api import discovery_user, exclude_own_business, surface_api
 from .discovery import open_offer_q, parse_page
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry, MatchOffer, OperationLog
 from .services import channel_participating, log
@@ -387,6 +387,8 @@ def advertiser_data(entry, side="creator"):
 
 
 def mine_for(user, entries, channel_id=None):
+    if user is None:
+        return {}
     query = (
         MatchOffer.objects.filter(open_offer_q(), advertiser__in=entries, channel__user=user)
         .only("advertiser_id", "channel_id", "status", "expires_at")
@@ -428,10 +430,10 @@ def ppl_statistics(entry_ids):
     }
 
 
-@surface_api("creator")
+@surface_api("creator", public_beta=True)
 @require_GET
 def list_view(request):
-    require_verified_creator(request.user)
+    user = discovery_user(request)
     limit, offset = parse_page(request.GET)
     from .search import advertiser_search_ranks, match_reasons, search_terms, top_keywords
 
@@ -440,23 +442,21 @@ def list_view(request):
     if ordering not in {"recent", "ppl", "videos"}:
         raise ValidationError("정렬 조건을 확인해 주세요.")
     ranks = advertiser_search_ranks(keyword, compact) if keyword else {}
-    query = visible_advertisers(entry_ids=ranks if keyword else None).exclude(
-        linked_business__user=request.user
-    )
-    if request.GET.get("hide_contacted") in {"1", "true"}:
+    query = exclude_own_business(visible_advertisers(entry_ids=ranks if keyword else None), user)
+    if user is not None and request.GET.get("hide_contacted") in {"1", "true"}:
         from .inquiries import active_q
         from .models import InquiryThread
 
         query = query.exclude(
             Exists(
                 MatchOffer.objects.filter(
-                    open_offer_q(), advertiser=OuterRef("pk"), channel__user=request.user
+                    open_offer_q(), advertiser=OuterRef("pk"), channel__user=user
                 )
             )
         ).exclude(
             Exists(
                 InquiryThread.objects.filter(
-                    active_q(), advertiser=OuterRef("pk"), channel__user=request.user
+                    active_q(), advertiser=OuterRef("pk"), channel__user=user
                 )
             )
         )
@@ -491,8 +491,8 @@ def list_view(request):
     page_ids = ids[offset : offset + limit]
     selected = {
         entry.pk: entry
-        for entry in visible_advertisers(summary=True, entry_ids=page_ids).exclude(
-            linked_business__user=request.user
+        for entry in exclude_own_business(
+            visible_advertisers(summary=True, entry_ids=page_ids), user
         )
     }
     entries = [selected[pk] for pk in page_ids if pk in selected]
@@ -504,12 +504,12 @@ def list_view(request):
         entry.last_ppl_checked_on = stats.get("checked")
     keywords = top_keywords([entry.pk for entry in entries]) if entries else {}
     reasons = match_reasons(entries, keyword, compact) if keyword and entries else {}
-    mine = mine_for(request.user, entries, request.GET.get("channel_id"))
+    mine = mine_for(user, entries, request.GET.get("channel_id"))
     from .inquiries import directory_contacts
 
     contacts = (
         directory_contacts(request, "creator", advertiser_ids=[entry.pk for entry in entries])
-        if entries
+        if entries and user is not None
         else {}
     )
     return JsonResponse(
@@ -531,20 +531,22 @@ def list_view(request):
     )
 
 
-@surface_api("creator")
+@surface_api("creator", public_beta=True)
 @require_GET
 def detail_view(request, advertiser_id):
-    require_verified_creator(request.user)
-    entry = (
-        visible_advertisers(entry_ids=[advertiser_id])
-        .exclude(linked_business__user=request.user)
-        .get(pk=advertiser_id)
+    user = discovery_user(request)
+    entry = exclude_own_business(visible_advertisers(entry_ids=[advertiser_id]), user).get(
+        pk=advertiser_id
     )
-    mine = mine_for(request.user, [entry], request.GET.get("channel_id"))
+    mine = mine_for(user, [entry], request.GET.get("channel_id"))
     from .inquiries import directory_contacts
 
     # 목록 밖에서 연 상세(홈·이전 링크)도 진행 중인 대화를 알아야 새 제안을 중복으로 열지 않는다.
-    contacts = directory_contacts(request, "creator", advertiser_ids=[entry.pk])
+    contacts = (
+        directory_contacts(request, "creator", advertiser_ids=[entry.pk])
+        if user is not None
+        else {}
+    )
     return JsonResponse(
         {
             "advertiser": {
@@ -557,12 +559,13 @@ def detail_view(request, advertiser_id):
 
 
 def logo_view(side):
-    @surface_api(side, cache_control="private, no-cache")
+    @surface_api(side, cache_control="private, no-cache", public_beta=side == "creator")
     @require_GET
     def view(request, advertiser_id):
         from .views import require_console_access
 
-        require_console_access(request.user, side)
+        if side != "creator" or not settings.PUBLIC_BETA_ENABLED:
+            require_console_access(request.user, side)
         # 로고 재검증은 공개 권한만 확인한다. 상세 이력·원문·기업 프로필을
         # 매 이미지 요청마다 로딩하지 않고, 304에는 이미지 본문도 읽지 않는다.
         entry = (

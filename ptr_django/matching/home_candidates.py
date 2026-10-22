@@ -9,6 +9,7 @@ from automation.models import AutomaticEvidenceCategory
 from automation.ppl_categories import CLASSIFICATION_VERSION
 
 from .advertisers import visible_advertisers
+from .api import exclude_own_business
 from .models import CompanyAdvertisingEvidence
 from .ppl import CanonicalVideoId, canonical_evidence
 
@@ -16,7 +17,7 @@ CANDIDATE_TTL = 15
 
 
 def candidate_key(user):
-    return f"matching:home-feed-candidates:v2:{user.pk}"
+    return f"matching:home-feed-candidates:v2:{user.pk if user is not None else 'public'}"
 
 
 def remember_candidates(user, groups, metadata):
@@ -49,9 +50,9 @@ def current_video_groups(user, video_ids, *, category=""):
     )
     if not candidates:
         return []
-    entries = visible_advertisers(
-        summary=True, entry_ids={entry_id for _, entry_id in candidates}
-    ).exclude(linked_business__user=user)
+    entries = exclude_own_business(
+        visible_advertisers(summary=True, entry_ids={entry_id for _, entry_id in candidates}), user
+    )
     groups = defaultdict(list)
     selected = (
         feed_evidence(entries)

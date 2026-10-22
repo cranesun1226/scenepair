@@ -4,6 +4,8 @@ import { needsSignupCompletion, signupCompletionUrl } from "@/lib/signup-routing
 import { SURFACE_URLS } from "@/lib/surface";
 import { productTabPath, productQuery, type EntryParams } from "@/lib/product-routing";
 import { productSession } from "./session";
+import { publicBetaEnabled } from "@/lib/public-beta";
+import { BetaWorkspace } from "@/components/beta-workspace";
 
 export async function CreatorWorkspace({
   params,
@@ -14,9 +16,16 @@ export async function CreatorWorkspace({
   tab?: string;
   connecting?: boolean;
 }) {
-  const me = await productSession();
   // 홈 이전의 대화 링크(`/console?thread=`)는 채팅으로 연다.
   const resolved = params.tab || (tab === "home" && params.thread ? "workspace" : tab);
+  if (publicBetaEnabled())
+    return (
+      <BetaWorkspace
+        initialTab={connecting ? "channel" : resolved}
+        initialSearch={productQuery(params)}
+      />
+    );
+  const me = await productSession();
   if (resolved === "market" && params.show === "videos") {
     const search = new URLSearchParams();
     if (params.q) search.set("home_q", params.q);

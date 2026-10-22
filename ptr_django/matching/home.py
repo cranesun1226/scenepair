@@ -14,7 +14,6 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET
 
 from automation.ppl_categories import CLASSIFICATION_VERSION, PREFIX, classify_relation
-from creators.views import require_verified_creator
 
 from .advertisers import (
     evidence_data,
@@ -23,7 +22,7 @@ from .advertisers import (
     visible_advertisers,
     visible_ppl_q,
 )
-from .api import surface_api
+from .api import discovery_user, exclude_own_business, surface_api
 from .home_market import category_counts, market_data, ranking_page, topic_match_q
 from .models import CompanyAdvertisingEvidence, CompanyDirectoryEntry
 from .ppl import canonical_evidence, current_video_page_ids, video_membership_plan, video_page_plan
@@ -48,8 +47,9 @@ def visible_briefs(user, entry_ids):
     """집계에서 선택한 기업도 이름·로고를 읽을 때 현재 공개/자기 계정 정책을 확인한다."""
     return {
         entry.pk: advertiser_brief(entry)
-        for entry in visible_advertisers(summary=True, entry_ids=entry_ids)
-        .exclude(linked_business__user=user)
+        for entry in exclude_own_business(
+            visible_advertisers(summary=True, entry_ids=entry_ids), user
+        )
         .prefetch_related(None)
         .select_related(None)
         .select_related("logo")
@@ -322,39 +322,39 @@ def home_data(user, section=""):
     }
 
 
-@surface_api("creator")
+@surface_api("creator", public_beta=True)
 @require_GET
 def home_view(request):
-    require_verified_creator(request.user)
-    return JsonResponse(home_data(request.user, request.GET.get("section", "")))
+    user = discovery_user(request)
+    return JsonResponse(home_data(user, request.GET.get("section", "")))
 
 
-@surface_api("creator")
+@surface_api("creator", public_beta=True)
 @require_GET
 def home_topics_view(request):
-    require_verified_creator(request.user)
-    return JsonResponse(home_data(request.user, "topics"))
+    user = discovery_user(request)
+    return JsonResponse(home_data(user, "topics"))
 
 
-@surface_api("creator")
+@surface_api("creator", public_beta=True)
 @require_GET
 def home_rankings_view(request):
     from .discovery import parse_page
     from .home_cache import shared_discovery
     from .home_market import public_rankings
 
-    require_verified_creator(request.user)
+    user = discovery_user(request)
     sort = request.GET.get("sort", "channels")
     if sort not in {"channels", "videos"}:
         raise ValidationError("광고주 순위 기준을 확인해 주세요.")
     _, offset = parse_page(request.GET)
 
     def compute():
-        evidence = feed_evidence(home_entries(request.user))
-        return ranking_page(evidence, user=request.user, sort=sort, offset=offset, hydrate=False)
+        evidence = feed_evidence(home_entries(user))
+        return ranking_page(evidence, user=user, sort=sort, offset=offset, hydrate=False)
 
-    data = shared_discovery(request.user, "rankings", {"sort": sort, "offset": offset}, compute)
-    return JsonResponse({**data, "items": public_rankings(data["items"], request.user)})
+    data = shared_discovery(user, "rankings", {"sort": sort, "offset": offset}, compute)
+    return JsonResponse({**data, "items": public_rankings(data["items"], user)})
 
 
 def hydrate_ranking_rows(rows, briefs):
@@ -368,7 +368,7 @@ def hydrate_ranking_rows(rows, briefs):
     ]
 
 
-@surface_api("creator")
+@surface_api("creator", public_beta=True)
 @require_GET
 def video_search_view(request):
     """키워드·제품·브랜드·채널로 찾은 PPL. 분야 선택은 집계와 같은 광고 관계 분류다."""
@@ -377,14 +377,14 @@ def video_search_view(request):
     from .home_candidates import current_video_groups
     from .home_video_filters import publication_window, video_filters
 
-    require_verified_creator(request.user)
+    user = discovery_user(request)
     limit, offset = parse_page(request.GET)
     term, compact = search_terms(request.GET.get("q", ""))
     topic = request.GET.get("topic", "")[:120]
     ordering, days = video_filters(request.GET)
 
     def compute():
-        evidence = canonical_evidence(feed_evidence(home_entries(request.user)))
+        evidence = canonical_evidence(feed_evidence(home_entries(user)))
         matches = {}
         if term:
             matches["search_match"] = (
@@ -399,7 +399,7 @@ def video_search_view(request):
         )
 
     plan = shared_discovery(
-        request.user,
+        user,
         "videos",
         {"q": term, "topic": topic, "days": days},
         compute,
@@ -408,7 +408,7 @@ def video_search_view(request):
         return JsonResponse({"total": plan["total"]})
     video_ids = current_video_page_ids(plan, offset=offset, limit=limit, ordering=ordering)
     category = topic[len(PREFIX) :] if topic.startswith(PREFIX) else ""
-    groups = current_video_groups(request.user, video_ids, category=category)
+    groups = current_video_groups(user, video_ids, category=category)
     return JsonResponse(
         {
             "videos": [video_item(items, category) for items in groups],

@@ -148,10 +148,14 @@ def shared_discovery(user, kind, parameters, compute):
     preserves availability; an uncached fallback cannot overwrite the owner.
     """
     revision, deadline = catalog_revision(kind, parameters)
-    excluded = list(
-        CompanyDirectoryEntry.objects.filter(linked_business__user=user)
-        .order_by("pk")
-        .values_list("pk", flat=True)
+    excluded = (
+        list(
+            CompanyDirectoryEntry.objects.filter(linked_business__user=user)
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+        if user is not None
+        else []
     )
     identity = json.dumps(
         [revision, CLASSIFICATION_VERSION, excluded, kind, parameters], default=str
