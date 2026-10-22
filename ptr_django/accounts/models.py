@@ -7,6 +7,17 @@ from django.db import models
 from django.utils import timezone
 
 
+class BetaSubscription(models.Model):
+    email = models.EmailField("알림 이메일", max_length=254, unique=True)
+    consent_version = models.CharField("동의 문구 버전", max_length=20)
+    created_at = models.DateTimeField("신청 시각", default=timezone.now)
+    expires_at = models.DateTimeField("보관 종료", db_index=True)
+
+    class Meta:
+        verbose_name = "베타 출시 알림 신청"
+        verbose_name_plural = "베타 출시 알림 신청"
+
+
 class KakaoIdentity(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, verbose_name="회원", on_delete=models.CASCADE

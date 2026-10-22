@@ -1,6 +1,7 @@
 "use client";
 
 import { ConsolePageHeader } from "./console-page-header";
+import { useBetaPreview } from "./beta-context";
 
 import { useEffect, useRef, useState } from "react";
 import { useDiscoveryData } from "./use-discovery-data";
@@ -74,6 +75,7 @@ export function CompanyList({
   onConnectChannel,
   onConfigureChannel,
 }: Props) {
+  const beta = useBetaPreview();
   const [filters, setFilters] = useState<AdvertiserFilters>(() =>
     readAdvertiserParams(
       new URLSearchParams(typeof window === "undefined" ? "" : window.location.search),
@@ -263,6 +265,10 @@ export function CompanyList({
     });
   }
   function act(company: Advertiser) {
+    if (beta) {
+      beta("proposal");
+      return;
+    }
     if (company.contact_thread) open(`${company.contact_thread.kind}:${company.contact_thread.id}`);
     else propose(company);
   }

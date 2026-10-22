@@ -68,7 +68,7 @@ def main():
     evidence = Path(tempfile.mkdtemp(prefix="porturun-e2e-metrics-", dir="/tmp"))
     (evidence / "empty.env").touch(mode=0o600)
     env = check_environment(
-        (*PORTS, "PLAYWRIGHT_BROWSERS_PATH", "E2E_NEXT_COMMAND", "QA_UNIFIED_AUTH")
+        (*PORTS, "PLAYWRIGHT_BROWSERS_PATH", "E2E_NEXT_COMMAND", "QA_UNIFIED_AUTH", "QA_PUBLIC_BETA")
     )
     env.update(
         PORTURUN_E2E_SANITIZED="1",
@@ -84,6 +84,7 @@ def main():
         {
             "shards": shards,
             "unified_auth": env.get("QA_UNIFIED_AUTH") == "True",
+            "public_beta": env.get("QA_PUBLIC_BETA") == "True",
             "selection_sha256": hashlib.sha256(
                 json.dumps(sys.argv[1:]).encode()
             ).hexdigest(),

@@ -177,6 +177,7 @@ MIDDLEWARE = [
     "matching.middleware.SurfaceCsrfMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "accounts.beta.PublicBetaMiddleware",
     "accounts.signup.SignupGateMiddleware",
     "accounts.admin_security.AdminSecurityMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -383,3 +384,4 @@ SENS_SERVICE_ID = env("SENS_SERVICE_ID", default="")
 SENS_SENDER_NUMBER = env("SENS_SENDER_NUMBER", default="")
 
 UNIFIED_AUTH_ENABLED = env.bool("UNIFIED_AUTH_ENABLED", default=False)
+PUBLIC_BETA_ENABLED = env.bool("PUBLIC_BETA_ENABLED", default=False)

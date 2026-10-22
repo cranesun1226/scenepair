@@ -1,8 +1,9 @@
 from django.urls import path
 
-from . import entry, views
+from . import beta, entry, views
 
 urlpatterns = [
+    path("beta/interest/", beta.interest),
     path("entry/me/", entry.me),
     path("entry/email/start/", entry.email_start),
     path("entry/email/password/", entry.create_password),

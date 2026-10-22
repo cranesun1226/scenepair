@@ -115,6 +115,8 @@ function NavIcon({ tabKey }: { tabKey: string }) {
 }
 
 type AppChrome = {
+  preview?: boolean;
+  onNotify?: () => void;
   role: ConsoleRole;
   userName: string;
   identityName?: string;
@@ -336,9 +338,9 @@ export function AppShell({
   const meta = role && navigation ? consoleTabMeta(role, navigation.value) : undefined;
   const searchFocusPending = useRef(false);
   const [contextHost, setContextHost] = useState<HTMLElement | null>(null);
-  const contextRoute = ["home", "workspace", "market", "creators", "review"].includes(
-    navigation?.value || "",
-  );
+  const contextRoute = (
+    chrome?.preview ? ["home", "market"] : ["home", "workspace", "market", "creators", "review"]
+  ).includes(navigation?.value || "");
 
   function focusChatSearch() {
     searchFocusPending.current = true;
@@ -565,6 +567,9 @@ export function AppShell({
                       >
                         <NavIcon tabKey={item.key} />
                         <span>{item.label}</span>
+                        {chrome.preview && !["home", "market"].includes(item.key) ? (
+                          <span className="beta-nav-label">준비 중</span>
+                        ) : null}
                       </button>
                     );
                   })}
@@ -573,19 +578,29 @@ export function AppShell({
             </nav>
           ) : null}
           {panel ? <div className="console-panel-scroll">{panel}</div> : null}
-          <AccountMenu
-            chrome={interactive ? chrome : { ...chrome, ready: false }}
-            navigation={navigation}
-            menuOpen={menuOpen}
-            onMenuOpenChange={setMenuOpen}
-            onMenuTriggerDetail={(detail, edge = "first") => {
-              menuViaKeyboard.current = isKeyboardActivation(detail) ? edge : null;
-            }}
-            accountRef={accountRef}
-            accountMenuRef={accountMenuRef}
-            accountButtonRef={accountButtonRef}
-            onSelect={select}
-          />
+          {chrome.preview ? (
+            <div className="beta-sidebar-footer">
+              <span>공개 베타 · 둘러보는 중</span>
+              <button type="button" className="button quiet" onClick={chrome.onNotify}>
+                출시 알림 받기
+              </button>
+              <a href="/privacy">개인정보처리방침</a>
+            </div>
+          ) : (
+            <AccountMenu
+              chrome={interactive ? chrome : { ...chrome, ready: false }}
+              navigation={navigation}
+              menuOpen={menuOpen}
+              onMenuOpenChange={setMenuOpen}
+              onMenuTriggerDetail={(detail, edge = "first") => {
+                menuViaKeyboard.current = isKeyboardActivation(detail) ? edge : null;
+              }}
+              accountRef={accountRef}
+              accountMenuRef={accountMenuRef}
+              accountButtonRef={accountButtonRef}
+              onSelect={select}
+            />
+          )}
         </aside>
         {sidebarOpen ? (
           <button

@@ -18,6 +18,7 @@ services:
       CSRF_TRUSTED_ORIGINS: http://localhost:${QA_SITE_PORT:-3300},http://localhost:${QA_BUSINESS_PORT:-3320}
       SMS_ENABLED: "False"
       UNIFIED_AUTH_ENABLED: ${QA_UNIFIED_AUTH:-False}
+      PUBLIC_BETA_ENABLED: ${QA_PUBLIC_BETA:-False}
       SENS_ACCESS_KEY: ""
       SENS_SECRET_KEY: ""
       KAKAO_REST_API_KEY: ""
@@ -43,6 +44,7 @@ services:
       start_interval: 1s
     environment:
       UNIFIED_AUTH_ENABLED: ${QA_UNIFIED_AUTH:-False}
+      PUBLIC_BETA_ENABLED: ${QA_PUBLIC_BETA:-False}
       NEXT_PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
       PUBLIC_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}
       INFLUENCER_SITE_URL: http://localhost:${QA_SITE_PORT:-3300}

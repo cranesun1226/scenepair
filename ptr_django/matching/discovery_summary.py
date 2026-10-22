@@ -19,9 +19,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET
 
 from automation.ppl_categories import CLASSIFICATION_VERSION
-from creators.views import require_verified_creator
 
-from .api import surface_api
+from .api import discovery_user, surface_api
 from .models import CompanyDirectoryEntry, DiscoverySummary
 
 MAX_AGE = timedelta(minutes=5)
@@ -32,8 +31,12 @@ def summary_key(excluded):
 
 
 def read_summary(user):
-    excluded = CompanyDirectoryEntry.objects.filter(linked_business__user=user).values_list(
-        "pk", flat=True
+    excluded = (
+        CompanyDirectoryEntry.objects.filter(linked_business__user=user).values_list(
+            "pk", flat=True
+        )
+        if user is not None
+        else []
     )
     now = timezone.now()
     row = DiscoverySummary.objects.filter(
@@ -105,9 +108,9 @@ def refresh_summaries(*, force=False):
             cursor.execute("SELECT pg_advisory_unlock(70414001)")
 
 
-@surface_api("creator")
+@surface_api("creator", public_beta=True)
 @require_GET
 def summary_view(request):
-    require_verified_creator(request.user)
+    user = discovery_user(request)
     # Missing/expired snapshots are explicit; do not substitute a misleading 0.
-    return JsonResponse({"summary": read_summary(request.user)})
+    return JsonResponse({"summary": read_summary(user)})

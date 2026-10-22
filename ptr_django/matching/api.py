@@ -16,7 +16,20 @@ from creators.views import VerificationRequired, error
 from .models import BusinessAccount
 
 
-def surface_api(side, authenticated=True, cache_control="private, no-store"):
+def discovery_user(request):
+    if settings.PUBLIC_BETA_ENABLED:
+        return None
+    from creators.views import require_verified_creator
+
+    require_verified_creator(request.user)
+    return request.user
+
+
+def exclude_own_business(query, user):
+    return query.exclude(linked_business__user=user) if user is not None else query
+
+
+def surface_api(side, authenticated=True, cache_control="private, no-store", public_beta=False):
     def decorator(view):
         @wraps(view)
         def wrapped(request, *args, **kwargs):
@@ -26,10 +39,17 @@ def surface_api(side, authenticated=True, cache_control="private, no-store"):
             if not host_matches_surface(request.get_host(), expected):
                 return error("WRONG_SURFACE", 404)
             model = BusinessAccount if side == "business" else CreatorProfile
-            if authenticated and (
-                not request.user.is_authenticated
-                or not request.user.is_active
-                or not model.objects.filter(user=request.user).exists()
+            preview = (
+                public_beta and settings.PUBLIC_BETA_ENABLED and request.method in {"GET", "HEAD"}
+            )
+            if (
+                authenticated
+                and not preview
+                and (
+                    not request.user.is_authenticated
+                    or not request.user.is_active
+                    or not model.objects.filter(user=request.user).exists()
+                )
             ):
                 return error("LOGIN_REQUIRED", 401)
             try:

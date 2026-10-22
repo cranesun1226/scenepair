@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { productForSurface, productPagePath, type Product } from "./product-routing";
 import { unifiedAuthEnabled } from "./auth-config";
+import { betaEntryTarget, publicBetaEnabled } from "./public-beta";
 import { legacyPublicRedirectStatus } from "./seo";
 
 import { fetchUpstreamSession } from "./upstream-session";
@@ -42,7 +43,9 @@ export async function productProxy(request: NextRequest, product?: Product) {
   )
     return new NextResponse("페이지를 찾을 수 없습니다.", { status: 404 });
   const path =
-    !product && resolvedProduct && (unifiedAuthEnabled() || request.nextUrl.pathname !== "/")
+    !product &&
+    resolvedProduct &&
+    (publicBetaEnabled() || unifiedAuthEnabled() || request.nextUrl.pathname !== "/")
       ? productPagePath(resolvedProduct, request.nextUrl.pathname)
       : null;
   const next = () => {
@@ -68,6 +71,33 @@ export async function productProxy(request: NextRequest, product?: Product) {
     return response;
   }
   const pathname = request.nextUrl.pathname;
+  if (publicBetaEnabled()) {
+    const target = betaEntryTarget(pathname);
+    const appPath =
+      pathname === "/" || pathname.startsWith("/console") || pathname === "/settings" || target;
+    if (resolvedProduct === "advertiser" && appPath) {
+      const publicTarget =
+        pathname === "/"
+          ? "/"
+          : pathname === "/console/discover"
+            ? "/console/discover"
+            : target || "/console/chat";
+      const response = NextResponse.redirect(new URL(publicTarget, SURFACE_URLS.influencer));
+      response.headers.set("Cache-Control", "private, no-store");
+      response.headers.set("Referrer-Policy", "no-referrer");
+      return response;
+    }
+    if (target) {
+      const response = NextResponse.redirect(new URL(target, request.url));
+      response.headers.set("Cache-Control", "private, no-store");
+      response.headers.set("Referrer-Policy", "no-referrer");
+      return response;
+    }
+    // Public preview does not depend on OAuth/session availability or transfer user data.
+    const response = next();
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
   if (
     !["/", "/connect", "/signup/complete", "/login", "/signup", "/settings"].includes(pathname) &&
     !pathname.startsWith("/console") &&

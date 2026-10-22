@@ -6,6 +6,7 @@ import type { Advertiser, AdvertisingEvidence } from "@/lib/matching-api";
 import { safeExternalUrl, youtubeThumbnail } from "@/lib/external-links";
 import { directoryExternalOpened } from "@/lib/directory-analytics";
 import { AdvertiserSourceLinks } from "./advertiser-source-links";
+import { useBetaPreview } from "./beta-context";
 
 export function EvidenceThumbnail({
   item,
@@ -50,6 +51,7 @@ export function AdvertiserDetail({
   backLabel?: string;
 }) {
   const website = safeExternalUrl(company.website);
+  const beta = useBetaPreview();
 
   return (
     <div className="advertiser-detail">
@@ -87,8 +89,17 @@ export function AdvertiserDetail({
       </div>
       <AdvertiserHistory key={company.id} evidence={company.evidence} />
       <div className="advertiser-detail-actions">
-        <button type="button" className="button primary" disabled={disabled} onClick={onAct}>
-          {company.contact_thread ? "대화 이어가기" : "이 광고주에게 제안하기"}
+        <button
+          type="button"
+          className="button primary"
+          disabled={!beta && disabled}
+          onClick={beta ? () => beta("proposal") : onAct}
+        >
+          {beta
+            ? "제안하기 · 준비 중"
+            : company.contact_thread
+              ? "대화 이어가기"
+              : "이 광고주에게 제안하기"}
         </button>
         <button type="button" className="button quiet" onClick={onBack}>
           {backLabel}
