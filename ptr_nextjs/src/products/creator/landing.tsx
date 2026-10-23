@@ -70,7 +70,7 @@ export function CreatorLanding({ notice, beta = false }: { notice?: string; beta
               steps: [
                 ["광고주 탐색", "PPL 사례로 브랜드를 찾아요"],
                 ["영상 검수", "가이드라인과 영상을 확인해요"],
-                ["협업 준비", "채팅·채널 기능은 준비 중이에요"],
+                ["출시 알림", "채팅·채널 기능이 열리면 알려드려요"],
               ],
               stepsNext: "로그인 없이 시작해 보세요",
               final: { ...content.final, cta: "둘러보기" },

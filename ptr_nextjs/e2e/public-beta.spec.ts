@@ -27,8 +27,9 @@ test("visitor browses real public videos and advertisers without authentication 
   await expect(page.getByText("인플루언서 · BETA")).toBeVisible();
   await expect(page.getByRole("button", { name: /카카오|구글|Google/ })).toHaveCount(0);
   await page.locator("#start").getByRole("link", { name: "둘러보기" }).click();
-  await expect(page.locator(".beta-console-banner")).toHaveCount(0);
-  await expect(page.getByText("출시 알림 받기", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".beta-console-banner")).toContainText("공개 베타");
+  await expect(page.locator(".beta-console-banner").getByRole("button")).toHaveCount(0);
+  await expect(page.locator(".beta-sidebar-footer").getByRole("button")).toHaveCount(0);
   await expect(page.locator(".home-card").first()).toBeVisible();
   await navigate(page, "탐색");
   await expect(page.getByRole("heading", { name: "광고주 탐색", exact: true })).toBeVisible();
@@ -38,8 +39,7 @@ test("visitor browses real public videos and advertisers without authentication 
   await expect(page.getByRole("button", { name: "제안하기 · 준비 중", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "제안하기 · 준비 중", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "베타 기능 안내", exact: true });
-  await expect(dialog.getByRole("heading", { name: /준비 중이에요/ })).toBeVisible();
-  await expect(dialog.getByRole("form")).toHaveCount(0);
+  await expect(dialog.getByRole("form", { name: "출시 알림 신청" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: "제안하기 · 준비 중", exact: true })).toBeVisible();
@@ -63,8 +63,7 @@ test("private navigation and saved URLs always show beta gates", async ({ page, 
     "/console?tab=workspace&thread=old",
   ]) {
     await page.goto(origin + path);
-    await expect(page.locator(".beta-feature")).toBeVisible();
-    await expect(page.getByRole("form", { name: "출시 알림 신청" })).toHaveCount(0);
+    await expect(page.getByRole("form", { name: "출시 알림 신청" })).toBeVisible();
     await expect(page.getByRole("button", { name: /카카오 로그인|YouTube 채널 연결/ })).toHaveCount(
       0,
     );
@@ -77,6 +76,36 @@ test("private navigation and saved URLs always show beta gates", async ({ page, 
     expect(response.status()).toBe(403);
     expect((await response.json()).error).toBe("BETA_FEATURE_UNAVAILABLE");
   }
+});
+
+test("email signup needs no checkbox, persists once, and safely retries a storage failure", async ({
+  page,
+}, info) => {
+  await page.goto(`${origin}/settings`);
+  const form = page.getByRole("form", { name: "출시 알림 신청" });
+  const email = `public-beta-${info.project.name}@example.com`;
+  await form.getByLabel("알림 받을 이메일", { exact: true }).fill(email);
+  await expect(form.getByRole("checkbox")).toHaveCount(0);
+  let fail = true;
+  await page.route("**/api/beta/interest/", async (route) => {
+    if (route.request().method() === "POST" && fail) {
+      fail = false;
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "BETA_UNAVAILABLE" }),
+      });
+    } else await route.continue();
+  });
+  await form.getByRole("button", { name: "출시 알림 받기", exact: true }).click();
+  await expect(form.getByRole("alert")).toContainText("신청 완료를 확인하지 못했어요");
+  await expect(form.getByLabel("알림 받을 이메일", { exact: true })).toHaveValue(email);
+  await form.getByRole("button", { name: "출시 알림 받기", exact: true }).click();
+  await expect(page.getByText("알림 신청이 완료됐어요", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "다른 이메일 등록" }).click();
+  await form.getByLabel("알림 받을 이메일", { exact: true }).fill(email.toUpperCase());
+  await form.getByRole("button", { name: "출시 알림 받기", exact: true }).click();
+  await expect(page.getByText("알림 신청이 완료됐어요", { exact: true })).toBeVisible();
 });
 
 test("public discovery recovers from load errors and supports empty searches", async ({ page }) => {
