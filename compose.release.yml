@@ -8,6 +8,7 @@ x-runtime: &runtime
 
 x-backend: &backend
   <<: *runtime
+  cpu_shares: 4096
   image: porturun-django:${RELEASE_TAG:?RELEASE_TAG가 필요합니다}
   build:
     context: ./ptr_django
@@ -113,6 +114,7 @@ x-backend: &backend
 services:
   advertiser-collector:
     <<: *runtime
+    cpu_shares: 256
     image: porturun-advertiser:${RELEASE_TAG}
     # 수집기는 Django production 이미지를 별도 태깅한다. 슬롯·rollback 검사는 이 이름을 확인한다.
     build: {context: ./ptr_django, target: production}
@@ -163,6 +165,7 @@ services:
 
   next:
     <<: *runtime
+    cpu_shares: 4096
     image: porturun-next:${RELEASE_TAG:?RELEASE_TAG가 필요합니다}-${DEPLOY_SLOT:?DEPLOY_SLOT이 필요합니다}
     build:
       context: ./ptr_nextjs
@@ -238,6 +241,7 @@ services:
 
   youtube-worker:
     <<: *backend
+    cpu_shares: 256
     environment:
       <<: *backend-environment
       VIDEO_REVIEW_ENABLED: "False"
@@ -247,6 +251,7 @@ services:
 
   matching-worker:
     <<: *backend
+    cpu_shares: 256
     command: python manage.py matching_worker
     profiles: [workers]
     # FFmpeg decodes untrusted video here. Without a cap one 4K review can take the 4 vCPU·8GB

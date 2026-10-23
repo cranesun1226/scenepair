@@ -2,6 +2,7 @@
 services:
   postgres:
     image: postgres:17
+    cpu_shares: 8192
     restart: unless-stopped
     init: true
     # 쿼리별 통계를 pg_stat_statements로 모은다. 파라미터는 정규화되어 기록된다.

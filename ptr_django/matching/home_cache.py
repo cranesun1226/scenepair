@@ -23,8 +23,10 @@ from .discovery_lease import DiscoveryLease
 from .models import CompanyDirectoryEntry
 
 CACHE_SECONDS = 300
-LEASE_SECONDS = 10
-COALESCE_SECONDS = 12.0
+# A valid cold computation can exceed ten seconds on a throttled 2-vCPU host.
+# Keep ownership long enough to publish it; waiters still have a bounded fallback.
+LEASE_SECONDS = 60
+COALESCE_SECONDS = 30.0
 POLL_SECONDS = 0.05
 # Clock boundaries used by public eligibility, metadata and channel counts.
 # Ordinary changes are recorded by migration 0061; only misses scan these dates.
