@@ -16,6 +16,70 @@ from .models import BusinessAccount, CompanyDirectoryEntry, DiscoverySummary
 class DiscoverySummaryTests(TransactionTestCase):
     setUp = home_tests.HomeTests.setUp
     company = home_tests.HomeTests.company
+    observed_company = home_tests.HomeTests.observed_company
+
+    def test_projection_matches_live_counts_for_ready_pending_and_owned_relations(self):
+        from automation.models import AutomaticBrand, AutomaticEvidence
+
+        from .home import feed_evidence, home_entries
+        from .home_market import category_counts
+
+        _, automatic = self.observed_company()
+        automatic.product = "선크림"
+        automatic.keywords = ["선크림"]
+        automatic.excerpt = "영상에서 나온 이름 선크림 광고"
+        automatic.save()
+        other, (evidence,) = self.company("다른 기업", [("OBSERVE0001", "제작자", self.today)])
+        evidence.candidate = automatic.candidate
+        evidence.save(update_fields=["candidate"])
+        brand = AutomaticBrand.objects.create(
+            company=other,
+            identity_key="summary-overlap",
+            brand=other.name,
+            verified_at=automatic.verified_at,
+            expires_at=automatic.expires_at,
+        )
+        AutomaticEvidence.objects.create(
+            evidence=evidence,
+            candidate=automatic.candidate,
+            brand=brand,
+            product="세럼",
+            excerpt="세럼 광고",
+            verified_at=automatic.verified_at,
+            expires_at=automatic.expires_at,
+        )
+        # A previous-slot bulk write leaves one relation requiring classification.
+        AutomaticEvidence.objects.filter(pk=automatic.pk).update(product="선 크림")
+        business = BusinessAccount.objects.create(user=self.user, name="내 기업")
+        CompanyDirectoryEntry.objects.filter(pk=other.pk).update(linked_business=business)
+        refresh_summaries(force=True)
+        for user in (None, self.user):
+            snapshot = read_summary(user)
+            expected = home_data(user, "analysis")["market"]
+            self.assertEqual(
+                snapshot["market"],
+                {key: expected[key] for key in ("videos", "channels", "advertisers")},
+            )
+            self.assertEqual(
+                snapshot["categories"], category_counts(feed_evidence(home_entries(user)))
+            )
+            beauty = next(row for row in snapshot["categories"] if row["id"] == "beauty")
+            self.assertEqual((beauty["videos"], beauty["channels"]), (1, 1))
+
+    def test_cached_directory_ids_recheck_visibility_and_invalidate_on_publication(self):
+        from .models import CompanyAdvertisingEvidence
+
+        first, _ = self.company("첫 기업", [("SUMMARY0001", "채널", self.today)])
+        path = "/api/matching/advertisers/"
+        self.assertEqual(self.client.get(path, {"counts_only": "1"}).json()["total"], 1)
+        self.assertEqual(self.client.get(path).json()["total"], 1)
+        CompanyDirectoryEntry.objects.filter(pk=first.pk).update(status="HIDDEN")
+        self.assertEqual(self.client.get(path).json()["advertisers"], [])
+        second, _ = self.company("새 기업", [("SUMMARY0002", "채널", self.today)])
+        self.assertEqual(self.client.get(path).json()["advertisers"][0]["id"], str(second.pk))
+        CompanyAdvertisingEvidence.objects.filter(entry=second).delete()
+        # A manually published directory entry remains eligible without a video.
+        self.assertEqual(self.client.get(path, {"counts_only": "1"}).json()["total"], 1)
 
     def test_snapshot_matches_current_market_and_directory_without_card_loading(self):
         self.company("첫 브랜드", [("SUMMARY0001", "채널", self.today)])
