@@ -22,7 +22,7 @@ from automation.ppl_categories import CLASSIFICATION_VERSION
 from .discovery_lease import DiscoveryLease
 from .models import CompanyDirectoryEntry
 
-CACHE_SECONDS = 30
+CACHE_SECONDS = 300
 LEASE_SECONDS = 10
 COALESCE_SECONDS = 12.0
 POLL_SECONDS = 0.05
@@ -150,8 +150,8 @@ def cached_catalog_deadline(revision, deadline):
     """Share only a timestamp across viewers/filters, never extend its lifetime.
 
     Meaningful expiry changes update the revision. Harmless renewals excluded
-    by the DB triggers cannot introduce a boundary within the 30-second window.
-    An elapsed boundary or a clock rewind must be scanned again.
+    by the DB triggers only extend eligibility: the original exact boundary is
+    still conservative. An elapsed boundary or clock rewind must be scanned again.
     """
     key = "matching:discovery-deadline:v1:" + hashlib.sha256(revision.encode()).hexdigest()
 

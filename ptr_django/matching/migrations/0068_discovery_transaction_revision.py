@@ -46,7 +46,7 @@ DELETE FROM matching_discoveryrevision WHERE key='transaction-generation';
 
 
 class Migration(migrations.Migration):
-    dependencies = [("matching", "0067_chat_session_merge")]
+    dependencies = [("matching", "0066_link_existing_chat_sessions")]
     operations = [
         migrations.CreateModel(
             name="DiscoveryTransactionRevision",
