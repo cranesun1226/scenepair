@@ -193,6 +193,17 @@ class CollectionBatch(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["job", "key"], name="research_batch_once")]
+        indexes = [
+            models.Index(
+                fields=["-received_at"],
+                condition=(
+                    models.Q(counts__newly_public_videos__gt=0)
+                    | models.Q(counts__updated_public_videos__gt=0)
+                    | models.Q(counts__videos__gt=0)
+                ),
+                name="collection_public_receipt_time",
+            )
+        ]
         default_permissions = ("view",)
 
 
