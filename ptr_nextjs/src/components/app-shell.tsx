@@ -116,7 +116,6 @@ function NavIcon({ tabKey }: { tabKey: string }) {
 
 type AppChrome = {
   preview?: boolean;
-  onNotify?: () => void;
   role: ConsoleRole;
   userName: string;
   identityName?: string;
@@ -582,10 +581,6 @@ export function AppShell({
           {panel ? <div className="console-panel-scroll">{panel}</div> : null}
           {chrome.preview ? (
             <div className="beta-sidebar-footer">
-              <span>공개 베타 · 둘러보는 중</span>
-              <button type="button" className="button quiet" onClick={chrome.onNotify}>
-                출시 알림 받기
-              </button>
               <a href="/privacy">개인정보처리방침</a>
             </div>
           ) : (

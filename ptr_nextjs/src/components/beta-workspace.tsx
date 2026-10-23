@@ -6,7 +6,6 @@ import dynamic from "next/dynamic";
 import { AppShell, useBfcacheReload } from "./app-shell";
 import { useUrlTab } from "./use-url-tab";
 import { BetaContext } from "./beta-context";
-import { BetaInterest } from "./beta-interest";
 import { DiscoverySummaryProvider } from "./discovery-summary-provider";
 import { HomeLoading } from "./console-loading";
 import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
@@ -28,7 +27,6 @@ const LABELS: Record<string, string> = {
   channel: "채널 연결·관리",
   review: "AI 영상 검수",
   settings: "로그인·계정 기능",
-  notify: "서비스 출시",
 };
 const SCOPE = "public-beta-v1";
 
@@ -38,10 +36,9 @@ function BetaFeature({ feature, onBrowse }: { feature: string; onBrowse?: () => 
       <span className="beta-badge">BETA · 준비 중</span>
       <h2>
         {LABELS[feature] || "이 기능"}
-        {feature === "notify" ? " 소식을 받아보세요" : " · 준비 중이에요"}
+        {" · 준비 중이에요"}
       </h2>
 
-      <BetaInterest />
       {onBrowse ? (
         <button className="button quiet" type="button" onClick={onBrowse}>
           둘러보기 계속하기
@@ -83,19 +80,9 @@ export function BetaWorkspace({
             busy: false,
             onLogout: () => {},
             preview: true,
-            onNotify: () => openFeature("notify"),
             navigation: { value: tab, onChange: select },
           }}
         >
-          <div className="beta-console-banner">
-            <div>
-              <span className="beta-badge">BETA</span>
-              <span>공개 베타</span>
-            </div>
-            <button type="button" onClick={() => openFeature("notify")}>
-              출시 알림 받기 <span aria-hidden="true">↗</span>
-            </button>
-          </div>
           {tab === "home" ? (
             <CreatorHome
               csrf={SCOPE}
@@ -126,10 +113,7 @@ export function BetaWorkspace({
             <BetaFeature key={tab} feature={tab} onBrowse={() => select("home")} />
           )}
           {feature ? (
-            <Modal
-              title={feature === "notify" ? "출시 알림 받기" : "베타 기능 안내"}
-              onClose={() => setFeature("")}
-            >
+            <Modal title="베타 기능 안내" onClose={() => setFeature("")}>
               <BetaFeature feature={feature} onBrowse={() => setFeature("")} />
             </Modal>
           ) : null}
