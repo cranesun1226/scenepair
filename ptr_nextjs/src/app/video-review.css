@@ -769,3 +769,10 @@ button.review-time {
 .review-info-section details[open] > summary {
   margin-bottom: 8px;
 }
+
+.video-review-view .console-page-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

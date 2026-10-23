@@ -33,7 +33,7 @@ export function productHomeMetadata() {
   if (publicBetaEnabled())
     return publicPageMetadata(
       "포투런 공개 베타 · 로그인 없이 둘러보기",
-      "PPL 영상과 광고주를 로그인 없이 둘러보세요. 채팅·제안·채널 연결은 준비 중이며, 이메일로 출시 알림을 신청할 수 있어요.",
+      "PPL 영상과 광고주를 로그인 없이 둘러보고 영상을 검수하세요. 채팅·제안·채널 연결은 준비 중이에요.",
       "/",
       new URL(SURFACE_URLS.influencer),
     );
