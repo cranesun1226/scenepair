@@ -628,6 +628,46 @@ class HomeTests(TestCase):
         get_user_model().objects.filter(pk=self.operator.pk).update(is_active=False)
         self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 0)
 
+    def test_unchanged_analysis_reuses_work_after_thirty_seconds_but_honors_exact_expiry(self):
+        from .home import home_data, market_data
+
+        _, automatic = self.observed_company()
+        now = timezone.now()
+        automatic.expires_at = now + timedelta(seconds=90)
+        automatic.save()
+        with patch("matching.home.market_data", wraps=market_data) as compute:
+            self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 1)
+            with patch("django.utils.timezone.now", return_value=now + timedelta(seconds=45)):
+                self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 1)
+            self.assertEqual(compute.call_count, 1)
+            with patch("django.utils.timezone.now", return_value=now + timedelta(seconds=91)):
+                self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 0)
+
+    def test_harmless_renewal_keeps_original_cache_boundary_conservative(self):
+        from .home import home_data, market_data
+        from .home_cache import catalog_revision
+
+        _, automatic = self.observed_company()
+        now = timezone.now()
+        automatic.expires_at = now + timedelta(seconds=90)
+        automatic.save()
+        with patch("matching.home.market_data", wraps=market_data) as compute:
+            self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 1)
+            revision = catalog_revision()[0]
+            automatic.expires_at = now + timedelta(seconds=600)
+            automatic.save(update_fields=["expires_at"])
+            self.assertEqual(catalog_revision()[0], revision)
+            with patch("django.utils.timezone.now", return_value=now + timedelta(seconds=45)):
+                self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 1)
+            self.assertEqual(compute.call_count, 1)
+            # The original boundary still forces re-evaluation, even though the
+            # renewal could safely have kept these IDs alive for longer.
+            with patch("django.utils.timezone.now", return_value=now + timedelta(seconds=91)):
+                self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 1)
+            self.assertEqual(compute.call_count, 2)
+            with patch("django.utils.timezone.now", return_value=now + timedelta(seconds=601)):
+                self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 0)
+
     def test_concurrent_shared_cache_misses_reuse_the_first_computation(self):
         import uuid
         from concurrent.futures import ThreadPoolExecutor

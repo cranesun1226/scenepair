@@ -70,6 +70,12 @@ class AdvertiserSchemaPermissionTests(IsolatedMigrationTests):
                     self.assertIn(("matching", "0056_message_reply_to"), applied)
                     self.assertIn(("matching", "0057_chatarchive"), applied)
                     self.assertIn(("matching", "0066_link_existing_chat_sessions"), applied)
+                    self.assertIn(("matching", "0068_discovery_transaction_revision"), applied)
+                    from .home_cache import catalog_revision
+
+                    # The runtime cache protocol must be usable after the real
+                    # staged deploy, including before legacy contract approval.
+                    self.assertTrue(catalog_revision()[0])
                     from matching.models import ChatArchive, ChatSession, ChatSessionMember, Message
 
                     self.assertEqual(list(Message.objects.select_related("reply_to")), [])
