@@ -46,10 +46,12 @@ export function ServiceLanding({
   role,
   content,
   notice,
+  beta = false,
 }: {
   role: Role;
   content: LandingContent;
   notice?: string;
+  beta?: boolean;
 }) {
   const creator = role === "creator";
   const alternateUrl = creator ? SURFACE_URLS.advertiser : SURFACE_URLS.influencer;
@@ -64,10 +66,10 @@ export function ServiceLanding({
             <Brand variant="combined" tone="reverse" decorative priority />
           </Link>
           <nav aria-label="홈 메뉴" className="landing-header-nav">
-            <a href="#start" className="landing-header-link">
-              로그인
+            <a href={beta ? "/console/review" : "#start"} className="landing-header-link">
+              {beta ? "영상 검수" : "로그인"}
             </a>
-            <a href="#start" className="landing-header-cta">
+            <a href={beta ? "/console" : "#start"} className="landing-header-cta">
               {content.navStart}
             </a>
           </nav>
@@ -92,12 +94,18 @@ export function ServiceLanding({
                 <strong>{content.lead[1]}</strong>
               </p>
               <div id="start" className={`landing-auth landing-auth--${role}`} tabIndex={-1}>
-                <HomeAuth
-                  notice={notice}
-                  fixedRole={role}
-                  alternateServiceUrl={alternateUrl}
-                  variant="landing"
-                />
+                {beta ? (
+                  <Link href="/console" className="landing-cta landing-cta--ink">
+                    둘러보기 <LandingIcon name="arrow" />
+                  </Link>
+                ) : (
+                  <HomeAuth
+                    notice={notice}
+                    fixedRole={role}
+                    alternateServiceUrl={alternateUrl}
+                    variant="landing"
+                  />
+                )}
               </div>
             </div>
             <LandingStory story={content.story} />
@@ -219,7 +227,7 @@ export function ServiceLanding({
             <h2 id="landing-final-title" className="landing-heading">
               <Lines text={content.final.title} />
             </h2>
-            <a href="#start" className="landing-cta landing-cta--ink">
+            <a href={beta ? "/console" : "#start"} className="landing-cta landing-cta--ink">
               {content.final.cta}
               <LandingIcon name="arrow" />
             </a>
@@ -227,19 +235,27 @@ export function ServiceLanding({
         </div>
       </main>
       <MainFooter
-        serviceLink={{
-          href: alternateUrl,
-          label: creator ? "광고주 서비스를 찾으시나요?" : "인플루언서 서비스로 이동",
-        }}
+        serviceLink={
+          beta
+            ? undefined
+            : {
+                href: alternateUrl,
+                label: creator ? "광고주 서비스를 찾으시나요?" : "인플루언서 서비스로 이동",
+              }
+        }
       />
       <div className="landing-sticky" data-landing-sticky="" data-visible="false" inert>
-        {creator ? (
+        {beta ? (
+          <Link href="/console" className="landing-cta landing-cta--ink">
+            둘러보기
+          </Link>
+        ) : creator ? (
           <button type="button" className="button kakao-button" data-landing-kakao="">
             <KakaoSymbol />
             카카오 로그인
           </button>
         ) : (
-          <a href="#start" className="landing-cta landing-cta--ink">
+          <a href={beta ? "/console" : "#start"} className="landing-cta landing-cta--ink">
             {content.final.cta}
           </a>
         )}

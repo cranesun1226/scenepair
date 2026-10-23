@@ -4,8 +4,7 @@ export function BusinessContact({ label = true }: { label?: boolean }) {
   const info = legalContent.operator;
   return (
     <span className="business-identity-contact">
-      {label ? <span>고객지원</span> : null} <a href={`tel:${info.phone}`}>{info.phone}</a>
-      <span className="business-contact-separator"> · </span>
+      {label ? <span>고객지원</span> : null}
       <a href={`mailto:${info.email}`}>{info.email}</a>
     </span>
   );

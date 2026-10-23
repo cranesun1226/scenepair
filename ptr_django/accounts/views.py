@@ -115,6 +115,10 @@ def sanitize_next(value):
 
 def csrf_failure(request, reason=""):
     """CSRF 실패를 진입점에 맞게 돌려보낸다. fetch에는 JSON, 폼에는 홈 바운스."""
+    if request.path.startswith("/api/matching/video-reviews/"):
+        response = JsonResponse({"error": "CSRF_EXPIRED"}, status=403)
+        response["Cache-Control"] = "private, no-store"
+        return response
     if request.path == "/api/beta/interest/":
         response = JsonResponse({"error": "BETA_CSRF_REQUIRED"}, status=403)
         response["Cache-Control"] = "private, no-store"

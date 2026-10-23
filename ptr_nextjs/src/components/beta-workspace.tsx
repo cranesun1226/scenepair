@@ -19,6 +19,9 @@ const CreatorHome = dynamic(() => import("./creator-home").then((m) => m.Creator
 const CompanyList = dynamic(() => import("./company-list").then((m) => m.CompanyList), {
   loading: AdvertiserDiscoveryLoading,
 });
+const VideoReviewWorkspace = dynamic(() =>
+  import("./video-review").then((m) => m.VideoReviewWorkspace),
+);
 const LABELS: Record<string, string> = {
   workspace: "채팅",
   proposal: "광고주에게 제안하기",
@@ -37,11 +40,7 @@ function BetaFeature({ feature, onBrowse }: { feature: string; onBrowse?: () => 
         {LABELS[feature] || "이 기능"}
         {feature === "notify" ? " 소식을 받아보세요" : " · 준비 중이에요"}
       </h2>
-      <p>
-        현재는 공개 베타로 운영하고 있어요.
-        <br />
-        로그인이 필요한 기능은 안정적으로 준비한 뒤 열겠습니다.
-      </p>
+
       <BetaInterest />
       {onBrowse ? (
         <button className="button quiet" type="button" onClick={onBrowse}>
@@ -91,7 +90,7 @@ export function BetaWorkspace({
           <div className="beta-console-banner">
             <div>
               <span className="beta-badge">BETA</span>
-              <span>로그인 없이 둘러보는 공개 베타예요. 계정 기능은 준비 중입니다.</span>
+              <span>공개 베타</span>
             </div>
             <button type="button" onClick={() => openFeature("notify")}>
               출시 알림 받기 <span aria-hidden="true">↗</span>
@@ -121,6 +120,8 @@ export function BetaWorkspace({
               onConnectChannel={() => openFeature("channel")}
               onConfigureChannel={() => openFeature("channel")}
             />
+          ) : tab === "review" ? (
+            <VideoReviewWorkspace side="creator" csrf="" guest />
           ) : (
             <BetaFeature key={tab} feature={tab} onBrowse={() => select("home")} />
           )}

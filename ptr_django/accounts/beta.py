@@ -21,6 +21,15 @@ PUBLIC_DISCOVERY = re.compile(
     r"^/api/matching/(?:summary/|home/(?:topics/|rankings/)?|videos/|"
     r"advertisers/(?:[0-9a-f-]{36}/(?:logo/)?)?|discover/|companies/|company-directory/)$"
 )
+PUBLIC_REVIEW = re.compile(
+    r"^/api/matching/video-reviews/(?:[0-9a-f-]{36}/(?:files/[a-z0-9-]+/)?)?$"
+)
+
+
+def public_review(request):
+    return request.method in {"GET", "POST"} and bool(PUBLIC_REVIEW.fullmatch(request.path))
+
+
 PRESERVED = {
     "/api/health/",
     "/api/auth/logout/",
@@ -48,6 +57,7 @@ class PublicBetaMiddleware:
 
         if (
             public_read(request)
+            or public_review(request)
             or request.path == "/api/beta/interest/"
             or request.path in PRESERVED
             or PAYMENT_RECOVERY.fullmatch(request.path)
@@ -95,8 +105,6 @@ def _interest(request):
             raise ValueError
         email = email.strip().lower()
         validate_email(email)
-        if data.get("consent") is not True or data.get("consent_version") != CONSENT_VERSION:
-            return JsonResponse({"error": "BETA_CONSENT_REQUIRED"}, status=400)
         now = timezone.now()
         with transaction.atomic():
             BetaSubscription.objects.filter(email=email, expires_at__lte=now).delete()

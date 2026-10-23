@@ -339,7 +339,9 @@ export function AppShell({
   const searchFocusPending = useRef(false);
   const [contextHost, setContextHost] = useState<HTMLElement | null>(null);
   const contextRoute = (
-    chrome?.preview ? ["home", "market"] : ["home", "workspace", "market", "creators", "review"]
+    chrome?.preview
+      ? ["home", "market", "review"]
+      : ["home", "workspace", "market", "creators", "review"]
   ).includes(navigation?.value || "");
 
   function focusChatSearch() {
@@ -567,7 +569,7 @@ export function AppShell({
                       >
                         <NavIcon tabKey={item.key} />
                         <span>{item.label}</span>
-                        {chrome.preview && !["home", "market"].includes(item.key) ? (
+                        {chrome.preview && !["home", "market", "review"].includes(item.key) ? (
                           <span className="beta-nav-label">준비 중</span>
                         ) : null}
                       </button>

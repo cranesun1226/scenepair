@@ -36,9 +36,6 @@ export function MainFooter({
         </p>
         <p>
           <span>
-            고객센터 <a href={`tel:${info.phone}`}>{info.phone}</a>
-          </span>
-          <span>
             이메일 <a href={`mailto:${info.email}`}>{info.email}</a>
           </span>
           <span>개인정보보호책임자 {info.privacy_officer}</span>

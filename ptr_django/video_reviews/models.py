@@ -18,7 +18,8 @@ class VideoReview(models.Model):
         FAILED = "FAILED", "처리 중단"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True)
+    guest_key = models.UUIDField(null=True, db_index=True)
     side = models.CharField(
         max_length=8, choices=[("creator", "크리에이터"), ("business", "광고주")]
     )
@@ -56,7 +57,10 @@ class VideoReview(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["owner", "side", "client_key"], name="video_review_idempotency"
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["guest_key", "side", "client_key"], name="video_review_guest_idempotency"
+            ),
         ]
 
 

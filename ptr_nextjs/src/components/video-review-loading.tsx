@@ -98,29 +98,12 @@ export function ReviewOptions() {
   );
 }
 
-export function ReviewConsent({
-  checked,
-  onChange,
-}: {
-  checked?: boolean;
-  onChange?: (checked: boolean) => void;
-}) {
+export function ReviewConsent() {
   return (
-    <div className="review-consent-block">
-      <label className="review-consent">
-        <input
-          type="checkbox"
-          required
-          checked={checked}
-          onChange={(event) => onChange?.(event.target.checked)}
-        />
-        <span>업로드 권한이 있으며 OpenAI 분석에 동의합니다.</span>
-      </label>
-      <details className="review-data-notice">
-        <summary>7일 후 자동 삭제 · 데이터 처리 안내</summary>
-        <p>{REVIEW_CONSENT}</p>
-      </details>
-    </div>
+    <details className="review-data-notice">
+      <summary>AI 분석 · 7일 후 자동 삭제</summary>
+      <p>{REVIEW_CONSENT}</p>
+    </details>
   );
 }
 
@@ -180,7 +163,7 @@ export function VideoReviewLoading({
                   <ReviewUploadField kind="video" />
                 </div>
                 <ReviewOptions />
-                <ReviewConsent checked={false} />
+                <ReviewConsent />
               </fieldset>
               <div className="review-actions">
                 <button className="button primary" disabled>

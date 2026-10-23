@@ -166,7 +166,6 @@ class ReviewTests(TestCase):
             "guideline": SimpleUploadedFile("brief.txt", GUIDELINE.encode()),
             "video": SimpleUploadedFile("draft.mp4", b"\x00\x00\x00\x18ftypmp42" + b"0" * 20),
             "client_key": str(key or uuid.uuid4()),
-            "consent": "true",
             "title": "합성 검수",
         }
         data.update(changes)
@@ -182,11 +181,10 @@ class ReviewTests(TestCase):
             f"{self.base}{row.pk}/", json.dumps(data), content_type="application/json"
         )
 
-    def test_required_inputs_consent_formats_and_disabled_are_enforced(self):
+    def test_required_inputs_formats_and_disabled_are_enforced(self):
         for changes, code in [
             ({"video": ""}, "REVIEW_INPUTS_REQUIRED"),
             ({"guideline": ""}, "REVIEW_INPUTS_REQUIRED"),
-            ({"consent": "false"}, "REVIEW_CONSENT_REQUIRED"),
             ({"video": SimpleUploadedFile("video.mp4", b"not-a-video")}, "INVALID_VIDEO"),
         ]:
             response = self.upload(**changes)

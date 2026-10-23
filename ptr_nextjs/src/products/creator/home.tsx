@@ -6,12 +6,11 @@ import { CreatorLanding } from "./landing";
 import { productTabPath, productQuery, type EntryParams } from "@/lib/product-routing";
 import { productSession } from "./session";
 import { publicBetaEnabled } from "@/lib/public-beta";
-import { BetaLanding } from "@/components/beta-landing";
 
 export async function CreatorHome({ params }: { params: EntryParams }) {
   if (publicBetaEnabled()) {
     if (params.thread || params.tab === "workspace") redirect("/console/chat");
-    return <BetaLanding />;
+    return <CreatorLanding beta />;
   }
   const me = await productSession();
   // 대화 링크는 채팅으로, 그 밖에는 홈으로 들어간다.
