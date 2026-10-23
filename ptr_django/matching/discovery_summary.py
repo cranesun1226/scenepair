@@ -49,6 +49,7 @@ def refresh_summaries(*, force=False):
     from .advertisers import public_advertiser_ids
     from .discovery_projection import summary_projection
     from .home import feed_evidence
+    from .home_cache import compact_discovery_revisions
     from .home_market import category_counts
     from .ppl import canonical_evidence
 
@@ -60,6 +61,7 @@ def refresh_summaries(*, force=False):
             if not cursor.fetchone()[0]:
                 return 0
     try:
+        compact_discovery_revisions()
         scopes = defaultdict(list)
         for entry_id, user_id in CompanyDirectoryEntry.objects.filter(
             linked_business__isnull=False

@@ -14,7 +14,7 @@ import uuid
 from datetime import timedelta
 
 from django.core.cache import cache
-from django.db import connection
+from django.db import connection, transaction
 from django.utils import timezone
 
 from automation.ppl_categories import CLASSIFICATION_VERSION
@@ -71,34 +71,59 @@ def catalog_revision(kind="", parameters=None):
         bool(parameters.get("q")) or bool(topic and not topic.startswith("category:"))
     )
     column = "search" if search else "catalog"
-    # Tokens are globally unique and permanently belong to one source. A maximum
-    # would miss earlier-assigned tokens committing later; hash the visible set.
-    # The partial index supports this small, content-free scan.
-    # Zero catalog tokens from title-only writes cannot invalidate topic counts.
+    # Hash every visible writing transaction, including earlier transactions
+    # committing late. Each owns its row; writes do not lock a shared counter.
+    # Compaction rotates a generation atomically and never discards source tokens
+    # used by the previous app slot. Title-only writes still affect search only.
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT (SELECT ROW(catalog, search)::text FROM matching_discoveryrevision "
-            "WHERE key='generation'), "
-            f"(SELECT md5(COALESCE(string_agg({column}::text, "
-            f"',' ORDER BY {column}), 'empty')) FROM matching_discoveryrevision "
-            f"WHERE {column} > 0 AND key <> 'generation')"
+            "WHERE key='transaction-generation'), "
+            f"(SELECT md5(COALESCE(string_agg(id || ':' || {column}::text, "
+            f"',' ORDER BY id), 'empty')) FROM matching_discoverytransactionrevision "
+            f"WHERE {column} > 0)"
         )
         generation, tokens = cursor.fetchone()
-        if generation is None:
-            # Isolated test flushes remove the migration's generation marker.
-            # Include source keys too when sequence histories can be reset.
-            cursor.execute(
-                f"SELECT md5(COALESCE(string_agg(key || ':' || {column}::text, "
-                f"',' ORDER BY key), 'empty')) FROM matching_discoveryrevision WHERE {column} > 0"
-            )
-            tokens = cursor.fetchone()[0]
-        signature = f"{generation}:{tokens}"
+        # Transaction IDs include the epoch and survive isolated test flushes.
+        signature = f"transaction-v1:{generation}:{tokens}"
     now = timezone.now()
     tomorrow = timezone.localdate(now) + timedelta(days=1)
     midnight = timezone.make_aware(
         timezone.datetime.combine(tomorrow, timezone.datetime.min.time())
     )
     return signature, min(now + timedelta(seconds=CACHE_SECONDS), midnight).timestamp()
+
+
+def compact_discovery_revisions(*, limit=1000):
+    """Retire committed transaction markers, keeping all source/call history.
+
+    A concurrent uncommitted writer is invisible and keeps its private row; a
+    late commit therefore still changes the hash after compaction. The fresh
+    generation prevents reuse of any pre-compaction key, including within a
+    transaction that subsequently rolls back. Only the summary worker calls this.
+    """
+    from .models import DiscoveryTransactionRevision
+
+    if DiscoveryTransactionRevision.objects.count() < limit:
+        return 0
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_try_advisory_xact_lock(70414002)")
+            if not cursor.fetchone()[0]:
+                return 0
+            cursor.execute(
+                "DELETE FROM matching_discoverytransactionrevision "
+                "WHERE id <> pg_current_xact_id()::text"
+            )
+            removed = cursor.rowcount
+            if removed:
+                cursor.execute(
+                    "INSERT INTO matching_discoveryrevision (key, catalog, search) "
+                    "VALUES ('transaction-generation', nextval('matching_discovery_revision_seq'), "
+                    "nextval('matching_discovery_revision_seq')) "
+                    "ON CONFLICT (key) DO UPDATE SET catalog=EXCLUDED.catalog, search=EXCLUDED.search"
+                )
+    return removed
 
 
 def catalog_deadline():

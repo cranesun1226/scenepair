@@ -310,6 +310,17 @@ class DiscoveryRevision(models.Model):
         ]
 
 
+class DiscoveryTransactionRevision(models.Model):
+    """Latest change tokens owned by each writing transaction, without shared locks."""
+
+    id = models.CharField(max_length=20, primary_key=True, editable=False)
+    catalog = models.BigIntegerField(default=0, editable=False)
+    search = models.BigIntegerField(default=0, editable=False)
+
+    class Meta:
+        default_permissions = ()
+
+
 class CompanyAdvertisingEvidence(models.Model):
     @advertiser_write()
     def save(self, *args, **kwargs):
