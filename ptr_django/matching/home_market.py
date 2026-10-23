@@ -178,25 +178,29 @@ def unclassified_relations(evidence):
     )
 
 
-def category_counts(evidence):
+def category_counts(evidence, *, ready_counts=None):
     current = canonical_evidence(evidence).filter(
         metadata_current=True,
         automatic_context__category_version=CLASSIFICATION_VERSION,
         automatic_context__category_rows__isnull=False,
     )
-    counts = {
-        row["category"]: row
-        for row in current.order_by()
-        .values(category=F("automatic_context__category_rows__category"))
-        .annotate(
-            videos=Count("_video_id", distinct=True),
-            channels=Count(
-                "candidate__research_snapshot__channel_id",
-                filter=~Q(candidate__research_snapshot__channel_id=""),
-                distinct=True,
-            ),
-        )
-    }
+    counts = (
+        ready_counts
+        if ready_counts is not None
+        else {
+            row["category"]: row
+            for row in current.order_by()
+            .values(category=F("automatic_context__category_rows__category"))
+            .annotate(
+                videos=Count("_video_id", distinct=True),
+                channels=Count(
+                    "candidate__research_snapshot__channel_id",
+                    filter=~Q(candidate__research_snapshot__channel_id=""),
+                    distinct=True,
+                ),
+            )
+        }
+    )
     # A changed relation may share its video/channel with another ready relation.
     # Merge only these small overlap sets, preserving distinct-count semantics.
     videos = defaultdict(set)

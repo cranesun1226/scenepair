@@ -13,7 +13,6 @@ from collections import defaultdict
 from datetime import timedelta
 
 from django.db import connection, transaction
-from django.db.models import Count
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET
@@ -48,8 +47,9 @@ def read_summary(user):
 def refresh_summaries(*, force=False):
     """Serialize workers across slots; publish each scope atomically and consistently."""
     from .advertisers import public_advertiser_ids
+    from .discovery_projection import summary_projection
     from .home import feed_evidence
-    from .home_market import category_counts, current_channel_q
+    from .home_market import category_counts
     from .ppl import canonical_evidence
 
     with connection.cursor() as cursor:
@@ -65,7 +65,7 @@ def refresh_summaries(*, force=False):
             linked_business__isnull=False
         ).values_list("pk", "linked_business__user_id"):
             scopes[user_id].append(entry_id)
-        refreshed = 0
+        due = {}
         for excluded in [[], *scopes.values()]:
             key = summary_key(excluded)
             previous = DiscoverySummary.objects.filter(key=key).first()
@@ -73,36 +73,35 @@ def refresh_summaries(*, force=False):
             # A hard 30-second refresh also covers time-only eligibility changes.
             if not force and previous and previous.computed_at > now - timedelta(seconds=30):
                 continue
-            with transaction.atomic():
-                with connection.cursor() as cursor:
-                    cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-                eligible = public_advertiser_ids()
+            due[key] = excluded
+        if not due:
+            return 0
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            projected = summary_projection(due)
+            eligible = public_advertiser_ids()
+            for key, excluded in due.items():
+                # Keep the existing small fallback for old-slot/unclassified
+                # relations, including video/channel overlap across categories.
                 entries = CompanyDirectoryEntry.objects.filter(pk__in=eligible).exclude(
                     pk__in=excluded
                 )
                 evidence = canonical_evidence(feed_evidence(entries)).filter(
                     _video_id__isnull=False
                 )
-                totals = evidence.aggregate(
-                    videos=Count("_video_id", distinct=True),
-                    advertisers=Count("entry_id", distinct=True),
-                    channels=Count(
-                        "candidate__research_snapshot__channel_id",
-                        filter=current_channel_q(),
-                        distinct=True,
-                    ),
-                )
                 payload = {
-                    "market": totals,
-                    "directory_advertisers": entries.count(),
-                    "categories": category_counts(evidence),
+                    "market": projected[key]["market"],
+                    "directory_advertisers": projected[key]["directory_advertisers"],
+                    "categories": category_counts(
+                        evidence, ready_counts=projected[key]["categories"]
+                    ),
                     "category_version": CLASSIFICATION_VERSION,
                 }
                 DiscoverySummary.objects.update_or_create(
                     key=key, defaults={"payload": payload, "computed_at": now}
                 )
-            refreshed += 1
-        return refreshed
+        return len(due)
     finally:
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_unlock(70414001)")
