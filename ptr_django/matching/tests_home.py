@@ -668,6 +668,22 @@ class HomeTests(TestCase):
             with patch("django.utils.timezone.now", return_value=now + timedelta(seconds=601)):
                 self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 0)
 
+    def test_stable_analysis_reuses_work_for_fifteen_minutes_and_still_expires_exactly(self):
+        from .home import home_data, market_data
+
+        now = timezone.now().replace(hour=3, minute=0, second=0, microsecond=0)
+        with patch("django.utils.timezone.now", return_value=now):
+            _, automatic = self.observed_company()
+            automatic.expires_at = now + timedelta(minutes=20)
+            automatic.save()
+            with patch("matching.home.market_data", wraps=market_data) as compute:
+                self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 1)
+                with patch("django.utils.timezone.now", return_value=now + timedelta(minutes=15)):
+                    self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 1)
+                self.assertEqual(compute.call_count, 1)
+                with patch("django.utils.timezone.now", return_value=now + timedelta(minutes=21)):
+                    self.assertEqual(home_data(self.user, "analysis")["market"]["videos"], 0)
+
     def test_concurrent_shared_cache_misses_reuse_the_first_computation(self):
         import uuid
         from concurrent.futures import ThreadPoolExecutor

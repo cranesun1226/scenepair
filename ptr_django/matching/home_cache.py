@@ -22,7 +22,9 @@ from automation.ppl_categories import CLASSIFICATION_VERSION
 from .discovery_lease import DiscoveryLease
 from .models import CompanyDirectoryEntry
 
-CACHE_SECONDS = 300
+# These are derived IDs/counts only. Source changes invalidate immediately, and
+# catalog_deadline bounds reuse at the exact clock transition or midnight.
+CACHE_SECONDS = 3600
 # A valid cold computation can exceed ten seconds on a throttled 2-vCPU host.
 # Keep ownership long enough to publish it; waiters still have a bounded fallback.
 LEASE_SECONDS = 60
