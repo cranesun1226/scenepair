@@ -102,10 +102,10 @@ class SignupGateMiddleware(MiddlewareMixin):
     def process_view(self, request, view_func, view_args, view_kwargs):
         from django.conf import settings
 
-        from .beta import public_read
+        from .beta import public_read, public_review
 
         if settings.PUBLIC_BETA_ENABLED and (
-            public_read(request) or request.path == "/api/beta/interest/"
+            public_read(request) or public_review(request) or request.path == "/api/beta/interest/"
         ):
             return None
         # 공개 정책·결제/provider 웹훅·운영 센터는 회원 업무 콘솔과 분리한다.

@@ -1,3 +1,6 @@
+import hashlib
+import json
+import re
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
@@ -27,7 +30,23 @@ def revision(request, document, version):
 
     row = LegalDocumentRevision.objects.filter(document=document, version=version).first()
     if row:
-        return JsonResponse(row.content)
+        content = json.loads(
+            re.sub(
+                r"(?: / )?01[016789][- ]?\d{3,4}[- ]?\d{4}",
+                "",
+                json.dumps(row.content, ensure_ascii=False),
+            )
+        )
+        if content != row.content:
+            content["hash"] = hashlib.sha256(
+                json.dumps(
+                    {k: v for k, v in content.items() if k != "hash"},
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ).encode()
+            ).hexdigest()
+        return JsonResponse(content)
     if document in DOCUMENTS and version == DOCUMENTS[document]["version"]:
         return JsonResponse(DOCUMENTS[document])
     return JsonResponse({"error": "NOT_FOUND"}, status=404)

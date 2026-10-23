@@ -79,8 +79,8 @@ export async function productProxy(request: NextRequest, product?: Product) {
       const publicTarget =
         pathname === "/"
           ? "/"
-          : pathname === "/console/discover"
-            ? "/console/discover"
+          : ["/console/discover", "/console/review"].includes(pathname)
+            ? pathname
             : target || "/console/chat";
       const response = NextResponse.redirect(new URL(publicTarget, SURFACE_URLS.influencer));
       response.headers.set("Cache-Control", "private, no-store");

@@ -106,7 +106,6 @@ class PublicBetaTests(TestCase):
             "auth/youtube/start/",
             "entry/kakao/start/",
             "entry/email/start/",
-            "matching/video-reviews/",
             f"matching/advertisers/{self.entry.pk}/pitch/",
         ]
         for client in (self.guest, self.client):
@@ -145,8 +144,6 @@ class BetaInterestTests(TestCase):
     def submit(self, **patch_data):
         data = {
             "email": "beta@example.com",
-            "consent": True,
-            "consent_version": CONSENT_VERSION,
             **patch_data,
         }
         return self.client.post(
@@ -170,12 +167,9 @@ class BetaInterestTests(TestCase):
         self.assertEqual(get_user_model().objects.count(), before)
         self.assertGreater(row.expires_at, timezone.now() + timedelta(days=364))
 
-    def test_consent_invalid_values_and_csrf(self):
+    def test_invalid_email_and_csrf(self):
         for value in ("invalid", "", None, [], "x" * 255):
             self.assertEqual(self.submit(email=value).status_code, 400)
-        for value in (False, "true"):
-            self.assertEqual(self.submit(consent=value).status_code, 400)
-        self.assertEqual(self.submit(consent_version="old").status_code, 400)
         self.assertEqual(self.client.post("/api/beta/interest/", {}).status_code, 403)
         self.assertEqual(BetaSubscription.objects.count(), 0)
 

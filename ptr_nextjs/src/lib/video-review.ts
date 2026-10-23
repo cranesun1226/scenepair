@@ -74,6 +74,7 @@ export type Review = ReviewSummary & {
   };
 };
 export type ReviewCollection = {
+  csrf_token?: string;
   available: boolean;
   reviews: ReviewSummary[];
   limitations: string[];
@@ -103,6 +104,8 @@ export const REVIEW_CATEGORY_LABELS: Record<string, string> = {
   sector: "업종별 추가 검토",
 };
 export const REVIEW_ERRORS: Record<string, string> = {
+  GUEST_SESSION_EXPIRED: "브라우저 보관 정보가 만료됐어요. 새로고침 후 다시 시작해 주세요.",
+  GUEST_REVIEW_LIMIT: "오늘의 무료 검수 한도에 도달했어요. 24시간 후 다시 이용해 주세요.",
   CSRF_EXPIRED: "요청이 만료되었습니다. 새로고침한 뒤 다시 시도해 주세요.",
   INVALID_AI_RESULT: "검수 응답의 근거와 형식을 충분히 확인하지 못했습니다. 다시 시도해 주세요.",
   INCOMPLETE_AI_RESULT:

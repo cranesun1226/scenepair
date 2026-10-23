@@ -24,10 +24,10 @@ test("visitor browses real public videos and advertisers without authentication 
   });
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
-  await expect(page.getByText("PUBLIC BETA · 공개 베타")).toBeVisible();
+  await expect(page.getByText("인플루언서 · BETA")).toBeVisible();
   await expect(page.getByRole("button", { name: /카카오|구글|Google/ })).toHaveCount(0);
-  await page.getByRole("link", { name: "로그인 없이 둘러보기" }).click();
-  await expect(page.locator(".beta-console-banner")).toContainText("로그인 없이");
+  await page.locator("#start").getByRole("link", { name: "둘러보기" }).click();
+  await expect(page.locator(".beta-console-banner")).toContainText("공개 베타");
   await expect(page.locator(".home-card").first()).toBeVisible();
   await navigate(page, "탐색");
   await expect(page.getByRole("heading", { name: "광고주 탐색", exact: true })).toBeVisible();
@@ -58,7 +58,6 @@ test("private navigation and saved URLs always show beta gates", async ({ page, 
     "/signup",
     "/onboarding/channel",
     "/settings",
-    "/console/review",
     "/console?tab=workspace&thread=old",
   ]) {
     await page.goto(origin + path);
@@ -77,15 +76,14 @@ test("private navigation and saved URLs always show beta gates", async ({ page, 
   }
 });
 
-test("email signup requires consent, persists once, and safely retries a storage failure", async ({
+test("email signup needs no checkbox, persists once, and safely retries a storage failure", async ({
   page,
 }, info) => {
-  await page.goto(origin);
+  await page.goto(`${origin}/settings`);
   const form = page.getByRole("form", { name: "출시 알림 신청" });
   const email = `public-beta-${info.project.name}@example.com`;
   await form.getByLabel("알림 받을 이메일", { exact: true }).fill(email);
-  await expect(form.getByRole("button", { name: "출시 알림 받기", exact: true })).toBeDisabled();
-  await form.getByRole("checkbox").check();
+  await expect(form.getByRole("checkbox")).toHaveCount(0);
   let fail = true;
   await page.route("**/api/beta/interest/", async (route) => {
     if (route.request().method() === "POST" && fail) {
@@ -104,7 +102,6 @@ test("email signup requires consent, persists once, and safely retries a storage
   await expect(page.getByText("알림 신청이 완료됐어요", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "다른 이메일 등록" }).click();
   await form.getByLabel("알림 받을 이메일", { exact: true }).fill(email.toUpperCase());
-  await form.getByRole("checkbox").check();
   await form.getByRole("button", { name: "출시 알림 받기", exact: true }).click();
   await expect(page.getByText("알림 신청이 완료됐어요", { exact: true })).toBeVisible();
 });
@@ -130,4 +127,42 @@ test("public discovery recovers from load errors and supports empty searches", a
   await page.getByRole("button", { name: "검색", exact: true }).click();
   await expect(page.getByText("조건에 맞는 광고주가 없습니다", { exact: true })).toBeVisible();
   await expect(page.locator("body")).not.toContainText("로그인이 필요");
+});
+
+test("guest review opens directly and recovers from an unavailable collection without login or checkbox", async ({
+  page,
+}) => {
+  let fail = true;
+  const privateCalls: string[] = [];
+  page.on("request", (request) => {
+    if (/\/api\/(auth|entry|channels)\//.test(request.url())) privateCalls.push(request.url());
+  });
+  await page.route("**/api/matching/video-reviews/", async (route) => {
+    if (fail) {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "REVIEW_UNAVAILABLE" }),
+      });
+    } else await route.continue();
+  });
+  await page.goto(`${origin}/console/review`);
+  await expect(page.getByRole("heading", { name: "검수", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "다시 불러오기" })).toBeVisible();
+  fail = false;
+  await page.getByRole("button", { name: "다시 불러오기" }).click();
+  await expect(
+    page.locator(".console-page-header").getByRole("button", { name: "새 검수", exact: true }),
+  ).toBeVisible();
+  await page
+    .locator(".console-page-header")
+    .getByRole("button", { name: "새 검수", exact: true })
+    .click();
+  await expect(page.getByLabel("가이드라인 문서", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("유료광고 영상", { exact: true })).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "검수 시작", exact: true })).toBeDisabled();
+  expect(privateCalls).toEqual([]);
+  await page.goto(`${advertiser}/console/review`);
+  await expect(page).toHaveURL(`${origin}/console/review`);
 });

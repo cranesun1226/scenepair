@@ -57,6 +57,28 @@ const content: LandingContent = {
     cta: "무료로 시작하기",
   },
 };
-export function CreatorLanding({ notice }: { notice?: string }) {
-  return <ServiceLanding role="creator" content={content} notice={notice} />;
+export function CreatorLanding({ notice, beta = false }: { notice?: string; beta?: boolean }) {
+  return (
+    <ServiceLanding
+      role="creator"
+      content={
+        beta
+          ? {
+              ...content,
+              badge: "인플루언서 · BETA",
+              navStart: "둘러보기",
+              steps: [
+                ["광고주 탐색", "PPL 사례로 브랜드를 찾아요"],
+                ["영상 검수", "가이드라인과 영상을 확인해요"],
+                ["출시 알림", "채팅·채널 기능이 열리면 알려드려요"],
+              ],
+              stepsNext: "로그인 없이 시작해 보세요",
+              final: { ...content.final, cta: "둘러보기" },
+            }
+          : content
+      }
+      beta={beta}
+      notice={notice}
+    />
+  );
 }

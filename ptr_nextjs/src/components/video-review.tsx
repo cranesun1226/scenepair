@@ -149,7 +149,6 @@ function UploadForm({
 }) {
   const [guideline, setGuideline] = useState<File | null>(null);
   const [video, setVideo] = useState<File | null>(null);
-  const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
@@ -178,11 +177,10 @@ function UploadForm({
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!guideline || !video || !consent || busy || !available) return;
+    if (!guideline || !video || busy || !available) return;
     const body = new FormData(event.currentTarget);
     body.set("guideline", guideline);
     body.set("video", video);
-    body.set("consent", "true");
     key.current ||= crypto.randomUUID();
     body.set("client_key", key.current);
     setBusy(true);
@@ -221,7 +219,6 @@ function UploadForm({
       });
       setGuideline(null);
       setVideo(null);
-      setConsent(false);
       onCreated(review);
     } catch (error) {
       setError(message(error));
@@ -252,7 +249,7 @@ function UploadForm({
             />
           </div>
           <ReviewOptions />
-          <ReviewConsent checked={consent} onChange={setConsent} />
+          <ReviewConsent />
         </fieldset>
         {error ? (
           <p role="alert" className="notice">
@@ -266,10 +263,7 @@ function UploadForm({
           </div>
         ) : null}
         <div className="review-actions">
-          <button
-            className="button primary"
-            disabled={!available || !guideline || !video || !consent || busy}
-          >
+          <button className="button primary" disabled={!available || !guideline || !video || busy}>
             {busy ? "업로드 중…" : "검수 시작"}
           </button>
         </div>
@@ -377,12 +371,16 @@ function SegmentForm({
 
 export function VideoReviewWorkspace({
   side,
-  csrf,
+  csrf: initialCsrf,
+  guest = false,
 }: {
   side: "creator" | "business";
   csrf: string;
+  guest?: boolean;
 }) {
   const base = `/api/${side === "creator" ? "matching" : "business"}/video-reviews/`;
+  const [guestCsrf, setCsrf] = useState("");
+  const csrf = guest ? guestCsrf : initialCsrf;
   const [collection, setCollection] = useState<ReviewCollection | null>(null);
   const selected = useSyncExternalStore(subscribeSelection, selectionSnapshot, serverSelection);
   const [review, setReview] = useState<Review | null>(null);
@@ -435,6 +433,7 @@ export function VideoReviewWorkspace({
         const data = await request<ReviewCollection>(base, controller.signal);
         if (!controller.signal.aborted) {
           setCollection(data);
+          if (guest && data.csrf_token) setCsrf(data.csrf_token);
           setError("");
         }
       } catch (error) {
@@ -448,7 +447,7 @@ export function VideoReviewWorkspace({
       activeReads.delete(controller);
       clearTimeout(timer);
     };
-  }, [base, version, accessReset]);
+  }, [base, version, accessReset, guest]);
   useEffect(() => {
     if (!selected || selected === "new" || accessReset) return;
     const controller = new AbortController();
@@ -563,7 +562,7 @@ export function VideoReviewWorkspace({
     <div className="video-review-view ph-no-capture">
       <ConsolePageHeader
         title="검수"
-        description={REVIEW_DESCRIPTION}
+        description={guest ? "이 브라우저에서 7일간 확인할 수 있어요." : REVIEW_DESCRIPTION}
         actions={
           <>
             <button

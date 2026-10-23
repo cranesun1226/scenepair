@@ -13,12 +13,14 @@ from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Sum
 from django.http import FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
+from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
 from matching.api import surface_api
 from matching.views import require_console_access
 
+from . import guest
 from .errors import ReviewError
 from .models import ACTIVE, PROCESSING, ReviewUsage, VideoReview
 from .pipeline import ranges
@@ -43,13 +45,45 @@ def available():
 
 def api(side, methods):
     def decorate(view):
-        @surface_api(side)
+        @surface_api(side, authenticated=False)
         @require_http_methods(methods)
         @wraps(view)
         def wrapped(request, **kwargs):
-            require_console_access(request.user, side)
+            preview = guest.enabled(side)
+            if preview:
+                request.review_guest = guest.identify(request)
+                if request.review_guest is None:
+                    if request.method == "GET" and not kwargs:
+                        request.review_guest = uuid.uuid4()
+                    else:
+                        return JsonResponse({"error": "GUEST_SESSION_EXPIRED"}, status=403)
+            else:
+                from creators.models import CreatorProfile
+                from matching.models import BusinessAccount
+
+                model = BusinessAccount if side == "business" else CreatorProfile
+                if (
+                    not request.user.is_authenticated
+                    or not request.user.is_active
+                    or not model.objects.filter(user=request.user).exists()
+                ):
+                    return JsonResponse({"error": "LOGIN_REQUIRED"}, status=401)
+                require_console_access(request.user, side)
             try:
-                return view(request, side=side, **kwargs)
+                response = view(request, side=side, **kwargs)
+                if preview and request.method == "GET" and not kwargs:
+                    response.set_signed_cookie(
+                        guest.COOKIE,
+                        str(request.review_guest),
+                        salt=guest.SALT,
+                        max_age=guest.TTL,
+                        httponly=True,
+                        secure=settings.SESSION_COOKIE_SECURE,
+                        samesite="Lax",
+                        path="/api/matching/video-reviews/",
+                    )
+                response["Referrer-Policy"] = "no-referrer"
+                return response
             except ReviewError as exc:
                 status = (
                     503
@@ -57,7 +91,7 @@ def api(side, methods):
                     else 409
                     if exc.code in {"REVIEW_BUSY", "RETRY_LIMIT"}
                     else 429
-                    if exc.code == "REVIEW_LIMIT"
+                    if exc.code in {"REVIEW_LIMIT", "GUEST_REVIEW_LIMIT"}
                     else 400
                 )
                 return JsonResponse({"error": exc.code}, status=status)
@@ -106,7 +140,12 @@ def detail(row, side):
 
 
 def owned(request, side):
-    return VideoReview.objects.filter(owner=request.user, side=side, expires_at__gt=timezone.now())
+    scope = (
+        {"owner__isnull": True, "guest_key": request.review_guest}
+        if guest.enabled(side)
+        else {"owner": request.user, "guest_key__isnull": True}
+    )
+    return VideoReview.objects.filter(**scope, side=side, expires_at__gt=timezone.now())
 
 
 def check_limit(user):
@@ -146,6 +185,7 @@ def collection_view(side):
             return JsonResponse(
                 {
                     "available": available(),
+                    "csrf_token": get_token(request),
                     "reviews": [
                         summary(row)
                         for row in owned(request, side)
@@ -170,8 +210,6 @@ def collection_view(side):
             > VIDEO_LIMIT + DOCUMENT_LIMIT + 1024 * 1024
         ):
             raise ReviewError("FILE_TOO_LARGE")
-        if request.POST.get("consent") != "true":
-            raise ReviewError("REVIEW_CONSENT_REQUIRED")
         key = uuid.UUID(request.POST.get("client_key", ""))
         existing = owned(request, side).filter(client_key=key).first()
         if existing:
@@ -202,19 +240,34 @@ def collection_view(side):
         try:
             with transaction.atomic():
                 # Serialize submissions across both roles for this account.
-                get_user_model().objects.select_for_update().get(pk=request.user.pk)
+                if guest.enabled(side):
+                    from accounts.entry import fingerprint
+                    from accounts.models import EntryLimit
+
+                    EntryLimit.objects.select_for_update().get_or_create(
+                        key=fingerprint("guest-review:global")
+                    )
+                else:
+                    get_user_model().objects.select_for_update().get(pk=request.user.pk)
                 existing = owned(request, side).filter(client_key=key).first()
                 if existing:
                     return JsonResponse({"review": detail(existing, side)})
-                check_limit(request.user)
-                usage, _ = ReviewUsage.objects.get_or_create(
-                    owner=request.user, day=timezone.localdate()
-                )
+                usage = None
+                if guest.enabled(side):
+                    guest.limit(request)
+                    if owned(request, side).filter(status__in=ACTIVE).count() >= 3:
+                        raise ReviewError("GUEST_REVIEW_LIMIT")
+                else:
+                    check_limit(request.user)
+                    usage, _ = ReviewUsage.objects.get_or_create(
+                        owner=request.user, day=timezone.localdate()
+                    )
                 size = save_upload(review_id, "guideline" + gs, guideline, DOCUMENT_LIMIT)
                 size += save_upload(review_id, "video" + vs, video, VIDEO_LIMIT)
                 row = VideoReview.objects.create(
                     id=review_id,
-                    owner=request.user,
+                    owner=None if guest.enabled(side) else request.user,
+                    guest_key=request.review_guest if guest.enabled(side) else None,
                     side=side,
                     client_key=key,
                     title=title,
@@ -228,8 +281,9 @@ def collection_view(side):
                     consented_at=timezone.now(),
                     expires_at=timezone.now() + timedelta(days=7),
                 )
-                usage.submissions += 1
-                usage.save(update_fields=["submissions"])
+                if usage is not None:
+                    usage.submissions += 1
+                    usage.save(update_fields=["submissions"])
         except Exception:
             remove_files(review_id)
             raise
