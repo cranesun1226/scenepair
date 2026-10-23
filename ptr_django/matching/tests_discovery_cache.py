@@ -31,6 +31,32 @@ class DiscoveryCacheTests(SimpleTestCase):
     def read(self, compute):
         return shared_discovery(None, "test", {}, compute)
 
+    def test_slow_valid_computation_is_published_and_reused(self):
+        backend = LocMemCache(str(uuid.uuid4()), {})
+        elapsed = [0]
+        wall_clock = time.time
+        now = timezone.now()
+
+        def compute():
+            elapsed[0] = 11
+            return {"total": 9}
+
+        computed = Mock(side_effect=compute)
+        with (
+            patch("matching.home_cache.cache", backend),
+            patch(
+                "django.core.cache.backends.locmem.time.time",
+                side_effect=lambda: wall_clock() + elapsed[0],
+            ),
+            patch(
+                "matching.home_cache.timezone.now",
+                side_effect=lambda: now + timedelta(seconds=elapsed[0]),
+            ),
+        ):
+            self.assertEqual(self.read(computed), {"total": 9})
+            self.assertEqual(self.read(computed), {"total": 9})
+        computed.assert_called_once()
+
     def test_six_slow_requests_share_one_computation_on_both_backends(self):
         for backend in (caches["default"], LocMemCache(str(uuid.uuid4()), {})):
             with self.subTest(backend=type(backend).__name__):
