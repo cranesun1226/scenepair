@@ -144,6 +144,22 @@ class ComposeEnvironmentTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout), values
 
+    def test_local_public_beta_reaches_web_and_api_but_not_tools(self):
+        for value in ("true", "false"):
+            with self.subTest(value=value):
+                config, _ = self.render(
+                    "docker-compose.yml", {"PUBLIC_BETA_ENABLED": value}
+                )
+                services = config["services"]
+                for service in ("django", "next"):
+                    self.assertEqual(
+                        services[service]["environment"]["PUBLIC_BETA_ENABLED"], value
+                    )
+                for service in ("django-check", "next-check"):
+                    self.assertEqual(
+                        services[service]["environment"]["PUBLIC_BETA_ENABLED"], "False"
+                    )
+
     def test_collector_controls_and_keys_reach_only_their_intended_services(self):
         for filename in ("docker-compose.yml", "compose.release.yml"):
             with self.subTest(filename=filename):

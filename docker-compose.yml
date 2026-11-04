@@ -45,6 +45,7 @@ x-django-environment: &django-environment
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   YOUTUBE_TOKEN_ENCRYPTION_KEY: ${YOUTUBE_TOKEN_ENCRYPTION_KEY:-}
   UNIFIED_AUTH_ENABLED: ${UNIFIED_AUTH_ENABLED:-false}
+  PUBLIC_BETA_ENABLED: ${PUBLIC_BETA_ENABLED:-false}
   SMS_ENABLED: ${SMS_ENABLED:-false}
   SMS_DAILY_LIMIT: ${SMS_DAILY_LIMIT:-100}
   SENS_ACCESS_KEY: ${SENS_ACCESS_KEY:-}
@@ -130,6 +131,7 @@ x-next-container: &next-container
   image: ${DEVELOPMENT_IMAGE_PREFIX:-${COMPOSE_PROJECT_NAME:-porturun}}-next-development
   environment:
     UNIFIED_AUTH_ENABLED: ${UNIFIED_AUTH_ENABLED:-false}
+    PUBLIC_BETA_ENABLED: ${PUBLIC_BETA_ENABLED:-false}
     API_ORIGIN: http://django:8000
     NEXT_PUBLIC_SITE_URL: http://localhost:3000
     PUBLIC_SITE_URL: http://localhost:3000
@@ -236,6 +238,7 @@ services:
       INFLUENCER_SITE_URL: http://localhost:3100
       # 기존 경로는 기본 비활성 상태로, 통합 인증은 테스트별 override로 검사한다.
       UNIFIED_AUTH_ENABLED: "False"
+      PUBLIC_BETA_ENABLED: "False"
       SENTRY_DSN: ""
       PRODUCT_ANALYTICS_ENABLED: "False"
       POSTHOG_PROJECT_API_KEY: ""
@@ -254,6 +257,7 @@ services:
     <<: *next-container
     profiles: [tools]
     environment:
+      PUBLIC_BETA_ENABLED: "False"
       SENTRY_DSN: ""
       NEXT_PUBLIC_SENTRY_DSN: ""
       NEXT_PUBLIC_POSTHOG_KEY: ""
