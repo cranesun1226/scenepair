@@ -3,6 +3,7 @@ from datetime import timedelta
 from unittest.mock import Mock
 
 import httpx
+import pytest
 
 from automation.collector.automatic_batch import BatchQueue
 from automation.collector.automatic_llm import ResearchLLM
@@ -332,3 +333,204 @@ def test_provider_rejection_does_not_exhaust_paid_attempts(tmp_path, monkeypatch
             assert ledger.dispatches("fingerprint0") == 0
             assert str(stage.call_args.args[0].error) == "llm_rate_limited"
         assert store.connection.execute("SELECT count(*) FROM llm_calls").fetchone()[0] == 5
+
+
+def test_missing_legacy_upload_recovers_all_requests_without_new_paid_attempts(
+    tmp_path, monkeypatch
+):
+    uploads = creates = 0
+    with Store(tmp_path) as store:
+
+        def handler(request):
+            nonlocal uploads, creates
+            if request.method == "GET" and request.url.path == "/v1/files":
+                return httpx.Response(200, json={"data": [], "has_more": False})
+            if request.method == "POST" and request.url.path == "/v1/files":
+                uploads += 1
+                for call_id, raw in original:
+                    assert queue.line(call_id, json.loads(raw)["body"]).encode() in request.content
+                return httpx.Response(200, json={"id": "recovered-file"})
+            if request.method == "POST" and request.url.path == "/v1/batches":
+                creates += 1
+                assert json.loads(request.content)["metadata"]["porturun_batch_key"] == group["id"]
+                return httpx.Response(200, json={"id": "recovered-batch"})
+            assert request.url.path == "/v1/batches/recovered-batch"
+            return httpx.Response(200, json={"status": "in_progress"})
+
+        queue, ledger, stage = batch(store, monkeypatch, handler)
+        enqueue(queue, count=122)
+        original = store.connection.execute("SELECT id,payload FROM llm_batch_items").fetchall()
+        group = queue.group()
+        group.update(state="UPLOADING", created=(utcnow() - timedelta(days=19)).isoformat())
+        queue.save(group)
+        queue.tick()
+        restarted = BatchQueue(store, queue.llm, ledger, queue.cache, {}, stage, queue.run_id)
+        restarted.tick()
+        assert uploads == creates == 1
+        assert restarted.group()["state"] == "SUBMITTED"
+        assert (
+            original
+            == store.connection.execute("SELECT id,payload FROM llm_batch_items").fetchall()
+        )
+        assert store.connection.execute("SELECT count(*) FROM llm_calls").fetchone()[0] == 122
+        assert all(ledger.dispatches(f"fingerprint{i}") == 1 for i in range(122))
+        assert all(ledger.state(f"fingerprint{i}")["batch_pending"] for i in range(122))
+        stage.assert_not_called()
+
+
+def test_unknown_upload_finds_existing_file_on_later_page_without_reupload(tmp_path, monkeypatch):
+    uploads = 0
+    with Store(tmp_path) as store:
+
+        def handler(request):
+            nonlocal uploads
+            if request.method == "POST" and request.url.path == "/v1/files":
+                uploads += 1
+                raise httpx.ReadTimeout("synthetic", request=request)
+            if request.method == "GET" and request.url.path == "/v1/files":
+                if "after" not in request.url.params:
+                    return httpx.Response(200, json={"data": [{"id": "other"}], "has_more": True})
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [
+                            {
+                                "id": "existing-file",
+                                "filename": "porturun-" + queue.group()["id"] + ".jsonl",
+                            }
+                        ],
+                        "has_more": False,
+                    },
+                )
+            if request.method == "POST":
+                assert json.loads(request.content)["input_file_id"] == "existing-file"
+                return httpx.Response(200, json={"id": "batch"})
+            return httpx.Response(200, json={"status": "in_progress"})
+
+        queue, ledger, stage = batch(store, monkeypatch, handler)
+        enqueue(queue, count=1)
+        queue.tick()
+        queue.next_poll = 0
+        queue.tick()
+        assert uploads == 1 and queue.group()["state"] == "SUBMITTED"
+        assert ledger.dispatches("fingerprint0") == 1
+        stage.assert_not_called()
+
+
+def test_upload_retry_waits_then_preserves_unknown_inference_creation_guard(tmp_path, monkeypatch):
+    uploads = creates = 0
+    with Store(tmp_path) as store:
+
+        def handler(request):
+            nonlocal uploads, creates
+            if request.method == "GET":
+                return httpx.Response(200, json={"data": [], "has_more": False})
+            if request.url.path == "/v1/files":
+                uploads += 1
+                if uploads == 1:
+                    raise httpx.ReadTimeout("synthetic", request=request)
+                return httpx.Response(200, json={"id": "file"})
+            creates += 1
+            raise httpx.ReadTimeout("synthetic", request=request)
+
+        queue, ledger, stage = batch(store, monkeypatch, handler)
+        enqueue(queue, count=1)
+        queue.tick()
+        queue.next_poll = 0
+        queue.tick()
+        assert uploads == 1 and creates == 0
+        group = queue.group()
+        group["upload_started_at"] = (utcnow() - timedelta(minutes=6)).isoformat()
+        queue.save(group)
+        queue.next_poll = 0
+        queue.tick()
+        assert uploads == 2 and creates == 1 and queue.group()["state"] == "CREATING"
+        queue.next_poll = 0
+        queue.tick()
+        assert uploads == 2 and creates == 1
+        assert ledger.dispatches("fingerprint0") == 1
+        assert ledger.state("fingerprint0")["batch_pending"]
+        stage.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [
+        httpx.Response(429),
+        httpx.Response(200, json={}),
+        httpx.Response(200, json={"data": [], "has_more": True}),
+        httpx.Response(200, json={"data": [{"id": "same"}], "has_more": True}),
+        httpx.Response(200, json={"data": [], "has_more": "false"}),
+    ],
+)
+def test_upload_recovery_requires_complete_successful_listing(tmp_path, monkeypatch, listing):
+    with Store(tmp_path) as store:
+
+        def handler(request):
+            assert request.method == "GET"
+            return listing
+
+        queue, ledger, stage = batch(store, monkeypatch, handler)
+        enqueue(queue, count=1)
+        group = queue.group()
+        group.update(state="UPLOADING", created=(utcnow() - timedelta(days=2)).isoformat())
+        queue.save(group)
+        queue.tick()
+        assert queue.group()["state"] == "UPLOADING"
+        assert ledger.state("fingerprint0")["batch_pending"]
+        assert ledger.dispatches("fingerprint0") == 1
+        stage.assert_not_called()
+
+
+def test_upload_recovery_respects_pause_and_excludes_expired_requests(tmp_path, monkeypatch):
+    uploads = []
+    with Store(tmp_path) as store:
+
+        def handler(request):
+            if request.method == "GET" and request.url.path == "/v1/files":
+                return httpx.Response(200, json={"data": []})
+            if request.url.path == "/v1/files":
+                uploads.append(request.content)
+                return httpx.Response(200, json={"id": "file"})
+            if request.method == "POST":
+                return httpx.Response(200, json={"id": "batch"})
+            return httpx.Response(200, json={"status": "in_progress"})
+
+        queue, ledger, stage = batch(store, monkeypatch, handler)
+        enqueue(queue)
+        group = queue.group()
+        group.update(state="UPLOADING", created=(utcnow() - timedelta(days=2)).isoformat())
+        queue.save(group)
+        queue.tick(allow_submit=False)
+        assert not uploads
+        call_id, raw = store.connection.execute(
+            "SELECT id,payload FROM llm_batch_items LIMIT 1"
+        ).fetchone()
+        item = json.loads(raw)
+        item["expires"] = (utcnow() - timedelta(seconds=1)).isoformat()
+        store.connection.execute(
+            "UPDATE llm_batch_items SET payload=? WHERE id=?", (json.dumps(item), call_id)
+        )
+        store.connection.commit()
+        queue.next_poll = 0
+        queue.tick()
+        assert len(uploads) == 1 and call_id.encode() not in uploads[0]
+        assert queue.group()["count"] == 1
+        assert stage.call_count == 1
+        assert ledger.state("fingerprint0")["terminal_reason"] == "llm_outcome_unknown"
+
+
+@pytest.mark.parametrize("field", ["file", "batch"])
+def test_inconsistent_upload_intent_never_submits_another_inference(tmp_path, monkeypatch, field):
+    with Store(tmp_path) as store:
+        request = Mock(side_effect=AssertionError("Provider must not be called"))
+        queue, ledger, stage = batch(store, monkeypatch, request)
+        enqueue(queue, count=1)
+        group = queue.group()
+        group.update(state="UPLOADING", created=(utcnow() - timedelta(days=2)).isoformat())
+        group[field] = "already-known"
+        queue.save(group)
+        queue.tick()
+        request.assert_not_called()
+        stage.assert_not_called()
+        assert ledger.state("fingerprint0")["batch_pending"]

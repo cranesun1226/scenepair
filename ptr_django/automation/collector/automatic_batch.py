@@ -15,6 +15,7 @@ from automation.collector.research_store import stamp, utcnow
 # 제공자의 요청/파일 규격이다. 일일 처리량이나 동시 Batch 수 상한이 아니다.
 MAX_BATCH_REQUESTS = 50000
 MAX_BATCH_BYTES = 200 * 1000 * 1000
+UPLOAD_RECOVERY_DELAY = timedelta(minutes=5)
 
 
 class BatchQueue:
@@ -72,13 +73,20 @@ class BatchQueue:
         seen = set()
         while True:
             listing = self.request("GET", path, params={"limit": 100, **params}).json()
-            rows = listing.get("data", [])
+            rows = listing["data"]
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise ValueError("Invalid provider listing")
             found = next((row for row in rows if predicate(row)), None)
             if found:
                 return found
             cursor = listing.get("last_id") or (rows[-1].get("id") if rows else None)
-            if not listing.get("has_more") or not cursor or cursor in seen:
+            has_more = listing.get("has_more", False)
+            if type(has_more) is not bool:
+                raise ValueError("Invalid provider pagination")
+            if not has_more:
                 return None
+            if not cursor or cursor in seen:
+                raise ValueError("Incomplete provider listing")
             seen.add(cursor)
             params["after"] = cursor
 
@@ -189,6 +197,45 @@ class BatchQueue:
             ensure_ascii=False,
         )
 
+    def upload(self, group):
+        # Uploading a file cannot execute inference. Reuse the persisted requests
+        # and call IDs; never reserve another paid attempt during upload recovery.
+        if group.get("file") or group.get("batch"):
+            raise ValueError("Upload intent already has a provider object")
+        rows = self.db.execute(
+            "SELECT id,payload FROM llm_batch_items WHERE batch_id=? ORDER BY rowid", (group["id"],)
+        ).fetchall()
+        if not rows:
+            raise ValueError("Upload intent has no requests")
+        lines = [self.line(call_id, json.loads(payload)["body"]) for call_id, payload in rows]
+        group.update(
+            state="UPLOADING",
+            upload_started_at=stamp(),
+            upload_attempts=group.get("upload_attempts", 0) + 1,
+            count=len(rows),
+        )
+        self.save(group)
+        value = self.request(
+            "POST",
+            "files",
+            files={
+                "file": (
+                    "porturun-" + group["id"] + ".jsonl",
+                    "\n".join(lines).encode(),
+                    "application/jsonl",
+                )
+            },
+            data={
+                "purpose": "batch",
+                "expires_after[anchor]": "created_at",
+                "expires_after[seconds]": "172800",
+            },
+        ).json()
+        if not isinstance(value["id"], str) or not value["id"]:
+            raise ValueError("Invalid provider file")
+        group.update(file=value["id"], state="READY")
+        self.save(group)
+
     def tick_group(self, group, allow_submit):
         try:
             expired = self.db.execute(
@@ -221,44 +268,28 @@ class BatchQueue:
                     )
                 ):
                     return
-                group["state"] = "UPLOADING"
-                self.save(group)
-                rows = self.db.execute(
-                    "SELECT id,payload FROM llm_batch_items WHERE batch_id=?", (group["id"],)
-                )
-                # 제공자 파일 규격 내에서 제출한다. 로컬 임시 원문 복사본은 없다.
-                lines = []
-                for call_id, payload in rows:
-                    item = json.loads(payload)
-                    lines.append(self.line(call_id, item["body"]))
-                value = self.request(
-                    "POST",
-                    "files",
-                    files={
-                        "file": (
-                            "porturun-" + group["id"] + ".jsonl",
-                            "\n".join(lines).encode(),
-                            "application/jsonl",
-                        )
-                    },
-                    data={
-                        "purpose": "batch",
-                        "expires_after[anchor]": "created_at",
-                        "expires_after[seconds]": "172800",
-                    },
-                ).json()
-                group.update(file=value["id"], state="READY")
-                self.save(group)
+                self.upload(group)
             if group["state"] == "UPLOADING":
+                if group.get("file") or group.get("batch"):
+                    raise ValueError("Upload intent already has a provider object")
                 found = self.find_remote(
                     "files",
                     lambda f: f.get("filename") == "porturun-" + group["id"] + ".jsonl",
                     purpose="batch",
                 )
                 if not found:
-                    return  # 응답이 불명한 파일을 다시 업로드하지 않는다.
-                group.update(file=found["id"], state="READY")
-                self.save(group)
+                    started = datetime.fromisoformat(
+                        group.get("upload_started_at", group["created"])
+                    )
+                    if not allow_submit or utcnow() - started < UPLOAD_RECOVERY_DELAY:
+                        return
+                    # Only an exhaustive successful lookup permits upload retry.
+                    # CREATING/SUBMITTED never use this path: inference creation
+                    # with an unknown outcome must keep its existing dedup guard.
+                    self.upload(group)
+                else:
+                    group.update(file=found["id"], state="READY")
+                    self.save(group)
             if group["state"] == "READY" and allow_submit:
                 group["state"] = "CREATING"
                 self.save(group)
