@@ -63,6 +63,14 @@ def test_claim_reuses_only_the_store_cleaned_in_the_same_poll(tmp_path, monkeypa
         store.save_video(
             {"video_id": "ABCDEFGHIJK", "fetched_at": (utcnow() - timedelta(days=31)).isoformat()}
         )
+        store.connection.execute(
+            "CREATE TABLE outbox (id TEXT PRIMARY KEY, content BLOB, digest TEXT, expires_at TEXT)"
+        )
+        store.connection.execute(
+            "INSERT INTO outbox VALUES ('expired',X'01','digest',?)",
+            ((utcnow() - timedelta(days=1)).isoformat(),),
+        )
+        store.connection.commit()
     original = Store.purge
     cleanups = []
 
@@ -75,6 +83,7 @@ def test_claim_reuses_only_the_store_cleaned_in_the_same_poll(tmp_path, monkeypa
 
     def run(remote, job, store, *args):
         assert store.video("ABCDEFGHIJK") is None
+        assert store.connection.execute("SELECT count(*) FROM outbox").fetchone()[0] == 0
         return "COMPLETE", ""
 
     monkeypatch.setattr(automatic_worker, "run_automatic", run)
@@ -105,7 +114,9 @@ def test_cleanup_result_is_reused_across_claims_until_the_next_hour(tmp_path, mo
     monkeypatch.setattr(server_worker, "SHUTDOWN", event)
     monkeypatch.setattr(server_worker.time, "monotonic", lambda: 4000)
     monkeypatch.setattr(server_worker.config, "load_settings", lambda: Mock())
-    monkeypatch.setattr(server_worker, "Remote", Mock(return_value=Mock()))
+    remote = Mock()
+    remote.post.side_effect = [None, {"kind": "automatic"}, {"kind": "automatic"}]
+    monkeypatch.setattr(server_worker, "Remote", Mock(return_value=remote))
     monkeypatch.setattr(server_worker, "Path", lambda *args: tmp_path / "progress")
     directories = {tmp_path / "automatic"}
     cleanup = Mock(return_value=directories)
@@ -121,6 +132,35 @@ def test_cleanup_result_is_reused_across_claims_until_the_next_hour(tmp_path, mo
     server_worker.main()
     assert observed == [directories, directories]
     cleanup.assert_called_once()
+
+
+def test_startup_claims_before_cleanup_and_reuses_only_completed_cleanup(tmp_path, monkeypatch):
+    from automation.collector import server_worker
+
+    event = server_worker.threading.Event()
+    monkeypatch.setattr(event, "wait", lambda *args: event.is_set())
+    monkeypatch.setattr(server_worker, "SHUTDOWN", event)
+    monkeypatch.setattr(server_worker.config, "load_settings", lambda: Mock())
+    remote = Mock()
+    remote.post.return_value = {"kind": "automatic"}
+    monkeypatch.setattr(server_worker, "Remote", Mock(return_value=remote))
+    monkeypatch.setattr(server_worker, "Path", lambda *args: tmp_path / "progress")
+    cleanup = Mock(side_effect=AssertionError("Startup cleanup must be leased"))
+    monkeypatch.setattr(server_worker, "purge", cleanup)
+    observed = []
+    directory = (tmp_path / "automatic").resolve()
+
+    def process(*args, purged_directories):
+        observed.append(set(purged_directories))
+        # Actual process adds the store only after locked cleanup completes.
+        purged_directories.add(directory)
+        if len(observed) == 2:
+            event.set()
+
+    monkeypatch.setattr(server_worker, "process", process)
+    server_worker.main()
+    assert observed == [set(), {directory}]
+    cleanup.assert_not_called()
 
 
 def test_lease_is_renewed_during_slow_cleanup_before_analysis(tmp_path, monkeypatch):

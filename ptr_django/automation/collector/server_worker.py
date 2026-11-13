@@ -206,8 +206,10 @@ def public_progress(stats):
 
 
 def process(
-    remote, job, directory, settings, client_factory=build_client, *, purged_directories=()
+    remote, job, directory, settings, client_factory=build_client, *, purged_directories=None
 ):
+    if purged_directories is None:
+        purged_directories = set()
     if job["kind"] == "automatic":
         from automation.collector.automatic_worker import run_automatic
 
@@ -274,6 +276,9 @@ def process(
                     Store(Path(directory) / "automatic") as store,
                     store.locked(purge=store.directory not in purged_directories),
                 ):
+                    if store.directory not in purged_directories:
+                        purge_outbox(store)
+                    purged_directories.add(store.directory)
                     status, reason = run_automatic(
                         remote,
                         job,
@@ -324,17 +329,21 @@ def process(
     )
 
 
+def purge_outbox(store):
+    store.connection.execute(
+        "CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, content BLOB, digest TEXT, expires_at TEXT)"
+    )
+    store.connection.execute("DELETE FROM outbox WHERE expires_at<=?", (stamp(),))
+    store.connection.commit()
+
+
 def purge(directory):
     purged = set()
     for database in Path(directory).glob("*/jobs.sqlite3"):
         store = Store(database.parent)
         try:
             with store.locked():
-                store.connection.execute(
-                    "CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, content BLOB, digest TEXT, expires_at TEXT)"
-                )
-                store.connection.execute("DELETE FROM outbox WHERE expires_at<=?", (stamp(),))
-                store.connection.commit()
+                purge_outbox(store)
                 purged.add(store.directory)
         except RuntimeError:
             pass
@@ -349,18 +358,26 @@ def main():
     settings = config.load_settings()
     remote = Remote(os.getenv("RESEARCH_API_ORIGIN", ""), os.getenv("RESEARCH_API_TOKEN", ""))
     directory = os.getenv("RESEARCH_DATA_DIR", "/state")
-    purged = 0
+    purged = None
     purged_directories = set()
     while not SHUTDOWN.is_set():
         job = None
         try:
-            if time.monotonic() - purged >= 3600:
-                purged_directories = purge(directory)
-                purged = time.monotonic()
+            poll_started = time.monotonic()
+            cleanup_due = purged is None or poll_started - purged >= 3600
+            if cleanup_due:
+                purged_directories.clear()
             job = remote.post("claim", capabilities())
             Path("/tmp/collector-progress").write_text(str(time.time()))
             if job:
+                # The claimed store is cleaned under its lease heartbeat in process().
+                # A large startup cleanup must not precede job ownership/liveness.
                 process(remote, job, directory, settings, purged_directories=purged_directories)
+                if cleanup_due and purged_directories:
+                    purged = poll_started
+            elif cleanup_due:
+                purged_directories.update(purge(directory))
+                purged = time.monotonic()
         except Exception as exc:
             if job and (not isinstance(exc, RemoteFailure) or exc.status is not None):
                 try:
