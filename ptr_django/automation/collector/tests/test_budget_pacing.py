@@ -19,6 +19,9 @@ UTC = ZoneInfo("UTC")
 def pacific(monkeypatch, *, day=20, hour=0):
     moment = datetime(2026, 10, day, hour, tzinfo=PACIFIC).astimezone(UTC)
     monkeypatch.setattr(automatic_limits, "utcnow", lambda: moment)
+    # The budget and its cache must share a clock, including after the fixture date.
+    monkeypatch.setattr("automation.collector.automatic_worker.utcnow", lambda: moment)
+    monkeypatch.setattr("automation.collector.research_store.utcnow", lambda: moment)
     return moment
 
 
