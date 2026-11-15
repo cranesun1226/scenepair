@@ -591,6 +591,8 @@ class RestoreReadinessTests(unittest.TestCase):
         def command(*args, **kwargs):
             if args[:2] == ("docker", "run"):
                 self.assertEqual(args[args.index("--cpus") + 1], "0.10")
+            if "pg_restore" in args:
+                self.assertEqual(kwargs["timeout"], 2700)
             if "createuser" in args:
                 self.assertTrue(tcp_ready[0], "restore started during temporary initialization")
             return b"1"

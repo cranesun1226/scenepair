@@ -259,7 +259,7 @@ def restore_check(dump):
         run("docker", "exec", name, "createdb", "-U", "postgres", "-O", "porturun", "porturun")
         with open(dump, "rb") as source:
             run("docker", "exec", "-i", name, "pg_restore", "-U", "postgres", "-d", "porturun",
-                "--exit-on-error", stdin=source, timeout=1800)
+                "--exit-on-error", stdin=source, timeout=2700)
         count = int(run("docker", "exec", name, "psql", "-U", "postgres", "-d", "porturun",
                         "-Atc", "SELECT count(*) FROM django_migrations;").decode().strip())
         if count < 1:
