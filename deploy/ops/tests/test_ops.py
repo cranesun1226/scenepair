@@ -2,9 +2,11 @@ import fcntl
 import json
 import os
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
+import time
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -510,13 +512,14 @@ class BackupCapacityTests(unittest.TestCase):
                 "Image": "sha256:existing-postgres-image"}
         for timeout in (False, True):
             with self.subTest(timeout=timeout), tempfile.TemporaryDirectory() as directory:
-                def execute(args, **kwargs):
-                    if "pg_dump" in args:
-                        if timeout:
-                            raise subprocess.TimeoutExpired("docker", 1800)
-                        kwargs["stdout"].write(b"synthetic custom dump")
-                    return subprocess.CompletedProcess(args, 0)
-                with patch("host.run", return_value=json.dumps([item]).encode()), patch("host.subprocess.run", side_effect=execute) as run:
+                def copy(process, target):
+                    if timeout:
+                        raise subprocess.TimeoutExpired("pg_dump", 1800)
+                    target.write(b"synthetic custom dump")
+                with patch("host.run", return_value=json.dumps([item]).encode()), \
+                        patch("host.subprocess.Popen") as popen, \
+                        patch("host.copy_dump", side_effect=copy), patch("host.subprocess.run") as cleanup:
+                    popen.return_value.poll.return_value = 0
                     destination = Path(directory) / "database.dump"
                     if timeout:
                         with self.assertRaises(subprocess.TimeoutExpired):
@@ -524,7 +527,7 @@ class BackupCapacityTests(unittest.TestCase):
                     else:
                         host.dump_database("postgres-id", destination)
                         self.assertEqual(destination.read_bytes(), b"synthetic custom dump")
-                    command = run.call_args_list[0]
+                    command = popen.call_args
                     args = command.args[0]
                     self.assertEqual(args[args.index("--cpus") + 1], "0.10")
                     self.assertEqual(args[args.index("--network") + 1], "container:postgres-id")
@@ -532,8 +535,44 @@ class BackupCapacityTests(unittest.TestCase):
                     self.assertNotIn("synthetic-private-password", str(args))
                     self.assertEqual(command.kwargs["env"]["PGPASSWORD"], "synthetic-private-password")
                     self.assertIn("--compress=lz4:1", args)
-                    self.assertEqual(run.call_args.args[0][1:3], ["rm", "-f"])
+                    self.assertEqual(cleanup.call_args.args[0][1:3], ["rm", "-f"])
+                    popen.return_value.stdout.close.assert_called_once()
                     self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+
+
+class DumpStreamTests(unittest.TestCase):
+    def test_stream_preserves_every_byte_and_limits_consumption_rate(self):
+        payload = b"synthetic-dump" * 4096
+        process = subprocess.Popen([sys.executable, "-c",
+                                    "import sys; sys.stdout.buffer.write(b'synthetic-dump'*4096)"],
+                                   stdout=subprocess.PIPE)
+        try:
+            with tempfile.TemporaryFile() as target:
+                started = time.monotonic()
+                host.copy_dump(process, target, rate=len(payload) * 2, timeout=5)
+                elapsed = time.monotonic() - started
+                target.seek(0)
+                self.assertEqual(target.read(), payload)
+                self.assertGreaterEqual(elapsed, 0.49)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            process.stdout.close()
+
+    def test_silent_and_failed_dump_cannot_report_success(self):
+        for script, error in (("import time; time.sleep(10)", subprocess.TimeoutExpired),
+                              ("raise SystemExit(2)", subprocess.CalledProcessError)):
+            with self.subTest(script=script), tempfile.TemporaryFile() as target:
+                process = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE)
+                try:
+                    with self.assertRaises(error):
+                        host.copy_dump(process, target, timeout=0.2)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                    process.wait()
+                    process.stdout.close()
 
 
 class RestoreReadinessTests(unittest.TestCase):
