@@ -146,7 +146,7 @@ services:
       start_interval: 1s
       retries: 4
     stop_grace_period: 180s
-    cpus: 0.75
+    cpus: ${RESEARCH_COLLECTOR_CPU_LIMIT:-0.75}
     mem_limit: ${RESEARCH_COLLECTOR_MEMORY_LIMIT:-768m}
     pids_limit: 128
 

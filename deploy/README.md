@@ -17,7 +17,7 @@ scripts/production deploy
 
 배포는 이미지 빌드·사전 검사·온라인 백업·마이그레이션·HTTPS 확인·경로 전환·worker 교체를 수행한다. 배포마다 공개 응답·실제 이미지 SHA·worker 단일 실행과 백업 완료를 확인한다. 수집기는 컨테이너 건강 상태 외에 작업 인수·체크포인트 갱신도 확인한다. `deploy`가 이 검사를 수행하므로 성공 직후 `check`·`verify`를 반복하지 않는다. `verify`는 상태를 다시 확인할 때 사용한다.
 
-CPU가 부족할 때 PostgreSQL·웹이 수집·백그라운드 worker보다 먼저 실행되도록 CPU 가중치를 둔다. 가중치는 CPU 예약이나 호출 예산 변경이 아니며, 여유 CPU는 기존 한도 안에서 worker가 사용할 수 있다. 느린 초기 탐색 계산도 캐시에 게시할 수 있도록 채우기 잠금은 60초, 동시 요청 대기는 최대 30초로 제한한다. 공개 상태 변경과 실제 자료 만료 시각의 검증은 유지한다.
+CPU가 부족할 때 PostgreSQL·웹이 수집·백그라운드 worker보다 먼저 실행되도록 CPU 가중치를 둔다. Lightsail의 가중치는 버스트 잔량 소진을 막지 못하므로 `RESEARCH_COLLECTOR_CPU_LIMIT`로 수집기 CPU 상한도 지정한다. 2 vCPU·8GB 운영 호스트는 0.20으로 설정한다. 내부 API·DB가 소비하는 CPU도 함께 측정하고, 5분 평균 사용률이 지속 기준 30% 아래에서 버스트 잔량을 회복하는지 확인한다. 수집 처리량은 줄어들지만 기존 체크포인트·호출 예산은 유지한다. 긴급 조정은 `docker update --cpus 0.20 <활성 수집기 컨테이너>`로 재생성 없이 반영하고, 같은 값을 운영 환경 파일에 보관해 다음 배포에도 적용한다. 가중치는 CPU 예약이나 호출 예산 변경이 아니며, 여유 CPU는 기존 한도 안에서 worker가 사용할 수 있다. 느린 초기 탐색 계산도 캐시에 게시할 수 있도록 채우기 잠금은 60초, 동시 요청 대기는 최대 30초로 제한한다. 공개 상태 변경과 실제 자료 만료 시각의 검증은 유지한다.
 
 환경 파일은 기존 비밀값을 유지하며 필요한 키만 갱신하고 권한 600으로 보관한다. 공개 URL은 `PUBLIC_SITE_URL=INFLUENCER_SITE_URL=https://porturun.com`, `ADVERTISER_SITE_URL=https://advertiser.porturun.com`이다. 환경 변경은 정상 재배포로 반영한다. 암호화·서명 키 교체는 저장된 데이터와 별도로 계획한다.
 
@@ -33,7 +33,7 @@ CPU가 부족할 때 PostgreSQL·웹이 수집·백그라운드 worker보다 먼
 
 홈·탐색의 숫자는 `matching_discoverysummary`의 숫자 전용 읽기 모델에서 가져온다. `matching-worker`가 기존 작업에 앞서 약 30초 주기로 갱신하고, 배포는 트래픽 전환 전에 `refresh_discovery_summary`로 준비한다. 첫 세션 응답에 포함해 목록·순위 요청 전부터 표시하며, 원문·순위·권한 판단은 이 모델을 사용하지 않는다. 집계 시각은 홈 숫자 카드에서 확인할 수 있다. 5분 넘게 갱신되지 않은 값은 폐기하고 기존 집계 경로를 사용한다. 운영자가 필요할 때 `python manage.py refresh_discovery_summary`로 다시 준비할 수 있다. Redis를 비우거나 이전 앱 슬롯으로 돌아가도 숫자 행과 기존 수집 결과는 보존된다.
 
-4 vCPU·8GB 호스트의 웹·DB 프로필은 [환경 예시](production.env.example)의 `WEB_CONCURRENCY`·`DB_POOL_*`·`POSTGRES_*`로 지정한다. 기본 웹 프로세스 수는 2개로 유지한다. DB 풀은 프로세스별이므로 두 슬롯과 worker의 최대 연결 합계를 PostgreSQL `max_connections`보다 낮게 둔다. DB 메모리와 공유 메모리 변경은 DB 컨테이너를 재시작한다. 최신 백업을 확인하고 작업자를 정지한 점검 시간에 DB 설정을 적용한 뒤 정상 배포한다. 공개 집계의 단일·동시 조회 시간과 요청 실패, 메모리 여유를 전후에 확인한다. DB 설정은 앱 슬롯 rollback과 별도로 원복해야 한다. 수집기는 SQLite 파일 캐시도 컨테이너 메모리 한도에 포함된다. `RESEARCH_COLLECTOR_MEMORY_LIMIT`로 상한을 조절하고 호스트 가용 메모리·파일 캐시 재읽기·실제 처리량을 함께 확인한다.
+운영 Lightsail 8GB 플랜은 2 vCPU이며 웹·DB 프로필은 [환경 예시](production.env.example)의 `WEB_CONCURRENCY`·`DB_POOL_*`·`POSTGRES_*`로 지정한다. 기본 웹 프로세스 수는 2개로 유지한다. DB 풀은 프로세스별이므로 두 슬롯과 worker의 최대 연결 합계를 PostgreSQL `max_connections`보다 낮게 둔다. DB 메모리와 공유 메모리 변경은 DB 컨테이너를 재시작한다. 최신 백업을 확인하고 작업자를 정지한 점검 시간에 DB 설정을 적용한 뒤 정상 배포한다. 공개 집계의 단일·동시 조회 시간과 요청 실패, 메모리 여유를 전후에 확인한다. DB 설정은 앱 슬롯 rollback과 별도로 원복해야 한다. 수집기는 SQLite 파일 캐시도 컨테이너 메모리 한도에 포함된다. `RESEARCH_COLLECTOR_MEMORY_LIMIT`로 상한을 조절하고 호스트 가용 메모리·파일 캐시 재읽기·실제 처리량을 함께 확인한다.
 
 앱 문제는 `scripts/production status`로 상태를 확인한 뒤 호환되는 이전 슬롯에 `scripts/production rollback`한다. DB는 자동으로 되돌리지 않는다. 인증·금융·공식 검수·로고·수집기 호환성은 배포 스크립트의 검사 결과를 따른다.
 
