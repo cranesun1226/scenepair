@@ -5,6 +5,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -148,10 +149,9 @@ class BackupTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch("host.postgres", return_value="existing-postgres").start()
         patch("host.run", return_value=b"12506803").start()
+        patch("host.backup_capacity", return_value=nullcontext()).start()
         self.restore = patch("host.restore_check").start()
-        def dump(*args, **kwargs):
-            kwargs["stdout"].write(b"dump data")
-        patch("host.subprocess.run", side_effect=dump).start()
+        patch("host.dump_database", side_effect=lambda pg, path: path.write_bytes(b"dump data")).start()
 
     def test_backup_contains_environment_and_remote_verified_dump(self):
         host.validate_config(self.config)
@@ -480,6 +480,62 @@ class BillingMonitorTests(unittest.TestCase):
         self.assertEqual(json.loads(messages[1]["Message"])["issues"], [])
 
 
+class BackupCapacityTests(unittest.TestCase):
+    def test_collector_cap_is_restored_after_success_failure_and_termination(self):
+        for failure in (None, RuntimeError("failed backup"), SystemExit(143)):
+            with self.subTest(failure=type(failure).__name__):
+                collector = {"Id": "collector", "State": {"Running": True},
+                             "Config": {"Labels": {"com.docker.compose.service": "advertiser-collector"}},
+                             "HostConfig": {"NanoCpus": 150_000_000}}
+                base = [{"Id": "caddy", "Config": {"Labels": {"com.docker.compose.service": "caddy"}}}]
+                def command(*args, **kwargs):
+                    if "active-slot" in str(args):
+                        return b"green"
+                    if "inspect" in args:
+                        return b'[{"HostConfig": {"NanoCpus": 50000000}}]'
+                    return b""
+                with patch("host.containers", side_effect=[base, [collector]]), patch("host.run", side_effect=command) as run:
+                    try:
+                        with host.backup_capacity({"project": "production"}):
+                            if failure:
+                                raise failure
+                    except (RuntimeError, SystemExit):
+                        if failure is None:
+                            raise
+                    updates = [call.args for call in run.call_args_list if "update" in call.args]
+                self.assertEqual([args[3] for args in updates], ["0.05", "0.15"])
+
+    def test_dump_has_bounded_cpu_private_credentials_and_cleanup_on_timeout(self):
+        item = {"Config": {"Env": ["POSTGRES_PASSWORD=synthetic-private-password"]},
+                "Image": "sha256:existing-postgres-image"}
+        for timeout in (False, True):
+            with self.subTest(timeout=timeout), tempfile.TemporaryDirectory() as directory:
+                def execute(args, **kwargs):
+                    if "pg_dump" in args:
+                        if timeout:
+                            raise subprocess.TimeoutExpired("docker", 1800)
+                        kwargs["stdout"].write(b"synthetic custom dump")
+                    return subprocess.CompletedProcess(args, 0)
+                with patch("host.run", return_value=json.dumps([item]).encode()), patch("host.subprocess.run", side_effect=execute) as run:
+                    destination = Path(directory) / "database.dump"
+                    if timeout:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            host.dump_database("postgres-id", destination)
+                    else:
+                        host.dump_database("postgres-id", destination)
+                        self.assertEqual(destination.read_bytes(), b"synthetic custom dump")
+                    command = run.call_args_list[0]
+                    args = command.args[0]
+                    self.assertEqual(args[args.index("--cpus") + 1], "0.10")
+                    self.assertEqual(args[args.index("--network") + 1], "container:postgres-id")
+                    self.assertNotIn("--volume", args)
+                    self.assertNotIn("synthetic-private-password", str(args))
+                    self.assertEqual(command.kwargs["env"]["PGPASSWORD"], "synthetic-private-password")
+                    self.assertIn("--compress=lz4:1", args)
+                    self.assertEqual(run.call_args.args[0][1:3], ["rm", "-f"])
+                    self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+
+
 class RestoreReadinessTests(unittest.TestCase):
     def test_socket_only_initialization_cannot_start_restore(self):
         polls, tcp_ready = [], [False]
@@ -494,6 +550,8 @@ class RestoreReadinessTests(unittest.TestCase):
                 tcp_ready[0] = True
             return subprocess.CompletedProcess(args, 0)
         def command(*args, **kwargs):
+            if args[:2] == ("docker", "run"):
+                self.assertEqual(args[args.index("--cpus") + 1], "0.15")
             if "createuser" in args:
                 self.assertTrue(tcp_ready[0], "restore started during temporary initialization")
             return b"1"
