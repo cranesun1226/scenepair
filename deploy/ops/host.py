@@ -166,17 +166,17 @@ def backup_capacity(config):
         raise RuntimeError("Collector not unique")
     item = collectors[0] if collectors else None
     original = item["HostConfig"]["NanoCpus"] if item else 0
-    changed = item is not None and (not original or original > 50_000_000)
+    changed = item is not None and (not original or original > 10_000_000)
     try:
         if changed:
-            run("docker", "update", "--cpus", "0.05", item["Id"], timeout=20)
+            run("docker", "update", "--cpus", "0.01", item["Id"], timeout=20)
         yield
     finally:
         if changed:
             # The deployment lock spans this context. Still preserve an explicit
             # operator adjustment rather than overwriting a concurrently changed cap.
             current = json.loads(run("docker", "inspect", item["Id"], timeout=20))[0]
-            if current["HostConfig"]["NanoCpus"] == 50_000_000:
+            if current["HostConfig"]["NanoCpus"] == 10_000_000:
                 run("docker", "update", "--cpus", str(original / 1_000_000_000),
                     item["Id"], timeout=20)
 
@@ -242,7 +242,7 @@ def restore_check(dump):
     name = "porturun-restore-" + os.urandom(8).hex()
     try:
         run("docker", "run", "-d", "--name", name, "--network", "none", "--memory", "512m",
-            "--cpus", "0.15", "--cpu-shares", "128",
+            "--cpus", "0.10", "--cpu-shares", "128",
             "--label", "porturun.restore-test=true", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
             "postgres:17")
         for _ in range(45):

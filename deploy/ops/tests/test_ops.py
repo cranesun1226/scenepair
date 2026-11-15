@@ -494,7 +494,7 @@ class BackupCapacityTests(unittest.TestCase):
                     if "active-slot" in str(args):
                         return b"green"
                     if "inspect" in args:
-                        return b'[{"HostConfig": {"NanoCpus": 50000000}}]'
+                        return b'[{"HostConfig": {"NanoCpus": 10000000}}]'
                     return b""
                 with patch("host.containers", side_effect=[base, [collector]]), patch("host.run", side_effect=command) as run:
                     try:
@@ -505,7 +505,7 @@ class BackupCapacityTests(unittest.TestCase):
                         if failure is None:
                             raise
                     updates = [call.args for call in run.call_args_list if "update" in call.args]
-                self.assertEqual([args[3] for args in updates], ["0.05", "0.15"])
+                self.assertEqual([args[3] for args in updates], ["0.01", "0.15"])
 
     def test_dump_has_bounded_cpu_private_credentials_and_cleanup_on_timeout(self):
         item = {"Config": {"Env": ["POSTGRES_PASSWORD=synthetic-private-password"]},
@@ -590,7 +590,7 @@ class RestoreReadinessTests(unittest.TestCase):
             return subprocess.CompletedProcess(args, 0)
         def command(*args, **kwargs):
             if args[:2] == ("docker", "run"):
-                self.assertEqual(args[args.index("--cpus") + 1], "0.15")
+                self.assertEqual(args[args.index("--cpus") + 1], "0.10")
             if "createuser" in args:
                 self.assertTrue(tcp_ready[0], "restore started during temporary initialization")
             return b"1"
