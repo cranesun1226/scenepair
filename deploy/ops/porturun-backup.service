@@ -10,7 +10,7 @@ UMask=0077
 EnvironmentFile=/etc/porturun/operations-aws.env
 Environment=HOME=/var/lib/porturun-operations AWS_EC2_METADATA_DISABLED=true
 ExecStart=/opt/porturun-operations/.venv/bin/python /opt/porturun-operations/host.py backup
-TimeoutStartSec=2400
+TimeoutStartSec=3600
 Nice=10
 CPUQuota=10%
 IOSchedulingClass=idle
