@@ -240,6 +240,18 @@ class ComposeEnvironmentTests(unittest.TestCase):
                 self.assertEqual(int(collector["mem_limit"]), expected * 1024**2)
                 self.assertNotIn("RESEARCH_COLLECTOR_MEMORY_LIMIT", collector["environment"])
 
+    def test_collector_cpu_budget_is_host_configurable_without_changing_api_budgets(self):
+        default, _ = self.render("compose.release.yml")
+        tuned, _ = self.render(
+            "compose.release.yml", {"RESEARCH_COLLECTOR_CPU_LIMIT": "0.20"}
+        )
+        original = default["services"]["advertiser-collector"]
+        collector = tuned["services"]["advertiser-collector"]
+        self.assertEqual(float(original["cpus"]), 0.75)
+        self.assertEqual(float(collector["cpus"]), 0.20)
+        self.assertEqual(collector["environment"], original["environment"])
+        self.assertEqual(collector["volumes"], original["volumes"])
+
     def test_release_explicitly_forwards_every_backend_setting(self):
         config, _ = self.render("compose.release.yml")
         expected = {"DATABASE_URL", "WEB_CONCURRENCY"}
