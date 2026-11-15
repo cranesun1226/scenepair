@@ -62,6 +62,14 @@ def billing_issues(value):
     return [code for code, keys in groups.items() if any(value[key] for key in keys)]
 
 
+def cpu_metrics(host):
+    """Only bounded-purpose numeric fields may enter alerts, never host payloads."""
+    cpu = host.get("cpu", {})
+    cpu = cpu if isinstance(cpu, dict) else {}
+    return {key: cpu[key] for key in ("load_per_cpu", "busy_pct", "steal_pct")
+            if type(cpu.get(key)) in (int, float) and math.isfinite(cpu[key]) and cpu[key] >= 0}
+
+
 def issues(host, backup, results, now):
     found = []
     for index, good in enumerate(results):
@@ -99,13 +107,18 @@ def issues(host, backup, results, now):
         duration = probe.get("duration_ms")
         if type(duration) in (int, float) and math.isfinite(duration) and duration > 15000:
             found.append("operations_health_slow")
-        cpu = host.get("cpu", {})
-        cpu = cpu if isinstance(cpu, dict) else {}
-        for key, threshold, code in (("load_per_cpu", 1, "cpu_overloaded"),
-                                     ("steal_pct", 20, "cpu_capacity_limited"),
+        cpu = cpu_metrics(host)
+        # Linux load includes uninterruptible I/O waits. A backup can push load
+        # above the CPU count while capacity remains available. Confirm CPU
+        # saturation with the same five-minute busy/steal sample; older hosts
+        # lacking utilization telemetry retain the conservative load-only check.
+        capacity_used = (cpu["busy_pct"] + cpu["steal_pct"]
+                         if "busy_pct" in cpu and "steal_pct" in cpu else None)
+        if cpu.get("load_per_cpu", 0) >= 1 and (capacity_used is None or capacity_used >= 85):
+            found.append("cpu_overloaded")
+        for key, threshold, code in (("steal_pct", 20, "cpu_capacity_limited"),
                                      ("busy_pct", 85, "cpu_busy")):
-            value = cpu.get(key)
-            if type(value) in (int, float) and math.isfinite(value) and value >= threshold:
+            if cpu.get(key, 0) >= threshold:
                 found.append(code)
         if host.get("memory_available_pct", 0) < 10:
             found.append("memory_low")
@@ -147,7 +160,8 @@ def handler(event, context):
     if notify:
         sns = boto3.client("sns", config=SDK_CONFIG)
         sns.publish(TopicArn=os.environ["ALERT_TOPIC"], Subject="Porturun 운영 경보" if updated["active"] else "Porturun 정상 복구",
-                    Message=json.dumps({"service": "porturun", "issues": updated["active"], "at": now}, ensure_ascii=False))
+                    Message=json.dumps({"service": "porturun", "issues": updated["active"], "at": now,
+                                        "cpu": cpu_metrics(host)}, ensure_ascii=False))
     s3.put_object(Bucket=bucket, Key="monitor/state.json", Body=json.dumps(updated).encode(),
                   ContentType="application/json", ServerSideEncryption="AES256")
     print(json.dumps({"issue_count": len(current), "notified": notify}))

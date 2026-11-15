@@ -506,6 +506,52 @@ class RestoreReadinessTests(unittest.TestCase):
 
 
 class CapacityMonitorTests(unittest.TestCase):
+    def test_backup_load_with_spare_cpu_does_not_send_overload_or_recovery_email(self):
+        s3, sns = MagicMock(), MagicMock()
+        previous = {}
+        # Actual host samples from the 2026-11-15 overload/recovery incident.
+        samples = ((1.34, 74.5, 0.5), (1.08, 60.1, 0.2), (0.89, 62.5, 0.2))
+        with patch.dict(os.environ, {"BACKUP_BUCKET": "test", "ALERT_TOPIC": "existing-topic"}), \
+                patch("monitor.boto3.client", side_effect=lambda name, **kwargs: s3 if name == "s3" else sns), \
+                patch("monitor.probe", return_value=True), patch("monitor.time.time", return_value=10000):
+            for load, busy, steal in samples:
+                state = MonitorTests().healthy(10000)
+                state["cpu"] = {"load_per_cpu": load, "busy_pct": busy, "steal_pct": steal}
+                with patch("monitor.read_json", side_effect=[state, {"at": 10000, "restored_at": 10000}, previous]):
+                    monitor.handler({}, None)
+                previous = json.loads(s3.put_object.call_args.kwargs["Body"])
+        sns.publish.assert_not_called()
+
+    def test_sustained_saturation_still_alerts_with_numeric_cpu_context_and_recovers(self):
+        s3, sns = MagicMock(), MagicMock()
+        previous = {}
+        with patch.dict(os.environ, {"BACKUP_BUCKET": "test", "ALERT_TOPIC": "existing-topic"}), \
+                patch("monitor.boto3.client", side_effect=lambda name, **kwargs: s3 if name == "s3" else sns), \
+                patch("monitor.probe", return_value=True), patch("monitor.time.time", return_value=10000):
+            for busy in (90, 90, 60):
+                state = MonitorTests().healthy(10000)
+                state["cpu"] = {"load_per_cpu": 1.2, "busy_pct": busy, "steal_pct": 0,
+                                "private": "must-not-leak"}
+                with patch("monitor.read_json", side_effect=[state, {"at": 10000, "restored_at": 10000}, previous]):
+                    monitor.handler({}, None)
+                previous = json.loads(s3.put_object.call_args.kwargs["Body"])
+        self.assertEqual(sns.publish.call_count, 2)
+        alarm, recovery = [json.loads(call.kwargs["Message"]) for call in sns.publish.call_args_list]
+        self.assertEqual(alarm["issues"], ["cpu_busy", "cpu_overloaded"])
+        self.assertEqual(alarm["cpu"], {"load_per_cpu": 1.2, "busy_pct": 90, "steal_pct": 0})
+        self.assertEqual(recovery["issues"], [])
+
+    def test_missing_or_invalid_utilization_retains_old_host_overload_detection(self):
+        for telemetry in ({}, {"busy_pct": float("nan"), "steal_pct": 0},
+                          {"busy_pct": True, "steal_pct": 0}, {"busy_pct": 60}):
+            state = MonitorTests().healthy(10000)
+            state["cpu"] = {"load_per_cpu": 1.2, **telemetry}
+            with self.subTest(telemetry=telemetry):
+                self.assertIn("cpu_overloaded", monitor.issues(
+                    state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000))
+                self.assertTrue(all(type(value) in (int, float) and value >= 0
+                                    for value in monitor.cpu_metrics(state).values()))
+
     def test_cpu_limit_and_slow_probe_are_reported_with_normal_business_checks(self):
         state = MonitorTests().healthy(10000)
         state.update(cpu={"load_per_cpu": 1.5, "steal_pct": 80, "busy_pct": 20},
