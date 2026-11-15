@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 import re
+import signal
 import shutil
 import subprocess
 import tarfile
@@ -12,6 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 from datetime import datetime
+from contextlib import contextmanager
 
 import boto3
 from botocore.config import Config
@@ -143,8 +145,66 @@ def postgres(config):
     item = service(containers(config["project"]), "postgres")
     if not running(item):
         raise RuntimeError("Postgres unavailable")
-    # Credentials remain inside the existing container; never source production.env in a shell.
+    # Never source production.env in a shell. The bounded client reads its
+    # database password from Docker metadata without logging it.
     return item["Id"]
+
+
+@contextmanager
+def backup_capacity(config):
+    """Borrow collector CPU without interrupting its lease or restarting its store."""
+    base = containers(config["project"])
+    slot = run("docker", "exec", service(base, "caddy")["Id"],
+               "cat", "/data/active-slot").decode().strip()
+    if slot not in ("blue", "green"):
+        raise RuntimeError("Invalid active slot")
+    collectors = [item for item in containers(config["project"] + "-" + slot)
+                  if item["Config"]["Labels"].get("com.docker.compose.service") == "advertiser-collector"
+                  and item["State"]["Running"]]
+    if len(collectors) > 1:
+        raise RuntimeError("Collector not unique")
+    item = collectors[0] if collectors else None
+    original = item["HostConfig"]["NanoCpus"] if item else 0
+    changed = item is not None and (not original or original > 50_000_000)
+    try:
+        if changed:
+            run("docker", "update", "--cpus", "0.05", item["Id"], timeout=20)
+        yield
+    finally:
+        if changed:
+            # The deployment lock spans this context. Still preserve an explicit
+            # operator adjustment rather than overwriting a concurrently changed cap.
+            current = json.loads(run("docker", "inspect", item["Id"], timeout=20))[0]
+            if current["HostConfig"]["NanoCpus"] == 50_000_000:
+                run("docker", "update", "--cpus", str(original / 1_000_000_000),
+                    item["Id"], timeout=20)
+
+
+def dump_database(pg, destination):
+    """Bound the dump client separately from the production database server."""
+    item = json.loads(run("docker", "inspect", pg))[0]
+    environment = dict(value.split("=", 1) for value in item["Config"]["Env"])
+    password = environment.get("POSTGRES_PASSWORD")
+    if not password:
+        raise RuntimeError("Database password unavailable")
+    name = "porturun-backup-client-" + os.urandom(8).hex()
+    try:
+        with destination.open("xb") as target:
+            os.chmod(destination, 0o600)
+            subprocess.run([
+                "docker", "run", "--rm", "--pull", "never", "--name", name,
+                "--label", "porturun.backup-client=true", "--network", "container:" + pg,
+                "--cpus", "0.10", "--memory", "256m", "--pids-limit", "64",
+                "--read-only", "--user", "postgres", "--cap-drop", "ALL",
+                "--security-opt", "no-new-privileges", "-e", "PGPASSWORD", item["Image"],
+                "pg_dump", "-h", "127.0.0.1", "-U", "porturun", "-d", "porturun",
+                "-Fc", "--compress=lz4:1",
+            ], env={**os.environ, "PGPASSWORD": password}, check=True, stdout=target,
+                stderr=subprocess.PIPE, timeout=1800)
+    finally:
+        # A timed-out Docker CLI does not stop its container automatically.
+        subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20, check=False)
 
 
 def restore_check(dump):
@@ -152,6 +212,7 @@ def restore_check(dump):
     name = "porturun-restore-" + os.urandom(8).hex()
     try:
         run("docker", "run", "-d", "--name", name, "--network", "none", "--memory", "512m",
+            "--cpus", "0.15", "--cpu-shares", "128",
             "--label", "porturun.restore-test=true", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
             "postgres:17")
         for _ in range(45):
@@ -196,17 +257,14 @@ def backup(config, client, now=None):
             print("backup_skipped_deployment_lock")
             return
         pg = postgres(config)
-        with tempfile.TemporaryDirectory(prefix="backup-", dir=state_dir) as directory:
+        with backup_capacity(config), tempfile.TemporaryDirectory(prefix="backup-", dir=state_dir) as directory:
             work = Path(directory)
             size = int(run("docker", "exec", pg, "psql", "-U", "porturun", "-d", "porturun", "-Atc",
                            "SELECT pg_database_size(current_database());").decode().strip())
             if shutil.disk_usage(work).free < max(1024 ** 3, size * 4):
                 raise RuntimeError("Insufficient backup space")
             dump = work / "database.dump"
-            with dump.open("xb") as target:
-                os.chmod(dump, 0o600)
-                subprocess.run(["docker", "exec", pg, "pg_dump", "-U", "porturun", "-d", "porturun", "-Fc"],
-                               check=True, stdout=target, stderr=subprocess.PIPE, timeout=1800)
+            dump_database(pg, dump)
             with dump.open("rb") as source:
                 run("docker", "exec", "-i", pg, "pg_restore", "--list", stdin=source)
             restored_at = prior.get("restored_at", 0)
@@ -284,6 +342,10 @@ def heartbeat(config, client):
 
 def main():
     os.umask(0o077)
+    # Let container/resource cleanup run when systemd stops this oneshot service.
+    def terminate(*_):
+        raise SystemExit(143)
+    signal.signal(signal.SIGTERM, terminate)
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("backup", "heartbeat"))
     parser.add_argument("--config", default="/etc/porturun/operations.json")

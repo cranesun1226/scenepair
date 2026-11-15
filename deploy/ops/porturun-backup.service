@@ -12,6 +12,7 @@ Environment=HOME=/var/lib/porturun-operations AWS_EC2_METADATA_DISABLED=true
 ExecStart=/opt/porturun-operations/.venv/bin/python /opt/porturun-operations/host.py backup
 TimeoutStartSec=2400
 Nice=10
+CPUQuota=10%
 IOSchedulingClass=idle
 NoNewPrivileges=true
 PrivateTmp=true
