@@ -6,6 +6,7 @@ import json
 import os
 import re
 import signal
+import selectors
 import shutil
 import subprocess
 import tarfile
@@ -180,6 +181,29 @@ def backup_capacity(config):
                     item["Id"], timeout=20)
 
 
+def copy_dump(process, target, *, rate=1024 * 1024, timeout=1800):
+    """Backpressure COPY on the database too, with a bounded read deadline."""
+    started = time.monotonic()
+    copied = 0
+    with selectors.DefaultSelector() as selector:
+        selector.register(process.stdout, selectors.EVENT_READ)
+        while True:
+            remaining = started + timeout - time.monotonic()
+            if remaining <= 0 or not selector.select(remaining):
+                raise subprocess.TimeoutExpired("pg_dump", timeout)
+            chunk = os.read(process.stdout.fileno(), 64 * 1024)
+            if not chunk:
+                break
+            target.write(chunk)
+            copied += len(chunk)
+            delay = started + copied / rate - time.monotonic()
+            if delay > 0:
+                time.sleep(min(delay, remaining))
+    returncode = process.wait(timeout=max(0.01, started + timeout - time.monotonic()))
+    if returncode:
+        raise subprocess.CalledProcessError(returncode, "pg_dump")
+
+
 def dump_database(pg, destination):
     """Bound the dump client separately from the production database server."""
     item = json.loads(run("docker", "inspect", pg))[0]
@@ -188,10 +212,11 @@ def dump_database(pg, destination):
     if not password:
         raise RuntimeError("Database password unavailable")
     name = "porturun-backup-client-" + os.urandom(8).hex()
+    process = None
     try:
-        with destination.open("xb") as target:
+        with destination.open("xb") as target, tempfile.TemporaryFile() as errors:
             os.chmod(destination, 0o600)
-            subprocess.run([
+            process = subprocess.Popen([
                 "docker", "run", "--rm", "--pull", "never", "--name", name,
                 "--label", "porturun.backup-client=true", "--network", "container:" + pg,
                 "--cpus", "0.10", "--memory", "256m", "--pids-limit", "64",
@@ -199,12 +224,17 @@ def dump_database(pg, destination):
                 "--security-opt", "no-new-privileges", "-e", "PGPASSWORD", item["Image"],
                 "pg_dump", "-h", "127.0.0.1", "-U", "porturun", "-d", "porturun",
                 "-Fc", "--compress=lz4:1",
-            ], env={**os.environ, "PGPASSWORD": password}, check=True, stdout=target,
-                stderr=subprocess.PIPE, timeout=1800)
+            ], env={**os.environ, "PGPASSWORD": password}, stdout=subprocess.PIPE, stderr=errors)
+            copy_dump(process, target)
     finally:
         # A timed-out Docker CLI does not stop its container automatically.
         subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=20, check=False)
+        if process:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=20)
+            process.stdout.close()
 
 
 def restore_check(dump):
