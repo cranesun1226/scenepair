@@ -83,7 +83,14 @@ export function BetaWorkspace({
       <DiscoverySummaryProvider scope={SCOPE} initialSearch={initialSearch}>
         <AppShell
           mainHomeUrl={scenePairHome ?? ""}
-          scenePairHome={scenePairHome}
+          scenePair={
+            scenePairHome
+              ? {
+                  home: scenePairHome,
+                  role: routeProduct === "advertiser" ? "business" : "creator",
+                }
+              : undefined
+          }
           chrome={{
             role: "creator",
             userName: "둘러보는 중",
