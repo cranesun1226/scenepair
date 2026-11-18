@@ -2,7 +2,8 @@
 	host {$SITE_HOST}
 	method GET HEAD
 	path / /index.html
-	expression {http.request.uri.query} == ""
+	# Old app links carry console tabs, threads or notices. Campaign parameters are valid on the company home.
+	expression !(query({'tab': '*'}) || query({'thread': '*'}) || query({'notice': '*'}))
 }
 handle @company_home {
 	header Cache-Control "no-cache"

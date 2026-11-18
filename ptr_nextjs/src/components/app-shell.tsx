@@ -303,10 +303,10 @@ export function AppShell({
   children,
   mainHomeUrl,
   mobileHeader,
-  scenePairHome,
+  scenePair,
 }: {
   mainHomeUrl: string;
-  scenePairHome?: string;
+  scenePair?: { home: string; role: ConsoleRole };
   /** undefined는 기본 메뉴 헤더, false는 본문의 헤더를 사용한다. */
   mobileHeader?: ReactNode;
   alert?: string;
@@ -523,6 +523,8 @@ export function AppShell({
     );
   }
 
+  const consoleRoleLabel = ROLE_LABEL[scenePair?.role ?? chrome.role];
+
   function select(key: string, detail = 1) {
     // 닫힘 원점이 키보드일 때만 햄버거로 포커스를 되돌린다.
     sidebarViaKeyboard.current = isKeyboardActivation(detail);
@@ -544,10 +546,10 @@ export function AppShell({
           <div className="console-brand-row">
             <a
               className="console-brand"
-              href={scenePairHome ?? "/"}
+              href={scenePair?.home ?? "/"}
               aria-label="서비스 홈으로 이동"
             >
-              {scenePairHome ? (
+              {scenePair ? (
                 <strong>씬페어</strong>
               ) : (
                 <Brand variant="wordmark" className="console-brand-logo" decorative priority />
@@ -557,7 +559,7 @@ export function AppShell({
           {navigation ? (
             <nav
               className={`console-nav${panel ? "" : " console-nav--fill"}`}
-              aria-label={`${ROLE_LABEL[chrome.role]} 메뉴`}
+              aria-label={`${consoleRoleLabel} 메뉴`}
             >
               {sections.map((section) => (
                 <div className="console-nav-section" key={section.id}>
@@ -623,7 +625,9 @@ export function AppShell({
           />
         ) : null}
         <main id="main" className="console-main" inert={sidebarOpen}>
-          <h1 className="visually-hidden">Porturun {ROLE_LABEL[chrome.role]} 콘솔</h1>
+          <h1 className="visually-hidden">
+            {scenePair ? "씬페어" : "Porturun"} {consoleRoleLabel} 콘솔
+          </h1>
           {mobileHeader === undefined ? (
             <div className="console-mininav">
               <button
