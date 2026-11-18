@@ -4,7 +4,6 @@ import { BetaWorkspace } from "@/components/beta-workspace";
 import { ScenePairLanding } from "@/components/scenepair-landing";
 import { publicBetaEnabled } from "@/lib/public-beta";
 import { productLocationTab, productQuery, type EntryParams } from "@/lib/product-routing";
-import { scenePairRoutes } from "@/lib/scenepair-routes";
 
 export async function generateMetadata({
   params,
@@ -18,7 +17,7 @@ export async function generateMetadata({
       : role === "creator"
         ? "인플루언서 · 씬페어"
         : "씬페어 · ScenePair";
-  return { title, robots: { index: false, follow: false } };
+  return { title: { absolute: title }, robots: { index: false, follow: false } };
 }
 
 export default async function Page({
@@ -28,7 +27,7 @@ export default async function Page({
   params: Promise<{ role: string; view?: string[] }>;
   searchParams: Promise<EntryParams>;
 }) {
-  if (!scenePairRoutes || !publicBetaEnabled()) notFound();
+  if (!process.env.SCENEPAIR_SITE_URL || !publicBetaEnabled()) notFound();
   const { role, view } = await params;
   if (role !== "main" && role !== "creator" && role !== "advertiser") notFound();
   if (!view?.length) return <ScenePairLanding role={role} />;

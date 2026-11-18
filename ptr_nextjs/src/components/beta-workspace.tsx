@@ -11,7 +11,7 @@ import { DiscoverySummaryProvider } from "./discovery-summary-provider";
 import { HomeLoading } from "./console-loading";
 import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
 import { Modal } from "./ui";
-import { scenePairPath, scenePairRoutes } from "@/lib/scenepair-routes";
+import { scenePairPath } from "@/lib/scenepair-routes";
 import type { Product } from "@/lib/product-routing";
 import "@/app/beta.css";
 
@@ -56,13 +56,15 @@ function BetaFeature({ feature, onBrowse }: { feature: string; onBrowse?: () => 
 export function BetaWorkspace({
   initialTab,
   initialSearch = "",
-  routeProduct = "creator",
+  routeProduct,
 }: {
   initialTab: string;
   initialSearch?: string;
   routeProduct?: Product;
 }) {
   const router = useRouter();
+  const rolePath = (path: string) => (routeProduct ? scenePairPath(routeProduct, path) : path);
+  const scenePairHome = routeProduct && rolePath("/");
   const [tab, setTab] = useUrlTab(
     "tab",
     ["home", "market", "workspace", "review", "channel", "settings"],
@@ -80,7 +82,8 @@ export function BetaWorkspace({
     <BetaContext value={openFeature}>
       <DiscoverySummaryProvider scope={SCOPE} initialSearch={initialSearch}>
         <AppShell
-          mainHomeUrl={scenePairRoutes ? scenePairPath(routeProduct) : ""}
+          mainHomeUrl={scenePairHome ?? ""}
+          scenePairHome={scenePairHome}
           chrome={{
             role: "creator",
             userName: "둘러보는 중",
@@ -95,7 +98,7 @@ export function BetaWorkspace({
               <span className="beta-badge">BETA</span>
               <span>
                 공개 베타
-                {scenePairRoutes && (routeProduct === "advertiser" ? " · 광고주" : " · 인플루언서")}
+                {routeProduct && (routeProduct === "advertiser" ? " · 광고주" : " · 인플루언서")}
               </span>
             </div>
           </div>
@@ -109,12 +112,7 @@ export function BetaWorkspace({
               onOpenAdvertiser={(id, propose) => {
                 if (propose) openFeature("proposal");
                 else
-                  router.push(
-                    scenePairPath(
-                      routeProduct,
-                      `/console/discover?advertiser=${encodeURIComponent(id)}`,
-                    ),
-                  );
+                  router.push(rolePath(`/console/discover?advertiser=${encodeURIComponent(id)}`));
               }}
               onMarket={() => select("market")}
               onConfigureChannel={() => openFeature("channel")}

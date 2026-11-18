@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { publicBetaEnabled, betaEntryTarget } from "./lib/public-beta";
-import { scenePairPath, scenePairRoutes, splitScenePairPath } from "./lib/scenepair-routes";
+import { scenePairPath, splitScenePairPath } from "./lib/scenepair-routes";
 import { productProxy } from "./lib/product-proxy";
 import { hostMatchesUrl } from "./lib/surface-host";
 
@@ -13,9 +13,11 @@ export function proxy(request: NextRequest) {
   if (/^\/scenepair-surface(?:\/|$)/.test(pathname))
     return new NextResponse("페이지를 찾을 수 없습니다.", { status: 404 });
 
-  if (!scenePairRoutes || !publicBetaEnabled()) return productProxy(request);
-  const base = new URL(process.env.PUBLIC_SITE_URL || "http://localhost:4330");
-  if (!hostMatchesUrl(request.headers.get("host"), base.href)) return productProxy(request);
+  const scenePairUrl = process.env.SCENEPAIR_SITE_URL;
+  if (!scenePairUrl || !hostMatchesUrl(request.headers.get("host"), scenePairUrl))
+    return productProxy(request);
+  if (!publicBetaEnabled()) return new NextResponse("페이지를 찾을 수 없습니다.", { status: 404 });
+  const base = new URL(scenePairUrl);
 
   const role = splitScenePairPath(pathname);
   if (!role.product && pathname !== "/") return productProxy(request);

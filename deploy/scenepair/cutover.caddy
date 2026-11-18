@@ -1,0 +1,53 @@
+@company_home {
+	host {$SITE_HOST}
+	method GET HEAD
+	path / /index.html
+	expression {http.request.uri.query} == ""
+}
+handle @company_home {
+	header Cache-Control "no-cache"
+	root * /data/company-home
+	file_server
+}
+
+@company_assets {
+	host {$SITE_HOST}
+	method GET HEAD
+	path /assets/*
+}
+handle @company_assets {
+	root * /data/company-home
+	file_server
+}
+
+# API, webhooks, legal pages and the old company's guest review stay on their original hosts.
+# Redirect public role entry and supported deep links without forwarding query credentials.
+@old_advertiser_home {
+	host {$ADVERTISER_HOST}
+	method GET HEAD
+	path /
+}
+redir @old_advertiser_home https://scenepair.porturun.com/advertiser 302
+
+@old_influencer_home {
+	host {$INFLUENCER_HOST}
+	method GET HEAD
+	path /
+	expression {http.request.uri.query} == ""
+}
+redir @old_influencer_home https://scenepair.porturun.com/influencer 302
+
+@old_advertiser_console {
+	host {$ADVERTISER_HOST}
+	method GET HEAD
+	path /console /console/discover /console/review /settings
+}
+redir @old_advertiser_console https://scenepair.porturun.com/advertiser{path} 302
+
+@old_influencer_console {
+	host {$INFLUENCER_HOST}
+	method GET HEAD
+	path /console /console/discover /console/channels /settings
+	expression {http.request.uri.query} == ""
+}
+redir @old_influencer_console https://scenepair.porturun.com/influencer{path} 302

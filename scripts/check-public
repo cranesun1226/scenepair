@@ -25,6 +25,15 @@ check_host() {
         rm -f "$headers"
         return 1
     fi
+    # The company home or a legacy redirect can be served by Caddy. The health
+    # route still identifies the app release behind each hostname.
+    if [[ "${CHECK_SKIP_RELEASE_HEADER:-0}" != 1 ]] &&
+        ! grep -Eqi '^x-porturun-release:' "$headers"; then
+        if ! curl "${request_args[@]}" -D "$headers" "$url/api/health/" -o /dev/null; then
+            rm -f "$headers"
+            return 1
+        fi
+    fi
     if [[ "${CHECK_SKIP_RELEASE_HEADER:-0}" = 1 ]]; then
         :
     elif [[ -n "${CHECK_RELEASE_TAG:-}" ]]; then

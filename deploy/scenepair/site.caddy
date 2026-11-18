@@ -1,0 +1,5 @@
+scenepair.porturun.com {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=3600"
+	import /data/route.caddy
+}

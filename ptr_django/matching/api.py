@@ -6,9 +6,10 @@ from functools import wraps
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 
+from accounts.beta import public_review
 from billing.errors import BillingError
 from config.performance import JsonResponse
-from config.surfaces import host_matches_surface
+from config.surfaces import host_matches_surface, is_scenepair_host
 from creators import google
 from creators.models import CreatorProfile
 from creators.views import VerificationRequired, error
@@ -29,19 +30,35 @@ def exclude_own_business(query, user):
     return query.exclude(linked_business__user=user) if user is not None else query
 
 
-def surface_api(side, authenticated=True, cache_control="private, no-store", public_beta=False):
+def surface_api(
+    side,
+    authenticated=True,
+    cache_control="private, no-store",
+    public_beta=False,
+    beta_review=False,
+):
     def decorator(view):
         @wraps(view)
         def wrapped(request, *args, **kwargs):
             expected = (
                 settings.ADVERTISER_SITE_URL if side == "business" else settings.INFLUENCER_SITE_URL
             )
-            if not host_matches_surface(request.get_host(), expected):
-                return error("WRONG_SURFACE", 404)
-            model = BusinessAccount if side == "business" else CreatorProfile
             preview = (
                 public_beta and settings.PUBLIC_BETA_ENABLED and request.method in {"GET", "HEAD"}
             )
+            scene_pair = (
+                side == "creator"
+                and (
+                    preview
+                    or beta_review
+                    and settings.PUBLIC_BETA_ENABLED
+                    and public_review(request)
+                )
+                and is_scenepair_host(request)
+            )
+            if not scene_pair and not host_matches_surface(request.get_host(), expected):
+                return error("WRONG_SURFACE", 404)
+            model = BusinessAccount if side == "business" else CreatorProfile
             if (
                 authenticated
                 and not preview

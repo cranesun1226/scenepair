@@ -75,6 +75,26 @@ CSRF_TRUSTED_ORIGINS = env.list(
 PUBLIC_SITE_URL = env("PUBLIC_SITE_URL", default="http://localhost:3000").rstrip("/")
 INFLUENCER_SITE_URL = env("INFLUENCER_SITE_URL", default=PUBLIC_SITE_URL).rstrip("/")
 ADVERTISER_SITE_URL = env("ADVERTISER_SITE_URL", default="http://localhost:3200").rstrip("/")
+SCENEPAIR_SITE_URL = env("SCENEPAIR_SITE_URL", default="").rstrip("/")
+if SCENEPAIR_SITE_URL:
+    scenepair = urlsplit(SCENEPAIR_SITE_URL)
+    if (
+        scenepair.scheme not in ({"http", "https"} if DEBUG else {"https"})
+        or not scenepair.hostname
+        or scenepair.username is not None
+        or scenepair.path
+        or scenepair.query
+        or scenepair.fragment
+        or scenepair.hostname
+        in {
+            urlsplit(PUBLIC_SITE_URL).hostname,
+            urlsplit(INFLUENCER_SITE_URL).hostname,
+            urlsplit(ADVERTISER_SITE_URL).hostname,
+        }
+    ):
+        raise ImproperlyConfigured("별도의 SCENEPAIR_SITE_URL 진입점이 필요합니다.")
+    ALLOWED_HOSTS.append(scenepair.hostname)
+    CSRF_TRUSTED_ORIGINS.append(SCENEPAIR_SITE_URL)
 KAKAO_APP_ID = env("KAKAO_APP_ID", default="")
 KAKAO_REST_API_KEY = env("KAKAO_REST_API_KEY", default="")
 KAKAO_CLIENT_SECRET = env("KAKAO_CLIENT_SECRET", default="")

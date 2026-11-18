@@ -21,6 +21,14 @@ def host_matches_surface(request_host, surface_url):
     )
 
 
+def is_scenepair_host(request):
+    from django.conf import settings
+
+    return bool(settings.SCENEPAIR_SITE_URL) and host_matches_surface(
+        request.get_host(), settings.SCENEPAIR_SITE_URL
+    )
+
+
 def influencer_main_enabled():
     """기존 세 진입점 설정도 rollback 동안 계속 지원한다."""
     from django.conf import settings

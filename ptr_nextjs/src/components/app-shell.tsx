@@ -5,7 +5,6 @@ import { guardNavigation, useGuardedHistory } from "./use-unsaved-changes";
 import { Placeholder } from "./loading-state";
 import { IdentityAvatar } from "./identity-avatar";
 import { Brand } from "@/components/brand";
-import { scenePairRoutes } from "@/lib/scenepair-routes";
 import {
   CONSOLE_NAV,
   consoleAllowedKeys,
@@ -304,8 +303,10 @@ export function AppShell({
   children,
   mainHomeUrl,
   mobileHeader,
+  scenePairHome,
 }: {
   mainHomeUrl: string;
+  scenePairHome?: string;
   /** undefined는 기본 메뉴 헤더, false는 본문의 헤더를 사용한다. */
   mobileHeader?: ReactNode;
   alert?: string;
@@ -543,10 +544,10 @@ export function AppShell({
           <div className="console-brand-row">
             <a
               className="console-brand"
-              href={scenePairRoutes ? mainHomeUrl || "/" : "/"}
+              href={scenePairHome ?? "/"}
               aria-label="서비스 홈으로 이동"
             >
-              {scenePairRoutes ? (
+              {scenePairHome ? (
                 <strong>씬페어</strong>
               ) : (
                 <Brand variant="wordmark" className="console-brand-logo" decorative priority />

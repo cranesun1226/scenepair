@@ -10,7 +10,7 @@
 docker compose --env-file /dev/null -f compose.scenepair-preview.yml up -d --build
 ```
 
-[씬페어](http://localhost:4330/), [광고주](http://localhost:4330/advertiser), [인플루언서](http://localhost:4330/influencer)를 한 로컬 주소에서 확인한다. DB와 데이터는 이 Compose 프로젝트에서 합성 시드로 생성한다. `NEXT_PUBLIC_SCENEPAIR_ROUTES`는 공개 베타 경로 미리보기를 켠다. 운영 서비스 전환 전에는 역할별 계정·API 경계, 외부 콜백, 기존 링크 및 검수 결과 이관을 검증한다.
+[씬페어](http://localhost:4330/), [광고주](http://localhost:4330/advertiser), [인플루언서](http://localhost:4330/influencer)를 한 로컬 주소에서 확인한다. DB와 데이터는 이 Compose 프로젝트에서 합성 시드로 생성한다. `SCENEPAIR_SITE_URL`은 공개 베타의 새 주소를 지정한다. 운영에서는 기존 역할별 도메인에 있는 계정 기능과 검수 결과를 기존 경로로 계속 제공한다.
 
 ## 개발
 

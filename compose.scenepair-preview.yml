@@ -62,7 +62,7 @@ services:
       target: development
     command: [pnpm, dev]
     environment:
-      NEXT_PUBLIC_SCENEPAIR_ROUTES: "true"
+      SCENEPAIR_SITE_URL: http://localhost:4330
       PUBLIC_BETA_ENABLED: "true"
       API_ORIGIN: http://django:8000
       NEXT_PUBLIC_SITE_URL: http://localhost:4330

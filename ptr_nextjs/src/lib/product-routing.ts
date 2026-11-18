@@ -96,11 +96,12 @@ export function productReturnTarget(product: Product, value?: string | null): st
   return url.pathname + url.search;
 }
 
-export function writeProductTab(url: URL, product: Product, tab: string, routeProduct = product) {
+export function writeProductTab(url: URL, product: Product, tab: string, routeProduct?: Product) {
   const { pathname } = splitScenePairPath(url.pathname);
   if (pathname === "/" || pathname === "/connect") url.searchParams.set("tab", tab);
   else {
-    url.pathname = scenePairPath(routeProduct, productTabPath(product, tab));
+    const path = productTabPath(product, tab);
+    url.pathname = routeProduct ? scenePairPath(routeProduct, path) : path;
     url.searchParams.delete("tab");
   }
 }
