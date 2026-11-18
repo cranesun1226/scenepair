@@ -11,6 +11,8 @@ import { DiscoverySummaryProvider } from "./discovery-summary-provider";
 import { HomeLoading } from "./console-loading";
 import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
 import { Modal } from "./ui";
+import { scenePairPath, scenePairRoutes } from "@/lib/scenepair-routes";
+import type { Product } from "@/lib/product-routing";
 import "@/app/beta.css";
 
 const CreatorHome = dynamic(() => import("./creator-home").then((m) => m.CreatorHome), {
@@ -54,16 +56,18 @@ function BetaFeature({ feature, onBrowse }: { feature: string; onBrowse?: () => 
 export function BetaWorkspace({
   initialTab,
   initialSearch = "",
+  routeProduct = "creator",
 }: {
   initialTab: string;
   initialSearch?: string;
+  routeProduct?: Product;
 }) {
   const router = useRouter();
   const [tab, setTab] = useUrlTab(
     "tab",
     ["home", "market", "workspace", "review", "channel", "settings"],
     "home",
-    { product: "creator", initial: initialTab, pruneSelections: "creator" },
+    { product: "creator", routeProduct, initial: initialTab, pruneSelections: "creator" },
   );
   const [feature, setFeature] = useState("");
   useBfcacheReload();
@@ -76,7 +80,7 @@ export function BetaWorkspace({
     <BetaContext value={openFeature}>
       <DiscoverySummaryProvider scope={SCOPE} initialSearch={initialSearch}>
         <AppShell
-          mainHomeUrl=""
+          mainHomeUrl={scenePairRoutes ? scenePairPath(routeProduct) : ""}
           chrome={{
             role: "creator",
             userName: "둘러보는 중",
@@ -89,7 +93,10 @@ export function BetaWorkspace({
           <div className="beta-console-banner">
             <div>
               <span className="beta-badge">BETA</span>
-              <span>공개 베타</span>
+              <span>
+                공개 베타
+                {scenePairRoutes && (routeProduct === "advertiser" ? " · 광고주" : " · 인플루언서")}
+              </span>
             </div>
           </div>
           {tab === "home" ? (
@@ -101,7 +108,13 @@ export function BetaWorkspace({
               onOpenThread={() => openFeature("workspace")}
               onOpenAdvertiser={(id, propose) => {
                 if (propose) openFeature("proposal");
-                else router.push(`/console/discover?advertiser=${encodeURIComponent(id)}`);
+                else
+                  router.push(
+                    scenePairPath(
+                      routeProduct,
+                      `/console/discover?advertiser=${encodeURIComponent(id)}`,
+                    ),
+                  );
               }}
               onMarket={() => select("market")}
               onConfigureChannel={() => openFeature("channel")}

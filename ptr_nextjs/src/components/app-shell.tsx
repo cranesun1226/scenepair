@@ -5,6 +5,7 @@ import { guardNavigation, useGuardedHistory } from "./use-unsaved-changes";
 import { Placeholder } from "./loading-state";
 import { IdentityAvatar } from "./identity-avatar";
 import { Brand } from "@/components/brand";
+import { scenePairRoutes } from "@/lib/scenepair-routes";
 import {
   CONSOLE_NAV,
   consoleAllowedKeys,
@@ -540,8 +541,16 @@ export function AppShell({
           aria-label="콘솔 메뉴"
         >
           <div className="console-brand-row">
-            <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
-              <Brand variant="wordmark" className="console-brand-logo" decorative priority />
+            <a
+              className="console-brand"
+              href={scenePairRoutes ? mainHomeUrl || "/" : "/"}
+              aria-label="서비스 홈으로 이동"
+            >
+              {scenePairRoutes ? (
+                <strong>씬페어</strong>
+              ) : (
+                <Brand variant="wordmark" className="console-brand-logo" decorative priority />
+              )}
             </a>
           </div>
           {navigation ? (

@@ -1,3 +1,5 @@
+import { scenePairPath, splitScenePairPath } from "./scenepair-routes.ts";
+
 export type Product = "creator" | "advertiser";
 export type EntryParams = Record<string, string | undefined>;
 
@@ -45,13 +47,14 @@ export function productPathTab(product: Product, path: string): string | undefin
 
 /** 홈 이전에 발송한 인플루언서 대화 링크(`/console?thread=`, `/?thread=`)는 계속 채팅으로 연다. */
 export function productLocationTab(product: Product, url: URL): string | undefined {
+  const { pathname } = splitScenePairPath(url.pathname);
   if (
     product === "creator" &&
-    ["/", "/console"].includes(url.pathname) &&
+    ["/", "/console"].includes(pathname) &&
     url.searchParams.has("thread")
   )
     return "workspace";
-  return productPathTab(product, url.pathname);
+  return productPathTab(product, pathname);
 }
 
 export function productPagePath(product: Product, path: string): string | null {
@@ -93,10 +96,11 @@ export function productReturnTarget(product: Product, value?: string | null): st
   return url.pathname + url.search;
 }
 
-export function writeProductTab(url: URL, product: Product, tab: string) {
-  if (url.pathname === "/" || url.pathname === "/connect") url.searchParams.set("tab", tab);
+export function writeProductTab(url: URL, product: Product, tab: string, routeProduct = product) {
+  const { pathname } = splitScenePairPath(url.pathname);
+  if (pathname === "/" || pathname === "/connect") url.searchParams.set("tab", tab);
   else {
-    url.pathname = productTabPath(product, tab);
+    url.pathname = scenePairPath(routeProduct, productTabPath(product, tab));
     url.searchParams.delete("tab");
   }
 }

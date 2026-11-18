@@ -51,6 +51,7 @@ export function useUrlTab(
     preserveScroll?: boolean;
     initial?: string;
     product?: Product;
+    routeProduct?: Product;
   },
 ) {
   const [value, setValue] = useState(
@@ -71,7 +72,7 @@ export function useUrlTab(
     if (!allowed.includes(next)) return;
     const url = new URL(window.location.href);
     const changed = readParameter(parameter, allowed, fallback, product) !== next;
-    if (product) writeProductTab(url, product, next);
+    if (product) writeProductTab(url, product, next, options?.routeProduct);
     else url.searchParams.set(parameter, next);
     // 탭이 실제로 바뀔 때만 다른 탭의 선택을 정리한다. 같은 탭 클릭은 손대지 않는다.
     if (changed && options?.pruneSelections)
@@ -88,7 +89,7 @@ export function useUrlTab(
   function replace(next: string) {
     if (!allowed.includes(next)) return;
     const url = new URL(window.location.href);
-    if (product) writeProductTab(url, product, next);
+    if (product) writeProductTab(url, product, next, options?.routeProduct);
     else url.searchParams.set(parameter, next);
     window.history.replaceState(null, "", url);
     setValue(next);

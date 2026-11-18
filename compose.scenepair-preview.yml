@@ -1,0 +1,91 @@
+name: scenepair-preview
+
+# The loopback preview uses disposable, synthetic data and no production credentials.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: scenepair_preview
+      POSTGRES_USER: preview
+      POSTGRES_PASSWORD: scenepair-preview-local
+    healthcheck:
+      test: [CMD, pg_isready, -U, preview, -d, scenepair_preview]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - preview_db:/var/lib/postgresql/data
+  django:
+    image: scenepair-django-preview
+    build:
+      context: ./ptr_django
+      target: development
+    command: >-
+      sh -ec 'python manage.py migrate --noinput;
+      if [ ! -f /state/seeded ]; then
+        QA_ACCOUNT_PASSWORD=scenepair-preview-local python manage.py seed_local_qa;
+        touch /state/seeded;
+      fi;
+      python manage.py refresh_discovery_summary;
+      exec uvicorn config.asgi:application --host 0.0.0.0 --port 8000'
+    environment:
+      DEBUG: "True"
+      DATABASE_URL: postgres://preview:scenepair-preview-local@postgres:5432/scenepair_preview
+      ALLOWED_HOSTS: localhost,127.0.0.1,django
+      CSRF_TRUSTED_ORIGINS: http://localhost:4330
+      PUBLIC_SITE_URL: http://localhost:4330
+      INFLUENCER_SITE_URL: http://localhost:4330
+      ADVERTISER_SITE_URL: http://localhost:4332
+      PUBLIC_BETA_ENABLED: "True"
+    volumes:
+      - ./ptr_django:/app:ro
+      - preview_state:/state
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          CMD,
+          python,
+          -c,
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=2)",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 180s
+  next:
+    image: scenepair-next-preview
+    build:
+      context: ./ptr_nextjs
+      target: development
+    command: [pnpm, dev]
+    environment:
+      NEXT_PUBLIC_SCENEPAIR_ROUTES: "true"
+      PUBLIC_BETA_ENABLED: "true"
+      API_ORIGIN: http://django:8000
+      NEXT_PUBLIC_SITE_URL: http://localhost:4330
+      PUBLIC_SITE_URL: http://localhost:4330
+      INFLUENCER_SITE_URL: http://localhost:4330
+      ADVERTISER_SITE_URL: http://localhost:4332
+    volumes:
+      - ./ptr_nextjs:/app
+      - preview_node_modules:/app/node_modules
+      - preview_next_cache:/app/.next
+    depends_on:
+      django:
+        condition: service_healthy
+  gateway:
+    image: nginx:1.28-alpine
+    volumes:
+      - ./deploy/nginx.development.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - 127.0.0.1:4330:3000
+    depends_on:
+      - next
+volumes:
+  preview_db:
+  preview_state:
+  preview_node_modules:
+  preview_next_cache:

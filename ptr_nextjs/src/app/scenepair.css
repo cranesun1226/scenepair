@@ -1,0 +1,145 @@
+.scenepair-landing {
+  min-height: 100vh;
+  background: #f8f7f3;
+  color: #181622;
+}
+.scenepair-header {
+  max-width: 1280px;
+  margin: auto;
+  padding: 18px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid #dedbe1;
+}
+.scenepair-wordmark {
+  font-size: 24px;
+  letter-spacing: -0.07em;
+  font-weight: 900;
+  color: inherit;
+}
+.scenepair-wordmark span {
+  font-size: 14px;
+  color: #5d42ce;
+  letter-spacing: -0.04em;
+  margin-left: 5px;
+}
+.scenepair-header nav {
+  display: flex;
+  gap: 24px;
+  font-weight: 750;
+}
+.scenepair-header a {
+  text-decoration: none;
+  color: inherit;
+}
+.scenepair-header nav a[aria-current],
+.scenepair-header nav a:hover {
+  color: #5d42ce;
+}
+.scenepair-main {
+  max-width: 1280px;
+  margin: auto;
+  min-height: 590px;
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  align-items: center;
+  gap: 32px;
+  padding: 65px 28px;
+}
+.scenepair-kicker {
+  color: #5d42ce;
+  font-weight: 800;
+  margin: 0 0 13px;
+}
+.scenepair-copy h1 {
+  font-size: clamp(40px, 5.8vw, 85px);
+  font-weight: 920;
+  letter-spacing: -0.06em;
+  line-height: 1.04;
+  white-space: pre-line;
+  word-break: keep-all;
+  margin: 0 0 20px;
+}
+.scenepair-lead {
+  font-size: clamp(16px, 1.7vw, 21px);
+  line-height: 1.55;
+  color: #55515f;
+  max-width: 485px;
+  margin: 0 0 25px;
+  word-break: keep-all;
+}
+.scenepair-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.scenepair-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 11px 17px;
+  border-radius: 999px;
+  background: #2a2157;
+  color: white;
+  font-weight: 750;
+  text-decoration: none;
+}
+.scenepair-button.alternate {
+  background: #e4dcff;
+  color: #2a2157;
+}
+.scenepair-button:hover {
+  background: #5236b8;
+  color: white;
+}
+.scenepair-note {
+  margin-top: 19px;
+  font-size: 14px;
+  color: #55515f;
+  word-break: keep-all;
+}
+.scenepair-illustration {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.22;
+  overflow: hidden;
+  border-radius: 24px;
+  background: #4c31b0;
+}
+.scenepair-illustration span {
+  position: absolute;
+  display: block;
+  width: 52%;
+  aspect-ratio: 1.18;
+  border: clamp(11px, 1.55vw, 25px) solid #d7c9ff;
+  border-radius: 22%;
+  transform: translate(-18%, 8%) rotate(-17deg);
+}
+.scenepair-illustration span + span {
+  transform: translate(19%, -9%) rotate(15deg);
+  border-color: #d8f76d;
+}
+@media (max-width: 760px) {
+  .scenepair-main {
+    grid-template-columns: 1fr;
+    gap: 36px;
+    padding: 48px 20px;
+  }
+  .scenepair-header {
+    padding: 15px 20px;
+  }
+  .scenepair-header nav {
+    gap: 13px;
+    font-size: 14px;
+  }
+  .scenepair-illustration {
+    max-height: 320px;
+  }
+  .scenepair-wordmark span {
+    display: none;
+  }
+}
