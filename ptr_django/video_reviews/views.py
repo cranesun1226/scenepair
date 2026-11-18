@@ -45,7 +45,7 @@ def available():
 
 def api(side, methods):
     def decorate(view):
-        @surface_api(side, authenticated=False)
+        @surface_api(side, authenticated=False, beta_review=True)
         @require_http_methods(methods)
         @wraps(view)
         def wrapped(request, **kwargs):

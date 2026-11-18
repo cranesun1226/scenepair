@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
-from config.surfaces import host_matches_surface
+from config.surfaces import host_matches_surface, is_scenepair_host
 
 CONSENT_VERSION = "2026-10-23"
 PUBLIC_DISCOVERY = re.compile(
@@ -46,11 +46,30 @@ def public_read(request):
     return request.method in {"GET", "HEAD"} and bool(PUBLIC_DISCOVERY.fullmatch(request.path))
 
 
+def legal_read(request):
+    return request.method in {"GET", "HEAD"} and (
+        request.path == "/api/legal/" or request.path.startswith("/api/legal/documents/")
+    )
+
+
 class PublicBetaMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
+        if settings.SCENEPAIR_SITE_URL and is_scenepair_host(request):
+            if (
+                request.path == "/api/health/"
+                or settings.PUBLIC_BETA_ENABLED
+                and (
+                    public_read(request)
+                    or public_review(request)
+                    or request.path == "/api/beta/interest/"
+                    or legal_read(request)
+                )
+            ):
+                return self.get_response(request)
+            return JsonResponse({"error": "NOT_FOUND"}, status=404)
         if not settings.PUBLIC_BETA_ENABLED or not request.path.startswith("/api/"):
             return self.get_response(request)
         from .signup import PAYMENT_RECOVERY
@@ -61,8 +80,7 @@ class PublicBetaMiddleware:
             or request.path == "/api/beta/interest/"
             or request.path in PRESERVED
             or PAYMENT_RECOVERY.fullmatch(request.path)
-            or request.method in {"GET", "HEAD"}
-            and (request.path == "/api/legal/" or request.path.startswith("/api/legal/documents/"))
+            or legal_read(request)
         ):
             return self.get_response(request)
         if request.method == "GET" and request.path.endswith("/callback/"):
@@ -79,7 +97,10 @@ class PublicBetaMiddleware:
 def interest(request):
     if not settings.PUBLIC_BETA_ENABLED:
         return JsonResponse({"error": "NOT_FOUND"}, status=404)
-    if not host_matches_surface(request.get_host(), settings.INFLUENCER_SITE_URL):
+    if not (
+        host_matches_surface(request.get_host(), settings.INFLUENCER_SITE_URL)
+        or is_scenepair_host(request)
+    ):
         return JsonResponse({"error": "WRONG_SURFACE"}, status=404)
     response = _interest(request)
     response["Cache-Control"] = "private, no-store"

@@ -303,8 +303,10 @@ export function AppShell({
   children,
   mainHomeUrl,
   mobileHeader,
+  scenePairHome,
 }: {
   mainHomeUrl: string;
+  scenePairHome?: string;
   /** undefined는 기본 메뉴 헤더, false는 본문의 헤더를 사용한다. */
   mobileHeader?: ReactNode;
   alert?: string;
@@ -540,8 +542,16 @@ export function AppShell({
           aria-label="콘솔 메뉴"
         >
           <div className="console-brand-row">
-            <a className="console-brand" href="/" aria-label="포투런 홈으로 이동">
-              <Brand variant="wordmark" className="console-brand-logo" decorative priority />
+            <a
+              className="console-brand"
+              href={scenePairHome ?? "/"}
+              aria-label="서비스 홈으로 이동"
+            >
+              {scenePairHome ? (
+                <strong>씬페어</strong>
+              ) : (
+                <Brand variant="wordmark" className="console-brand-logo" decorative priority />
+              )}
             </a>
           </div>
           {navigation ? (

@@ -11,6 +11,8 @@ import { DiscoverySummaryProvider } from "./discovery-summary-provider";
 import { HomeLoading } from "./console-loading";
 import { AdvertiserDiscoveryLoading } from "./advertiser-discovery-loading";
 import { Modal } from "./ui";
+import { scenePairPath } from "@/lib/scenepair-routes";
+import type { Product } from "@/lib/product-routing";
 import "@/app/beta.css";
 
 const CreatorHome = dynamic(() => import("./creator-home").then((m) => m.CreatorHome), {
@@ -54,16 +56,20 @@ function BetaFeature({ feature, onBrowse }: { feature: string; onBrowse?: () => 
 export function BetaWorkspace({
   initialTab,
   initialSearch = "",
+  routeProduct,
 }: {
   initialTab: string;
   initialSearch?: string;
+  routeProduct?: Product;
 }) {
   const router = useRouter();
+  const rolePath = (path: string) => (routeProduct ? scenePairPath(routeProduct, path) : path);
+  const scenePairHome = routeProduct && rolePath("/");
   const [tab, setTab] = useUrlTab(
     "tab",
     ["home", "market", "workspace", "review", "channel", "settings"],
     "home",
-    { product: "creator", initial: initialTab, pruneSelections: "creator" },
+    { product: "creator", routeProduct, initial: initialTab, pruneSelections: "creator" },
   );
   const [feature, setFeature] = useState("");
   useBfcacheReload();
@@ -76,7 +82,8 @@ export function BetaWorkspace({
     <BetaContext value={openFeature}>
       <DiscoverySummaryProvider scope={SCOPE} initialSearch={initialSearch}>
         <AppShell
-          mainHomeUrl=""
+          mainHomeUrl={scenePairHome ?? ""}
+          scenePairHome={scenePairHome}
           chrome={{
             role: "creator",
             userName: "둘러보는 중",
@@ -89,7 +96,10 @@ export function BetaWorkspace({
           <div className="beta-console-banner">
             <div>
               <span className="beta-badge">BETA</span>
-              <span>공개 베타</span>
+              <span>
+                공개 베타
+                {routeProduct && (routeProduct === "advertiser" ? " · 광고주" : " · 인플루언서")}
+              </span>
             </div>
           </div>
           {tab === "home" ? (
@@ -101,7 +111,8 @@ export function BetaWorkspace({
               onOpenThread={() => openFeature("workspace")}
               onOpenAdvertiser={(id, propose) => {
                 if (propose) openFeature("proposal");
-                else router.push(`/console/discover?advertiser=${encodeURIComponent(id)}`);
+                else
+                  router.push(rolePath(`/console/discover?advertiser=${encodeURIComponent(id)}`));
               }}
               onMarket={() => select("market")}
               onConfigureChannel={() => openFeature("channel")}

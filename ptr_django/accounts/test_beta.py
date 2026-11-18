@@ -127,6 +127,26 @@ class PublicBetaTests(TestCase):
         response = self.guest.get("/api/matching/advertisers/", HTTP_HOST="localhost:3200")
         self.assertEqual(response.status_code, 404)
 
+    @override_settings(
+        SCENEPAIR_SITE_URL="https://scenepair.example.com",
+        ALLOWED_HOSTS=["scenepair.example.com", "localhost"],
+    )
+    def test_scenepair_host_only_accepts_public_beta_routes(self):
+        scene = Client(HTTP_HOST="scenepair.example.com")
+        self.assertEqual(scene.get("/api/matching/home/?section=feed").status_code, 200)
+        self.assertEqual(scene.get("/api/beta/interest/").status_code, 200)
+        for method, path in (
+            (scene.post, "/api/matching/advertisers/"),
+            (scene.get, "/api/business/discover/"),
+            (scene.get, "/api/auth/youtube/callback/"),
+            (scene.post, "/api/payments/toss/webhook/"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(method(path).status_code, 404)
+        with override_settings(PUBLIC_BETA_ENABLED=False):
+            self.assertEqual(scene.get("/api/matching/home/").status_code, 404)
+            self.assertEqual(scene.get("/api/health/").status_code, 200)
+
     @override_settings(PUBLIC_BETA_ENABLED=False)
     def test_flag_off_preserves_existing_auth_contract(self):
         self.assertEqual(self.guest.get("/api/matching/home/").status_code, 401)

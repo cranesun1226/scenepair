@@ -1,8 +1,16 @@
-# Porturun · 포투런
+# ScenePair · 씬페어
 
-광고주와 인플루언서가 PPL 파트너를 찾고, 조건을 협의하고, 협업을 이어가는 서비스다. 인플루언서는 `porturun.com`, 광고주는 `advertiser.porturun.com`을 사용한다.
+광고주와 인플루언서가 PPL 파트너를 찾고, 조건을 협의하고, 협업을 이어가는 포투런 서비스다. 현 운영 인플루언서 진입점은 `porturun.com`, 광고주는 `advertiser.porturun.com`을 사용한다.
 
 탐색에서 얻은 정보가 제안과 대화로 이어지게 만든다. 홈은 검색·주제·영상부터 보여 주고 분석은 판단을 돕는다. 비용·동의·공개 범위는 결정하는 자리에서 명확하게 전달한다.
+
+## 씬페어 공개 베타 미리보기
+
+```sh
+docker compose --env-file /dev/null -f compose.scenepair-preview.yml up -d --build
+```
+
+[씬페어](http://localhost:4330/), [광고주](http://localhost:4330/advertiser), [인플루언서](http://localhost:4330/influencer)를 한 로컬 주소에서 확인한다. DB와 데이터는 이 Compose 프로젝트에서 합성 시드로 생성한다. `SCENEPAIR_SITE_URL`은 공개 베타의 새 주소를 지정한다. 운영에서는 기존 역할별 도메인에 있는 계정 기능과 검수 결과를 기존 경로로 계속 제공한다.
 
 ## 개발
 
