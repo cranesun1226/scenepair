@@ -205,7 +205,13 @@ def inspect(review):
                 comparison = label(previous["state"], state)
             else:
                 comparison = "new_issue" if state in OPEN else "unchanged"
-            checklist.append({**found[key], "comparison": comparison})
+            checklist.append(
+                {
+                    **found[key],
+                    "comparison": comparison,
+                    "previous_state": previous["state"] if previous else None,
+                }
+            )
         else:
             checklist.append(carried_row(before[key], carried[key], "requirement_id", key))
     all_checks = []

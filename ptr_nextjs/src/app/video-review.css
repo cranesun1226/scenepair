@@ -1149,3 +1149,23 @@ button.review-time {
   color: var(--danger);
   font-size: var(--text-sm);
 }
+.review-clause-measure {
+  margin-top: 8px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  cursor: pointer;
+}
+.review-clause-measure.ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.review-clause-measure.short {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.review-clause-compact-measure .review-clause-measure {
+  margin-top: 6px;
+}

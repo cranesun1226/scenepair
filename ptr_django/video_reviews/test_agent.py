@@ -154,6 +154,19 @@ class AnswerTests(AgentTestCase):
         self.assertEqual(spends.count(), 2)
         self.assertFalse(spends.exclude(status="SETTLED").exists())
 
+    def test_measurement_evidence_points_at_the_exposure(self):
+        session = agent.Session(self.review, uuid.uuid4().hex)
+        session.measurements = [
+            {"start": 0.0, "end": 15.0, "first_visible": 2.0, "last_visible": 6.0},
+            {"start": 0.0, "end": 15.0, "first_visible": None, "last_visible": None},
+        ]
+        grounded = agent.ground(
+            session,
+            {"answer": "4초", "evidence": [{"ref": "M1", "note": ""}, {"ref": "M2", "note": ""}]},
+        )
+        spans = [(e["start"], e["end"]) for e in grounded["evidence"]]
+        self.assertEqual(spans, [(2.0, 6.0), (0.0, 15.0)])
+
     def test_answers_without_valid_evidence_are_replaced(self):
         item = self.ask()
         script = Scripted(
