@@ -422,13 +422,22 @@ class TimingTests(SimpleTestCase):
             )
             self.assertEqual(
                 media.timing(plain),
-                {"fps": "25/1", "variable": False, "start_timecode": "", "drop_frame": False},
+                {
+                    "fps": "25/1",
+                    "variable": False,
+                    "width": 160,
+                    "height": 90,
+                    "start_timecode": "",
+                    "drop_frame": False,
+                },
             )
             self.assertEqual(
                 media.timing(ntsc),
                 {
                     "fps": "30000/1001",
                     "variable": False,
+                    "width": 160,
+                    "height": 90,
                     "start_timecode": "01:00:00;00",
                     "drop_frame": True,
                 },
