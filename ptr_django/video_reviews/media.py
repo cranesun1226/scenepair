@@ -588,3 +588,64 @@ def overview(review, root, output):
             }
         )
     return sorted(frames, key=lambda f: (f["time"], f["id"]))
+
+
+REGIONS = {
+    "full": (0, 0, 1, 1),
+    "top": (0, 0, 1, 1 / 3),
+    "bottom": (0, 2 / 3, 1, 1),
+    "left": (0, 0, 0.5, 1),
+    "right": (0.5, 0, 1, 1),
+    "center": (0.25, 0.25, 0.75, 0.75),
+}
+
+
+def window_frames(video, output, start, end, fps, *, width=640, height=360):
+    """JPEG samples of one bounded window; times are seconds in the original video."""
+    output.mkdir(parents=True, exist_ok=True, mode=0o700)
+    pattern = output / "sample-%03d.jpg"
+    ffmpeg(
+        "-ss",
+        f"{start:.3f}",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-f",
+        "matroska" if video.suffix == ".webm" else "mov",
+        "-i",
+        video,
+        "-an",
+        "-t",
+        f"{end - start:.3f}",
+        "-vf",
+        f"fps={fps},scale={width}:{height}:force_original_aspect_ratio=decrease",
+        "-q:v",
+        "4",
+        pattern,
+    )
+    files = sorted(output.glob("sample-*.jpg"))
+    return [(round(start + i / fps, 3), path) for i, path in enumerate(files)]
+
+
+def region_segments(paths, times, region, *, threshold=6.0, limit=10):
+    """Split a sample run where the chosen screen region changes; pixel math only, no AI."""
+    left, top, right, bottom = REGIONS[region]
+    previous, changes = None, []
+    for index, path in enumerate(paths):
+        with Image.open(path) as image:
+            w, h = image.size
+            crop = image.convert("L").crop(
+                (int(left * w), int(top * h), max(1, int(right * w)), max(1, int(bottom * h)))
+            )
+            crop = crop.resize((96, max(1, int(96 * crop.height / max(1, crop.width)))))
+        if previous is not None:
+            difference = ImageChops.difference(crop, previous)
+            pixels = difference.getdata()
+            changes.append((sum(pixels) / max(1, len(pixels)), index))
+        previous = crop
+    cuts = sorted(i for value, i in sorted(changes, reverse=True)[: limit - 1] if value > threshold)
+    bounds = [0, *cuts, len(paths)]
+    return [
+        {"first": a, "last": b - 1, "start": times[a], "end": times[b - 1]}
+        for a, b in zip(bounds, bounds[1:])
+        if b > a
+    ]

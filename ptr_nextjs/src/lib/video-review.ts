@@ -61,6 +61,16 @@ export type Review = ReviewSummary & {
   clip_urls: string[];
   export_url: string;
   media: { fps?: string | null; variable?: boolean; start_timecode?: string };
+  conversation?: ReviewFollowup[];
+  revisions?: {
+    id: string;
+    at: string;
+    reason: string;
+    requirement_ids: string[];
+    before: ReviewState[];
+    after: ReviewState[];
+  }[];
+  followups?: { questions: number; reevaluations: number } | null;
   requirements: ReviewRequirement[];
   transcript: (ReviewRange & { text: string })[];
   transcription_language?: string;
@@ -77,6 +87,39 @@ export type Review = ReviewSummary & {
     sources?: ReviewSource[];
     human_review_required?: boolean;
   };
+};
+export type ReviewEvidence = {
+  ref: string;
+  kind: "frame" | "sample" | "transcript" | "measurement";
+  start: number;
+  end: number;
+  note: string;
+};
+export type ReviewMeasurement = {
+  ref: string;
+  text: string;
+  start: number;
+  end: number;
+  visible_seconds: number;
+  first_visible: number | null;
+  last_visible: number | null;
+  method: string;
+};
+export type ReviewFollowup = {
+  id: string;
+  kind: "question" | "reevaluation";
+  status: "PENDING" | "RUNNING" | "DONE" | "FAILED";
+  created_at: string;
+  question?: string;
+  requirement_ids?: string[];
+  reason?: string;
+  answer?: string;
+  grounded?: boolean;
+  evidence?: ReviewEvidence[];
+  measurements?: ReviewMeasurement[];
+  samples?: Record<string, { time: number; url: string }>;
+  error_code?: string;
+  revision_id?: string;
 };
 export type ReviewCollection = {
   csrf_token?: string;
@@ -167,7 +210,20 @@ export const REVIEW_ERRORS: Record<string, string> = {
   RETRY_LIMIT:
     "재시도 횟수를 모두 사용했습니다. 파일과 광고 구간을 확인해 새 검수를 시작해 주세요.",
   NOT_FOUND: "검수를 찾을 수 없습니다. 보관 기간이 지났거나 삭제되었을 수 있습니다.",
+  INVALID_QUESTION: "질문은 300자 이내로 입력해 주세요.",
+  FOLLOWUP_BUSY: "이전 요청을 처리하고 있어요. 답변 후 다시 보내 주세요.",
+  QUESTION_LIMIT: "질문 한도에 도달했어요. 내일 다시 이용해 주세요.",
+  REEVALUATION_LIMIT: "재판정 요청 한도에 도달했어요.",
+  REASON_REQUIRED: "재판정이 필요한 이유를 적어 주세요.",
+  INVALID_REQUIREMENT: "재판정할 조항을 확인해 주세요.",
+  REVIEW_NOT_COMPLETED: "검수가 완료된 뒤 이용할 수 있어요.",
+  FILES_EXPIRED: "보관 기간이 지나 원본을 다시 확인할 수 없어요.",
 };
+export function openFollowup(review: Pick<Review, "conversation">) {
+  return (review.conversation || []).some(
+    (item) => item.status === "PENDING" || item.status === "RUNNING",
+  );
+}
 // Mirrors the server: a restart the worker caused does not use up one of the two retries.
 export const REVIEW_FREE_RETRY = ["WORKER_RESTARTED"];
 export function canRetryReview(review: Pick<Review, "attempts" | "error_code">) {

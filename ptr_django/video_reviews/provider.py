@@ -391,3 +391,48 @@ def structured(prompt, payload, schema, review=None, frames=None, max_output_tok
         "request_id": request_id,
         "usage": data.get("usage", {}),
     }
+
+
+def image_part(path):
+    encoded = base64.b64encode(path.read_bytes()).decode()
+    return {
+        "type": "input_image",
+        "image_url": f"data:image/jpeg;base64,{encoded}",
+        "detail": "high",
+    }
+
+
+def respond(instructions, items, tools, schema, max_output_tokens):
+    """One stateless tool-use turn. Reasoning items return encrypted so store stays false."""
+    data, request_id = post(
+        "responses",
+        json={
+            "model": settings.VIDEO_REVIEW_MODEL,
+            **request_options(),
+            "store": False,
+            "include": ["reasoning.encrypted_content"],
+            "instructions": instructions,
+            "input": items,
+            "tools": tools,
+            "text": {
+                "format": {
+                    "type": "json_schema",
+                    "name": "review_answer",
+                    "strict": True,
+                    "schema": schema,
+                }
+            },
+            "max_output_tokens": max_output_tokens,
+        },
+    )
+    if data.get("status") not in {"completed", "incomplete"}:
+        raise ReviewError("INCOMPLETE_AI_RESULT")
+    output = data.get("output")
+    if not isinstance(output, list):
+        raise ReviewError("INVALID_AI_RESULT")
+    return output, {
+        "model": data.get("model"),
+        "request_id": request_id,
+        "usage": data.get("usage", {}),
+        "status": data.get("status"),
+    }

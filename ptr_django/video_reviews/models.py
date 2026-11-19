@@ -44,6 +44,7 @@ class VideoReview(models.Model):
     frames = models.JSONField(default=list)
     result = models.JSONField(default=dict)
     revisions = models.JSONField(default=list, db_default=models.Value([], models.JSONField()))
+    conversation = models.JSONField(default=list, db_default=models.Value([], models.JSONField()))
     # Receipts contain stage/model/usage/request ID only, never input content or keys.
     receipts = models.JSONField(default=dict)
     error_code = models.CharField(max_length=64, blank=True)

@@ -4,6 +4,7 @@ import {
   REVIEW_ERRORS,
   REVIEW_EXPORTS,
   canRetryReview,
+  openFollowup,
   reviewExportUrl,
   validTimecode,
 } from "../src/lib/video-review.ts";
@@ -38,4 +39,13 @@ test("start timecodes use hh:mm:ss:ff or drop-frame semicolons", () => {
   for (const value of ["", "01:00:00:00", "00:59:59;29"]) assert.equal(validTimecode(value), true);
   for (const value of ["1:00:00:00", "00:60:00:00", "01:00:00", "aa:bb:cc:dd"])
     assert.equal(validTimecode(value), false);
+});
+
+test("pending questions keep the result polling and follow-up messages stay short", () => {
+  assert.equal(openFollowup({ conversation: [] }), false);
+  assert.equal(openFollowup({}), false);
+  assert.equal(openFollowup({ conversation: [{ status: "DONE" }, { status: "RUNNING" }] }), true);
+  assert.equal(openFollowup({ conversation: [{ status: "PENDING" }] }), true);
+  for (const code of ["QUESTION_LIMIT", "REEVALUATION_LIMIT", "FOLLOWUP_BUSY", "FILES_EXPIRED"])
+    assert.ok(REVIEW_ERRORS[code].length <= 40, code);
 });
