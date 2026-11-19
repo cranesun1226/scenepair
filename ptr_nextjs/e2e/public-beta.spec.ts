@@ -31,7 +31,10 @@ test("visitor browses real public videos and advertisers without authentication 
   await expect(page.locator(".beta-console-banner").getByRole("button")).toHaveCount(0);
   await expect(page.locator(".beta-sidebar-footer").getByRole("button")).toHaveCount(0);
   await expect(page.locator(".home-card").first()).toBeVisible();
-  await navigate(page, "탐색");
+  await expect(
+    page.getByRole("navigation", { name: "인플루언서 메뉴" }).getByRole("button", { name: "탐색" }),
+  ).toHaveCount(0);
+  await page.goto(`${origin}/console/discover`);
   await expect(page.getByRole("heading", { name: "광고주 탐색", exact: true })).toBeVisible();
   const row = page.locator(".advertiser-row").first();
   await expect(row).toBeVisible();

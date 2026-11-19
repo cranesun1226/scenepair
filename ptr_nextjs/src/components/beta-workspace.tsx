@@ -67,8 +67,8 @@ export function BetaWorkspace({
   const scenePairHome = routeProduct && rolePath("/");
   const [tab, setTab] = useUrlTab(
     "tab",
-    ["home", "market", "workspace", "review", "channel", "settings"],
-    "home",
+    ["review", "home", "market", "workspace", "channel", "settings"],
+    "review",
     { product: "creator", routeProduct, initial: initialTab, pruneSelections: "creator" },
   );
   const [feature, setFeature] = useState("");
