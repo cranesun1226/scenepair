@@ -8,6 +8,7 @@ import {
   REVIEW_ERRORS,
   REVIEW_STATE_LABELS,
   canRetryReview,
+  openFollowup,
   reviewTime,
   validReviewRanges,
   type Review,
@@ -29,6 +30,7 @@ import {
 } from "./video-review-loading";
 import { ChatIcon } from "./chat-icon";
 import { ReviewClauses, StateBadge } from "./video-review-clauses";
+import { ReviewAsk } from "./video-review-ask";
 import { ReviewExport } from "./video-review-export";
 import { Badge, EmptyState, Segmented, Tabs, TabPanel } from "./ui";
 
@@ -449,7 +451,8 @@ export function VideoReviewWorkspace({
           setReview(data.review);
           setPollError("");
         }
-        if (REVIEW_ACTIVE.has(data.review.status)) timer = setTimeout(() => void load(), 4000);
+        if (REVIEW_ACTIVE.has(data.review.status) || openFollowup(data.review))
+          timer = setTimeout(() => void load(), 4000);
       } catch (error) {
         if (!controller.signal.aborted) {
           setPollError(message(error));
@@ -491,8 +494,8 @@ export function VideoReviewWorkspace({
       if (focus) requestAnimationFrame(() => player.current?.focus({ preventScroll: true }));
     }
   }
-  async function act(action: string, data = {}) {
-    if (!review || busy) return;
+  async function act(action: string, data = {}): Promise<boolean> {
+    if (!review || busy) return false;
     const controller = new AbortController();
     mutation.current = controller;
     readVersion.current += 1;
@@ -505,12 +508,14 @@ export function VideoReviewWorkspace({
         csrf,
         { action, ...data },
       );
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return false;
       if (action === "delete") select(null);
       else if (result.review) setReview(result.review);
       setVersion((value) => value + 1);
+      return true;
     } catch (error) {
       if (!controller.signal.aborted) setPollError(message(error));
+      return false;
     } finally {
       if (mutation.current === controller) {
         mutation.current = null;
@@ -857,6 +862,11 @@ export function VideoReviewWorkspace({
                     selected={finding?.title}
                     onPlay={(time) => seek(time)}
                     onInspect={inspect}
+                    reevaluation={{
+                      remaining: selectedReview.followups?.reevaluations ?? 0,
+                      waiting: busy || openFollowup(selectedReview),
+                      submit: (id, reason) => act("reevaluate", { requirement_ids: [id], reason }),
+                    }}
                   />
                 ) : null}
                 {selectedReview.status === "COMPLETED" && view === "checks" ? (
@@ -1001,7 +1011,15 @@ export function VideoReviewWorkspace({
             {selectedReview ? (
               <>
                 {selectedReview.status === "COMPLETED" ? (
-                  <ReviewExport review={selectedReview} />
+                  <>
+                    <ReviewAsk
+                      review={selectedReview}
+                      busy={busy || !collection?.available}
+                      onAsk={(question) => act("ask", { question })}
+                      onPlay={(time) => seek(time)}
+                    />
+                    <ReviewExport review={selectedReview} />
+                  </>
                 ) : null}
                 <section className="review-rail-section review-info-section">
                   <h3>검수 자료</h3>

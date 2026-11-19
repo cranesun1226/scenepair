@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import {
   REVIEW_STATE_LABELS,
   type Review,
@@ -45,13 +47,21 @@ export function ReviewClauses({
   selected,
   onPlay,
   onInspect,
+  reevaluation,
 }: {
   review: Review;
   rows: ReviewFinding[];
   selected?: string;
   onPlay: (time: number) => void;
   onInspect: (title: string, row: ReviewFinding, origin: HTMLElement) => void;
+  reevaluation?: {
+    remaining: number;
+    waiting: boolean;
+    submit: (requirementId: string, reason: string) => Promise<boolean>;
+  };
 }) {
+  const [asking, setAsking] = useState("");
+  const [reason, setReason] = useState("");
   const frames = new Map(review.frames.map((frame) => [frame.id, frame]));
   return (
     <div className="review-clauses">
@@ -71,6 +81,7 @@ export function ReviewClauses({
           >
             <header className="review-clause-head">
               <StateBadge state={row.state} />
+              {row.revision_id ? <span className="review-clause-revised">재판정됨</span> : null}
               <span className="review-clause-id">{row.requirement_id}</span>
               <strong className="review-clause-title">{title}</strong>
               <span className="review-clause-time">
@@ -129,7 +140,52 @@ export function ReviewClauses({
               >
                 근거 자세히
               </button>
+              {reevaluation && row.requirement_id ? (
+                <button
+                  className="button quiet"
+                  type="button"
+                  aria-expanded={asking === row.requirement_id}
+                  disabled={reevaluation.waiting || reevaluation.remaining <= 0}
+                  onClick={() => {
+                    setReason("");
+                    setAsking(asking === row.requirement_id ? "" : row.requirement_id!);
+                  }}
+                >
+                  재판정 요청
+                </button>
+              ) : null}
             </div>
+            {reevaluation && asking === row.requirement_id ? (
+              <form
+                className="review-clause-reevaluate"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const text = reason.trim();
+                  if (!text || reevaluation.waiting) return;
+                  if (await reevaluation.submit(row.requirement_id!, text)) setAsking("");
+                }}
+              >
+                <label htmlFor={`reevaluate-${row.requirement_id}`}>다시 볼 이유</label>
+                <textarea
+                  id={`reevaluate-${row.requirement_id}`}
+                  rows={2}
+                  maxLength={500}
+                  placeholder="예: 0:13에 고지가 보입니다"
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                />
+                <div>
+                  <span className="small-muted">남은 재판정 {reevaluation.remaining}회</span>
+                  <button
+                    className="button"
+                    type="submit"
+                    disabled={!reason.trim() || reevaluation.waiting}
+                  >
+                    요청하기
+                  </button>
+                </div>
+              </form>
+            ) : null}
           </article>
         );
       })}

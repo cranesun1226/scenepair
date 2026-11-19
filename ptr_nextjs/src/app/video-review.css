@@ -962,3 +962,109 @@ button.review-time {
   width: 100%;
   justify-content: center;
 }
+.review-clause-revised {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+.review-clause-reevaluate {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: var(--text-sm);
+}
+.review-clause-reevaluate textarea,
+.review-ask-form textarea {
+  width: 100%;
+  resize: vertical;
+}
+.review-clause-reevaluate > div,
+.review-ask-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.review-ask-list {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.review-ask-item {
+  min-width: 0;
+}
+.review-ask-question {
+  margin: 0 0 4px;
+  font-weight: 700;
+  word-break: keep-all;
+}
+.review-ask-answer {
+  margin: 0;
+  word-break: keep-all;
+  white-space: pre-line;
+}
+.review-ask-answer.ungrounded {
+  color: var(--muted);
+}
+.review-ask-measure {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+.review-ask-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.review-ask-evidence button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.review-ask-evidence img {
+  width: 48px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+.review-ask-evidence button:not(:has(img)) {
+  padding-left: 8px;
+}
+.review-ask-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.review-ask-examples button {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.review-ask-form {
+  display: grid;
+  gap: 6px;
+}
+.review-ask-note {
+  margin-top: 6px;
+}
