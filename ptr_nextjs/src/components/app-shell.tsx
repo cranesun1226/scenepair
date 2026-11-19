@@ -23,6 +23,8 @@ export const APP_TAB_KEYS: Record<ConsoleRole, string[]> = {
 };
 
 const ROLE_LABEL: Record<ConsoleRole, string> = { creator: "인플루언서", business: "광고주" };
+// The public beta leads with video review; PPL discovery stays reachable by URL only.
+const PREVIEW_HIDDEN_TABS = new Set(["home", "market", "creators"]);
 
 function NavIcon({ tabKey }: { tabKey: string }) {
   const common = {
@@ -335,7 +337,20 @@ export function AppShell({
   const accountButtonRef = useRef<HTMLButtonElement>(null);
   const navigation = chrome?.navigation;
   const role = chrome?.role;
-  const sections = role ? CONSOLE_NAV[role].filter((section) => section.id !== "settings") : [];
+  const sections = role
+    ? CONSOLE_NAV[role]
+        .filter((section) => section.id !== "settings")
+        .map((section) =>
+          chrome?.preview
+            ? {
+                ...section,
+                items: section.items
+                  .filter((item) => !PREVIEW_HIDDEN_TABS.has(item.key))
+                  .sort((a, b) => Number(b.key === "review") - Number(a.key === "review")),
+              }
+            : section,
+        )
+    : [];
   const meta = role && navigation ? consoleTabMeta(role, navigation.value) : undefined;
   const searchFocusPending = useRef(false);
   const [contextHost, setContextHost] = useState<HTMLElement | null>(null);

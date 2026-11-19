@@ -26,6 +26,9 @@ export type ReviewFinding = ReviewRange & {
   category?: string;
   source_ids?: string[];
   observed_evidence?: { observation_id: string; evidence: string; state: ReviewState }[];
+  frame_ids?: number[];
+  transcript_indices?: number[];
+  revision_id?: string;
 };
 export type ReviewFrame = ReviewRange & {
   id: number;

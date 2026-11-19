@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>씬페어 검수 시안</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+<style>
+:root {
+  --bg: #f8f7f3;
+  --ink: #181622;
+  --body: #3d3a47;
+  --muted: #6b6775;
+  --line: #e4e1e8;
+  --card: #ffffff;
+  --brand: #5d42ce;
+  --brand-deep: #2a2157;
+  --brand-soft: #efeaff;
+  --lime: #d8f76d;
+  --issue: #a03d35;
+  --issue-soft: #f9ebe9;
+  --warn: #8a5a12;
+  --warn-soft: #faf2e2;
+  --ok: #1c6a3c;
+  --ok-soft: #e9f4ec;
+  --na: #6b6775;
+  --na-soft: #f1f0f3;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #e9e7e1;
+  color: var(--ink);
+  font-family: "Pretendard Variable", Pretendard, "Noto Sans KR", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.switcher {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px 16px;
+  background: var(--ink);
+  color: #fff;
+}
+.switcher strong { margin-right: 8px; font-size: 13px; }
+.switcher button {
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 14px;
+  background: #3a3646;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.switcher button[aria-pressed="true"] { background: var(--lime); color: var(--ink); }
+.switcher .note { margin-left: auto; font-size: 12px; color: #c9c5d3; }
+.stage { padding: 24px 16px 48px; }
+.frame {
+  max-width: 1280px;
+  margin: 0 auto;
+  background: var(--bg);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.12);
+}
+.view[hidden] { display: none; }
+
+/* header */
+.sp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 28px;
+  border-bottom: 1px solid var(--line);
+}
+.wordmark { font-size: 22px; font-weight: 900; letter-spacing: -0.07em; }
+.wordmark span { font-size: 13px; color: var(--brand); margin-left: 4px; letter-spacing: -0.03em; }
+.sp-nav { display: flex; gap: 22px; font-weight: 700; }
+.sp-nav a { color: inherit; text-decoration: none; white-space: nowrap; }
+.sp-nav a[aria-current] { color: var(--brand); }
+.annot {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fff3b0;
+  color: #6a5300;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* home */
+.hero {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 40px;
+  align-items: center;
+  padding: 56px 28px 40px;
+}
+.kicker { color: var(--brand); font-weight: 800; margin: 0 0 12px; }
+.hero h1 {
+  margin: 0 0 18px;
+  font-size: clamp(36px, 5vw, 68px);
+  font-weight: 900;
+  letter-spacing: -0.06em;
+  line-height: 1.06;
+  word-break: keep-all;
+}
+.hero h1 em { font-style: normal; color: var(--brand); }
+.lead { font-size: 18px; color: #55515f; max-width: 470px; margin: 0 0 20px; word-break: keep-all; }
+.trust { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--body);
+  white-space: nowrap;
+}
+.upload {
+  background: var(--card);
+  border-radius: 20px;
+  padding: 22px;
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 32px rgb(42 33 87 / 0.08);
+}
+.upload h2 { margin: 0 0 14px; font-size: 18px; letter-spacing: -0.03em; }
+.drop {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 14px;
+  border: 1.5px dashed #cfc8e8;
+  border-radius: 14px;
+  background: #fbfaff;
+  margin-bottom: 10px;
+}
+.drop .icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 900;
+}
+.drop b { display: block; font-size: 14px; }
+.drop small { color: var(--muted); font-size: 12px; }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand-deep);
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.btn.block { width: 100%; margin-top: 6px; }
+.btn.quiet { background: var(--brand-soft); color: var(--brand-deep); }
+.btn.small { min-height: 34px; padding: 6px 12px; font-size: 13px; }
+.btn[disabled] { opacity: 0.45; }
+.upload .fine { margin: 10px 0 0; color: var(--muted); font-size: 12px; text-align: center; }
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  padding: 8px 28px 36px;
+}
+.step { background: var(--card); border-radius: 16px; padding: 18px; border: 1px solid var(--line); }
+.step .num {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--lime);
+  font-weight: 900;
+  font-size: 13px;
+}
+.step h3 { margin: 10px 0 4px; font-size: 16px; letter-spacing: -0.03em; }
+.step p { margin: 0; color: var(--muted); font-size: 13px; word-break: keep-all; }
+
+.sample {
+  margin: 0 28px 40px;
+  display: grid;
+  grid-template-columns: 0.8fr 1.2fr;
+  gap: 24px;
+  align-items: center;
+  padding: 24px;
+  border-radius: 20px;
+  background: var(--brand-deep);
+  color: #fff;
+}
+.sample h2 { margin: 0 0 8px; font-size: 26px; letter-spacing: -0.05em; line-height: 1.2; }
+.sample p { margin: 0; color: #d7d0f5; word-break: keep-all; }
+.sample .card { color: var(--ink); }
+.footer {
+  padding: 18px 28px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.footer a { color: var(--muted); }
+
+/* result */
+.result { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 0; }
+.result-main { padding: 22px 28px 32px; min-width: 0; }
+.result-side { border-left: 1px solid var(--line); padding: 22px 20px; background: #fdfcfa; }
+.crumb { color: var(--muted); font-size: 13px; margin: 0 0 6px; }
+.job { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.job h2 { margin: 0; font-size: 22px; letter-spacing: -0.04em; }
+.job p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.b-issue { background: var(--issue-soft); color: var(--issue); }
+.b-warn { background: var(--warn-soft); color: var(--warn); }
+.b-ok { background: var(--ok-soft); color: var(--ok); }
+.b-na { background: var(--na-soft); color: var(--na); }
+.b-done { background: var(--ink); color: var(--lime); }
+.tally { display: flex; gap: 8px; margin: 16px 0 14px; flex-wrap: wrap; }
+.tally button {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tally button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.tally b { font-size: 18px; letter-spacing: -0.03em; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.tabs span {
+  padding: 9px 12px;
+  font-weight: 700;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+}
+.tabs span[aria-selected="true"] { color: var(--ink); border-color: var(--ink); }
+.tabs .sub { font-size: 13px; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+.card.selected { border-color: var(--brand); box-shadow: 0 0 0 3px rgb(93 66 206 / 0.12); }
+.card-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.card-head .id { font-weight: 800; color: var(--muted); font-size: 12px; }
+.card-head .title { font-weight: 800; font-size: 15px; letter-spacing: -0.02em; }
+.card-head .time { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+.flow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.slot { min-width: 0; }
+.slot-label { font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: 0.02em; margin-bottom: 4px; }
+.quote {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--brand);
+  background: #faf9ff;
+  border-radius: 0 10px 10px 0;
+  color: var(--body);
+  word-break: keep-all;
+}
+.verdict { margin: 0; color: var(--body); word-break: keep-all; }
+.frames { display: flex; gap: 8px; margin-top: 12px; overflow: hidden; }
+.thumb {
+  position: relative;
+  flex: 0 0 120px;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #3c2f7d, #7a64e0 60%, #c9bdf7);
+  overflow: hidden;
+}
+.thumb.b { background: linear-gradient(135deg, #20402e, #4f8d64 60%, #c8e7b7); }
+.thumb.c { background: linear-gradient(135deg, #5a2a26, #b65a4f 60%, #f1c6bd); }
+.thumb .tc {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.thumb .mark {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 38%;
+  height: 22%;
+  border: 2px solid var(--lime);
+  border-radius: 4px;
+}
+.fix {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--issue-soft);
+  color: #5a221d;
+  word-break: keep-all;
+}
+.fix.warn { background: var(--warn-soft); color: #5a3b0b; }
+.fix b { display: block; font-size: 12px; margin-bottom: 2px; }
+.card-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+.card-actions .later { font-size: 12px; color: var(--muted); }
+.slot-future {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1.5px dashed #cfc8e8;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.collapsed { display: flex; gap: 10px; align-items: center; padding: 12px 16px; }
+.collapsed .title { font-weight: 700; }
+.collapsed .time { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+.player {
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #1d1838, #3c2f7d);
+  position: relative;
+  margin-bottom: 8px;
+}
+.player .bar { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 6px; border-radius: 3px; background: rgb(255 255 255 / 0.25); }
+.player .bar i { position: absolute; top: -3px; width: 4px; height: 12px; border-radius: 2px; }
+.player .bar .now { position: absolute; left: 0; top: 0; bottom: 0; width: 21%; background: #fff; border-radius: 3px; }
+.side-h { margin: 18px 0 8px; font-size: 14px; letter-spacing: -0.02em; }
+.side-box { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg span {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--na-soft);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.seg span.on { background: var(--ink); color: #fff; }
+.row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; flex-wrap: wrap; }
+.row input[type="text"] {
+  width: 120px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.ask {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 13px;
+  align-items: center;
+}
+.ask span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.disclaimer { margin-top: 18px; font-size: 12px; color: var(--muted); word-break: keep-all; }
+
+/* mobile */
+.phones { display: flex; gap: 28px; justify-content: center; flex-wrap: wrap; }
+.phone {
+  width: 390px;
+  max-width: 100%;
+  background: var(--bg);
+  border-radius: 28px;
+  border: 10px solid #111;
+  overflow: hidden;
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.18);
+}
+.phone .sp-header { padding: 12px 16px; }
+.phone .sp-nav { gap: 12px; font-size: 13px; }
+.phone .wordmark { font-size: 18px; }
+.phone-body { padding: 18px 16px 24px; }
+.phone h1 { font-size: 34px; margin: 0 0 12px; font-weight: 900; letter-spacing: -0.06em; line-height: 1.1; word-break: keep-all; }
+.phone h1 em { font-style: normal; color: var(--brand); }
+.phone .lead { font-size: 15px; }
+.phone .flow { grid-template-columns: 1fr; }
+.phone .thumb { flex-basis: 104px; }
+.sheet-btn {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  background: linear-gradient(to top, var(--bg) 70%, rgb(248 247 243 / 0));
+}
+.sheet-btn .btn { flex: 1; }
+.caption { text-align: center; color: #55515f; font-size: 13px; margin: 10px 0 0; }
+
+.notes {
+  max-width: 1280px;
+  margin: 20px auto 0;
+  padding: 18px 22px;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--body);
+}
+.notes h2 { margin: 0 0 8px; font-size: 16px; }
+.notes ul { margin: 0; padding-left: 18px; }
+.notes li { margin: 4px 0; word-break: keep-all; }
+
+@media (max-width: 900px) {
+  .hero, .sample, .result { grid-template-columns: 1fr; }
+  .steps { grid-template-columns: 1fr; }
+  .result-side { border-left: 0; border-top: 1px solid var(--line); }
+  .flow { grid-template-columns: 1fr; }
+  .sp-header { padding: 14px 16px; }
+  .hero, .steps, .result-main { padding-left: 16px; padding-right: 16px; }
+  .sample { margin-left: 16px; margin-right: 16px; }
+  .sp-nav { gap: 12px; font-size: 13px; }
+  .switcher .note { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="switcher" role="toolbar" aria-label="시안 화면">
+  <strong>1단계 시안</strong>
+  <button type="button" data-view="home" aria-pressed="true">홈</button>
+  <button type="button" data-view="result" aria-pressed="false">검수 결과</button>
+  <button type="button" data-view="mobile" aria-pressed="false">모바일 390px</button>
+  <span class="note">노란 표시는 설명용 주석입니다</span>
+</div>
+
+<div class="stage">
+  <!-- 홈 -->
+  <section class="view frame" id="home">
+    <header class="sp-header">
+      <div class="wordmark">씬페어 <span>ScenePair</span></div>
+      <nav class="sp-nav" aria-label="주 메뉴">
+        <a href="#" aria-current="page">영상 검수</a>
+        <a href="#">검수 목록</a>
+        <a href="#">요금</a>
+      </nav>
+    </header>
+    <div class="hero">
+      <div>
+        <p class="kicker">공개 베타 · AI 영상 검수</p>
+        <h1>캠페인 가이드와<br>광고 규제를<br><em>조항 단위로.</em></h1>
+        <p class="lead">영상의 어느 시각, 어떤 장면이 근거인지까지 짚어 드려요. 고칠 곳은 편집툴 마커로 바로 넘깁니다.</p>
+        <div class="trust">
+          <span class="chip">조항별 근거·시각</span>
+          <span class="chip">Final Cut·Premiere 마커</span>
+          <span class="chip">7일 후 자동 삭제</span>
+        </div>
+      </div>
+      <form class="upload" onsubmit="return false">
+        <h2>새 검수 시작</h2>
+        <div class="drop">
+          <span class="icon">문</span>
+          <div><b>캠페인 가이드</b><small>PDF·DOCX·TXT, 10MB까지</small></div>
+        </div>
+        <div class="drop">
+          <span class="icon">▶</span>
+          <div><b>전체 편집본 영상</b><small>MP4·MOV·WebM, 30분·200MB까지</small></div>
+        </div>
+        <button class="btn block" type="button">검수 시작</button>
+        <p class="fine">로그인 없이 하루 3건 · 결과는 이 브라우저에만</p>
+      </form>
+    </div>
+    <div class="steps">
+      <div class="step"><span class="num">1</span><h3>가이드·영상 올리기</h3><p>가이드 문서에서 확인할 조항을 원문 그대로 뽑아요.</p></div>
+      <div class="step"><span class="num">2</span><h3>광고 구간 확인</h3><p>AI가 찾은 광고 구간을 직접 확인하고 확정해요.</p></div>
+      <div class="step"><span class="num">3</span><h3>조항별 결과·마커</h3><p>조항마다 판정과 근거 장면, 수정 제안을 보고 편집툴로 내보내요.</p></div>
+    </div>
+    <div class="sample">
+      <div>
+        <h2>결과는 이렇게<br>조항 단위로 보여요</h2>
+        <p>원문 → 판정 → 근거 장면·시각 → 수정 제안을 한 카드로 묶었어요. 판정은 사람이 최종 확인하는 검토 보조 자료입니다.</p>
+      </div>
+      <article class="card" aria-label="결과 카드 예시">
+        <div class="card-head">
+          <span class="badge b-issue">수정 필요</span>
+          <span class="id">R1</span>
+          <span class="title">유료광고 고지</span>
+          <span class="time">00:12–00:15</span>
+        </div>
+        <div class="frames">
+          <div class="thumb"><span class="mark"></span><span class="tc">00:12</span></div>
+          <div class="thumb b"><span class="tc">00:14</span></div>
+        </div>
+        <div class="fix"><b>수정 제안</b>“유료광고 포함” 문구를 화면 상단에 3초 이상 표시하세요.</div>
+      </article>
+    </div>
+    <footer class="footer">
+      <span>검토 보조 자료이며 법적 적합성을 보증하지 않아요.</span>
+      <span><a href="#">이용약관</a> · <a href="#">개인정보처리방침</a></span>
+    </footer>
+  </section>
+
+  <!-- 검수 결과 -->
+  <section class="view frame" id="result" hidden>
+    <header class="sp-header">
+      <div class="wordmark">씬페어 <span>ScenePair</span></div>
+      <nav class="sp-nav" aria-label="주 메뉴">
+        <a href="#">영상 검수</a>
+        <a href="#" aria-current="page">검수 목록</a>
+        <a href="#">요금</a>
+      </nav>
+    </header>
+    <div class="result">
+      <div class="result-main">
+        <p class="crumb">← 검수 목록</p>
+        <div class="job">
+          <div>
+            <h2>봄 캠페인 v1</h2>
+            <p>spring_cut_v1.mov · 01:00 · 가이드 조항 12개</p>
+          </div>
+          <span class="badge b-done">검수 완료</span>
+        </div>
+        <div class="tally" role="group" aria-label="판정별 보기">
+          <button type="button" aria-pressed="true"><span class="badge b-issue">수정 필요</span><b>2</b></button>
+          <button type="button" aria-pressed="false"><span class="badge b-warn">추가 확인</span><b>3</b></button>
+          <button type="button" aria-pressed="false"><span class="badge b-ok">확인됨</span><b>6</b></button>
+          <button type="button" aria-pressed="false"><span class="badge b-na">해당 없음</span><b>1</b></button>
+        </div>
+        <div class="tabs" role="tablist">
+          <span aria-selected="true">조항별</span>
+          <span class="sub">종합</span>
+          <span class="sub">컷별</span>
+          <span class="sub">자막</span>
+          <span class="annot">컷별 탭은 보조로 이동</span>
+        </div>
+
+        <article class="card selected">
+          <div class="card-head">
+            <span class="badge b-issue">수정 필요</span>
+            <span class="id">R1</span>
+            <span class="title">유료광고 고지</span>
+            <span class="time">00:12.5–00:15.0</span>
+          </div>
+          <div class="flow">
+            <div class="slot">
+              <div class="slot-label">가이드 원문</div>
+              <p class="quote">영상 시작 후 광고 구간 진입 시 “유료광고 포함” 문구를 화면에 3초 이상 노출하세요.</p>
+            </div>
+            <div class="slot">
+              <div class="slot-label">판단</div>
+              <p class="verdict">광고 구간(00:12) 진입 장면에서 고지 문구가 보이지 않습니다. 자막 T4에도 고지 발화가 없습니다.</p>
+            </div>
+          </div>
+          <div class="slot-label" style="margin-top:12px">근거 장면</div>
+          <div class="frames">
+            <div class="thumb"><span class="mark"></span><span class="tc">00:12.5</span></div>
+            <div class="thumb b"><span class="tc">00:13.8</span></div>
+            <div class="thumb c"><span class="tc">00:15.0</span></div>
+          </div>
+          <div class="fix"><b>수정 제안</b>광고 구간 시작(00:12)부터 화면 상단에 “유료광고 포함” 문구를 3초 이상 표시하세요.</div>
+          <div class="card-actions">
+            <button class="btn small" type="button">▶ 00:12 재생</button>
+            <button class="btn small quiet" type="button" disabled>재판정 요청</button>
+            <span class="later">4단계에서 열림</span>
+          </div>
+          <div class="slot-future">3단계 자리: 수정본 비교 시 “해결됨 · 미해결 · 새 문제” 표시</div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <span class="badge b-issue">수정 필요</span>
+            <span class="id">R7</span>
+            <span class="title">효능 표현 제한</span>
+            <span class="time">00:41.0–00:44.2</span>
+          </div>
+          <div class="flow">
+            <div class="slot">
+              <div class="slot-label">가이드 원문</div>
+              <p class="quote">“최고”, “완벽” 등 최상급 효능 표현을 쓰지 마세요.</p>
+            </div>
+            <div class="slot">
+              <div class="slot-label">판단</div>
+              <p class="verdict">자막 T11에서 “피부가 완벽하게 바뀌어요”라고 말합니다.</p>
+            </div>
+          </div>
+          <div class="fix"><b>수정 제안</b>“피부 결이 한결 매끄러워졌어요”처럼 개인 사용감으로 바꾸세요.</div>
+          <div class="card-actions">
+            <button class="btn small" type="button">▶ 00:41 재생</button>
+          </div>
+        </article>
+
+        <article class="card collapsed"><span class="badge b-warn">추가 확인</span><span class="title">음악 권리</span><span class="time">00:00–01:00</span></article>
+        <article class="card collapsed"><span class="badge b-warn">추가 확인</span><span class="title">제품명 자막 노출</span><span class="time">00:22</span></article>
+        <article class="card collapsed"><span class="badge b-warn">추가 확인</span><span class="title">업종별 심의</span><span class="time">—</span></article>
+        <p class="disclaimer">판정은 추출한 자막·장면 기준의 검토 보조 자료입니다. 법적 적합성이나 게시 승인을 뜻하지 않으며, 담당자 확인이 필요해요.</p>
+      </div>
+
+      <aside class="result-side">
+        <div class="player" aria-label="원본 영상">
+          <div class="bar">
+            <span class="now"></span>
+            <i style="left:21%;background:var(--issue)"></i>
+            <i style="left:68%;background:var(--issue)"></i>
+            <i style="left:37%;background:#e0a33a"></i>
+          </div>
+        </div>
+        <p style="margin:0;color:var(--muted);font-size:12px">타임라인 점 = 지적 위치</p>
+
+        <h3 class="side-h">편집툴로 내보내기</h3>
+        <div class="side-box">
+          <div class="seg">
+            <span class="on">Final Cut</span><span>Premiere</span><span>DaVinci EDL</span><span>지적 자막</span><span>표</span>
+          </div>
+          <div class="row"><label><input type="checkbox"> 확인됨 항목 포함</label></div>
+          <div class="row">시작 타임코드 <input type="text" placeholder="00:00:00:00"></div>
+          <div class="row"><button class="btn small block" type="button">내려받기</button></div>
+        </div>
+
+        <h3 class="side-h">이 결과에 질문하기 <span class="annot">4단계</span></h3>
+        <div class="ask"><span>예: 고지 문구가 몇 초 보여?</span><button class="btn small" type="button" disabled>보내기</button></div>
+        <p style="margin:6px 0 0;color:var(--muted);font-size:12px">답변은 근거 장면과 함께</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- 모바일 -->
+  <section class="view" id="mobile" hidden>
+    <div class="phones">
+      <div>
+        <div class="phone">
+          <header class="sp-header">
+            <div class="wordmark">씬페어</div>
+            <nav class="sp-nav"><a href="#" aria-current="page">검수</a><a href="#">목록</a></nav>
+          </header>
+          <div class="phone-body">
+            <p class="kicker">AI 영상 검수</p>
+            <h1>가이드와 규제를<br><em>조항 단위로.</em></h1>
+            <p class="lead">근거 장면과 시각까지, 고칠 곳은 편집툴 마커로.</p>
+            <form class="upload" onsubmit="return false">
+              <div class="drop"><span class="icon">문</span><div><b>캠페인 가이드</b><small>PDF·DOCX·TXT</small></div></div>
+              <div class="drop"><span class="icon">▶</span><div><b>전체 편집본</b><small>MP4·MOV·WebM</small></div></div>
+              <button class="btn block" type="button">검수 시작</button>
+              <p class="fine">하루 3건 · 7일 후 삭제</p>
+            </form>
+          </div>
+        </div>
+        <p class="caption">홈</p>
+      </div>
+      <div>
+        <div class="phone">
+          <header class="sp-header">
+            <div class="wordmark">씬페어</div>
+            <nav class="sp-nav"><a href="#">검수</a><a href="#" aria-current="page">목록</a></nav>
+          </header>
+          <div class="phone-body">
+            <p class="crumb">← 검수 목록</p>
+            <div class="job"><div><h2 style="font-size:19px">봄 캠페인 v1</h2><p>01:00 · 조항 12개</p></div><span class="badge b-done">완료</span></div>
+            <div class="tally">
+              <button type="button" aria-pressed="true"><span class="badge b-issue">수정</span><b>2</b></button>
+              <button type="button" aria-pressed="false"><span class="badge b-warn">확인</span><b>3</b></button>
+              <button type="button" aria-pressed="false"><span class="badge b-ok">충족</span><b>6</b></button>
+            </div>
+            <article class="card selected">
+              <div class="card-head"><span class="badge b-issue">수정 필요</span><span class="id">R1</span><span class="time">00:12</span></div>
+              <div class="card-head" style="margin-top:6px"><span class="title">유료광고 고지</span></div>
+              <div class="flow">
+                <div class="slot"><div class="slot-label">가이드 원문</div><p class="quote">“유료광고 포함” 문구를 3초 이상 노출하세요.</p></div>
+              </div>
+              <div class="frames">
+                <div class="thumb"><span class="mark"></span><span class="tc">00:12.5</span></div>
+                <div class="thumb b"><span class="tc">00:13.8</span></div>
+                <div class="thumb c"><span class="tc">00:15.0</span></div>
+              </div>
+              <div class="fix"><b>수정 제안</b>00:12부터 상단에 고지를 3초 이상 표시하세요.</div>
+            </article>
+            <article class="card collapsed"><span class="badge b-issue">수정 필요</span><span class="title">효능 표현</span><span class="time">00:41</span></article>
+          </div>
+          <div class="sheet-btn">
+            <button class="btn quiet" type="button">영상 보기</button>
+            <button class="btn" type="button">내보내기</button>
+          </div>
+        </div>
+        <p class="caption">검수 결과 (영상·내보내기는 시트)</p>
+      </div>
+    </div>
+  </section>
+
+  <aside class="notes">
+    <h2>시안 메모</h2>
+    <ul>
+      <li>메인 메뉴는 <b>영상 검수 · 검수 목록 · 요금</b>입니다. PPL 탐색·광고주 발굴은 메뉴에서만 빼고 주소·데이터·공개 접근은 그대로 둡니다.</li>
+      <li>홈 첫 화면에서 바로 업로드할 수 있습니다. 역할(광고주·인플루언서) 선택은 첫 화면에서 빼고, 같은 검수 흐름을 씁니다.</li>
+      <li>결과 화면 기본 탭은 <b>조항별</b>입니다. 카드 한 장에 원문 → 판정 → 근거 장면·시각 → 수정 제안을 묶고, 수정 필요부터 펼쳐 보입니다.</li>
+      <li>종합·컷별·자막은 보조 탭으로 둡니다. 우측 패널은 원본 영상(지적 위치 점), 2단계 내보내기, 4단계 질문창 자리입니다.</li>
+      <li>점선 영역은 3단계(수정본 비교) 상태가 붙을 자리이고, “재판정 요청”은 4단계에서 엽니다.</li>
+      <li>모바일은 카드를 한 줄로 쌓고, 영상·내보내기는 하단 버튼으로 시트를 엽니다.</li>
+    </ul>
+  </aside>
+</div>
+<script>
+  const buttons = document.querySelectorAll(".switcher button");
+  buttons.forEach((button) =>
+    button.addEventListener("click", () => {
+      buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+      document.querySelectorAll(".view").forEach((view) => {
+        view.hidden = view.id !== button.dataset.view;
+      });
+    }),
+  );
+</script>
+</body>
+</html>
