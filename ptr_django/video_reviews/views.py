@@ -10,6 +10,7 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.core.files import File
 from django.db import transaction
 from django.db.models import Sum
 from django.http import FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
@@ -157,6 +158,12 @@ def detail(row, side):
             }
             for item in row.revisions
         ],
+        "parent_id": str(row.parent_id) if row.parent_id else None,
+        "comparison": {
+            key: row.comparison[key]
+            for key in ("parent", "parent_title", "changed", "matched_ratio", "fallback")
+            if key in row.comparison
+        },
         "followups": (
             {
                 "questions": quotas.remaining(row, ReviewAction.Kind.QUESTION),
@@ -244,6 +251,16 @@ def collection_view(side):
         if existing:
             return JsonResponse({"review": detail(existing, side)})
         guideline, video = request.FILES.get("guideline"), request.FILES.get("video")
+        parent = None
+        if request.POST.get("parent"):
+            # A revision reuses the earlier guideline and its extracted requirements.
+            parent = owned(request, side).filter(pk=uuid.UUID(request.POST["parent"])).first()
+            if parent is None or parent.status != "COMPLETED":
+                raise ReviewError("PARENT_UNAVAILABLE")
+            parent_guideline = directory(parent.pk) / ("guideline" + parent.guideline_suffix)
+            if not parent_guideline.is_file():
+                raise ReviewError("PARENT_UNAVAILABLE")
+            guideline = File(parent_guideline.open("rb"), name=parent.guideline_name)
         if not guideline or not video:
             raise ReviewError("REVIEW_INPUTS_REQUIRED")
         gs, vs = Path(guideline.name).suffix.lower(), Path(video.name).suffix.lower()
@@ -258,11 +275,17 @@ def collection_view(side):
         ):
             raise ReviewError("INVALID_VIDEO")
         check_capacity(guideline.size + video.size)
-        category = request.POST.get("category", "general")
-        language = request.POST.get("transcription_language", "ko")
+        category = parent.category if parent else request.POST.get("category", "general")
+        language = (
+            parent.proposal.get("transcription_language", "ko")
+            if parent
+            else request.POST.get("transcription_language", "ko")
+        )
         if language not in {"", "ko", "en", "ja", "zh"}:
             raise ReviewError("INVALID_REQUEST")
-        title = request.POST.get("title", "").strip() or Path(video.name).stem
+        title = request.POST.get("title", "").strip() or (
+            f"{parent.title[:100]} · 수정본" if parent else Path(video.name).stem
+        )
         if category not in CATEGORIES or len(title) > 120:
             raise ReviewError("INVALID_REQUEST")
         review_id = uuid.uuid4()
@@ -307,6 +330,8 @@ def collection_view(side):
                     upload_bytes=size,
                     category=category,
                     proposal={"transcription_language": language},
+                    parent_id=parent.pk if parent else None,
+                    guideline_text=parent.guideline_text if parent else "",
                     consented_at=timezone.now(),
                     expires_at=timezone.now() + timedelta(days=7),
                 )
@@ -316,6 +341,9 @@ def collection_view(side):
         except Exception:
             remove_files(review_id)
             raise
+        finally:
+            if parent is not None:
+                guideline.close()
         return JsonResponse({"review": detail(row, side)}, status=201)
 
     return view

@@ -45,6 +45,9 @@ class VideoReview(models.Model):
     result = models.JSONField(default=dict)
     revisions = models.JSONField(default=list, db_default=models.Value([], models.JSONField()))
     conversation = models.JSONField(default=list, db_default=models.Value([], models.JSONField()))
+    # Revision of an earlier review; no foreign key so either can expire or be deleted first.
+    parent_id = models.UUIDField(null=True, db_index=True)
+    comparison = models.JSONField(default=dict, db_default=models.Value({}, models.JSONField()))
     # Receipts contain stage/model/usage/request ID only, never input content or keys.
     receipts = models.JSONField(default=dict)
     error_code = models.CharField(max_length=64, blank=True)
