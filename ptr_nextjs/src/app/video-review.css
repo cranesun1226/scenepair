@@ -1068,3 +1068,84 @@ button.review-time {
 .review-ask-note {
   margin-top: 6px;
 }
+.review-clause-compare {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  background: var(--neutral-soft);
+  color: var(--muted);
+}
+.review-clause-compare.resolved {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.review-clause-compare.unresolved,
+.review-clause-compare.new_issue {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.review-revision {
+  display: grid;
+  gap: 12px;
+}
+.review-revision-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+.review-revision-chip {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--brand);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+.review-revision-parent {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.review-revision-upload h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.review-revision-upload p {
+  margin: 2px 0 0;
+}
+.review-revision-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.review-revision-file {
+  position: relative;
+  max-width: 100%;
+  overflow: hidden;
+}
+.review-revision-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.review-revision-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-revision-error {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}

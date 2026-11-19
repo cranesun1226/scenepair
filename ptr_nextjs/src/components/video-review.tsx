@@ -32,6 +32,7 @@ import { ChatIcon } from "./chat-icon";
 import { ReviewClauses, StateBadge } from "./video-review-clauses";
 import { ReviewAsk } from "./video-review-ask";
 import { ReviewExport } from "./video-review-export";
+import { ReviewRevision } from "./video-review-revision";
 import { Badge, EmptyState, Segmented, Tabs, TabPanel } from "./ui";
 
 async function request<T>(
@@ -706,6 +707,19 @@ export function VideoReviewWorkspace({
           </section>
           {selectedReview.status !== "COMPLETED" ? (
             <ReviewSteps status={selectedReview.status} />
+          ) : null}
+          {selectedReview.parent_id || selectedReview.status === "COMPLETED" ? (
+            <ReviewRevision
+              review={selectedReview}
+              path={base}
+              csrf={csrf}
+              available={!!collection?.available}
+              onCreated={(row) => {
+                select(row.id, row);
+                setVersion((value) => value + 1);
+              }}
+              onOpen={(id) => select(id)}
+            />
           ) : null}
           {selectedReview.duration ? (
             <section className="review-section review-player-section">

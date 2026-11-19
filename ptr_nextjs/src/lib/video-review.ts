@@ -26,6 +26,8 @@ export type ReviewFinding = ReviewRange & {
   category?: string;
   source_ids?: string[];
   observed_evidence?: { observation_id: string; evidence: string; state: ReviewState }[];
+  comparison?: "resolved" | "unresolved" | "new_issue" | "unchanged";
+  carried?: boolean;
   frame_ids?: number[];
   transcript_indices?: number[];
   revision_id?: string;
@@ -71,6 +73,14 @@ export type Review = ReviewSummary & {
     after: ReviewState[];
   }[];
   followups?: { questions: number; reevaluations: number } | null;
+  parent_id?: string | null;
+  comparison?: {
+    parent?: string;
+    parent_title?: string;
+    changed?: ReviewRange[];
+    matched_ratio?: number;
+    fallback?: string;
+  };
   requirements: ReviewRequirement[];
   transcript: (ReviewRange & { text: string })[];
   transcription_language?: string;
@@ -211,6 +221,7 @@ export const REVIEW_ERRORS: Record<string, string> = {
     "재시도 횟수를 모두 사용했습니다. 파일과 광고 구간을 확인해 새 검수를 시작해 주세요.",
   NOT_FOUND: "검수를 찾을 수 없습니다. 보관 기간이 지났거나 삭제되었을 수 있습니다.",
   INVALID_QUESTION: "질문은 300자 이내로 입력해 주세요.",
+  PARENT_UNAVAILABLE: "원본 검수가 완료 상태가 아니거나 보관 기간이 지났어요.",
   FOLLOWUP_BUSY: "이전 요청을 처리하고 있어요. 답변 후 다시 보내 주세요.",
   QUESTION_LIMIT: "질문 한도에 도달했어요. 내일 다시 이용해 주세요.",
   REEVALUATION_LIMIT: "재판정 요청 한도에 도달했어요.",
@@ -277,3 +288,10 @@ export function reviewExportUrl(
   const suffix = query.toString();
   return `${review.export_url}${kind}/${suffix ? `?${suffix}` : ""}`;
 }
+
+export const REVIEW_COMPARISON_LABELS = {
+  resolved: "해결됨",
+  unresolved: "미해결",
+  new_issue: "새 문제",
+  unchanged: "변경 없음",
+};
