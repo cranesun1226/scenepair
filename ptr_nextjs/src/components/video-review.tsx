@@ -28,6 +28,7 @@ import {
   REVIEW_DESCRIPTION,
 } from "./video-review-loading";
 import { ChatIcon } from "./chat-icon";
+import { ReviewExport } from "./video-review-export";
 import { Badge, EmptyState, Segmented, Tabs, TabPanel } from "./ui";
 
 async function request<T>(
@@ -715,7 +716,9 @@ export function VideoReviewWorkspace({
           </section>
           {selectedReview.status !== "COMPLETED" ? (
             <ReviewSteps status={selectedReview.status} />
-          ) : null}
+          ) : (
+            <ReviewExport review={selectedReview} />
+          )}
           {selectedReview.duration ? (
             <section className="review-section review-player-section">
               {selectedReview.status === "COMPLETED" ? (

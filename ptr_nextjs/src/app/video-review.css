@@ -776,3 +776,44 @@ button.review-time {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+.review-export .segmented {
+  margin-top: 8px;
+}
+.review-export-options {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.review-export-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.review-export-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+.review-export-start input {
+  width: 128px;
+  font-variant-numeric: tabular-nums;
+}
+.review-export-start input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.review-export-hint {
+  margin-top: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.review-export a[aria-disabled="true"] {
+  opacity: 0.5;
+  pointer-events: none;
+}
