@@ -16,7 +16,7 @@ from django.utils import timezone
 from . import batching, media, provider
 from .errors import ReviewError
 from .guidelines import check_coverage, materialize_audit, materialize_requirements, source_units
-from .models import PROCESSING, ReviewUsage, VideoReview
+from .models import PROCESSING, ReviewAction, ReviewSpend, ReviewUsage, VideoReview
 from .policy import LIMITATIONS, POLICY_VERSION, SOURCES
 from .prompts import GUIDELINE_AUDIT_PROMPT, PLAN_PROMPT, PROMPT_VERSION, REPORT_PROMPT
 from .storage import directory, refresh_usage, remove_files
@@ -445,6 +445,13 @@ def process(review):
         checkpoint(review, status="PREPARING")
         if review.duration is None:
             checkpoint(review, duration=media.probe(video))
+        if not review.media:
+            # Export-only metadata: an unreadable frame rate must not stop the review.
+            try:
+                timing = media.timing(video)
+            except ReviewError:
+                timing = {"fps": None, "variable": True, "start_timecode": "", "drop_frame": False}
+            checkpoint(review, media=timing)
         if not review.guideline_text:
             checkpoint(
                 review,
@@ -670,6 +677,8 @@ def expire():
     now = timezone.now()
     VideoReview.objects.filter(expires_at__lte=now).exclude(lease_until__gt=now).delete()
     ReviewUsage.objects.filter(day__lt=timezone.localdate() - timedelta(days=2)).delete()
+    ReviewSpend.objects.filter(created_at__lt=now - timedelta(days=30)).delete()
+    ReviewAction.objects.filter(created_at__lt=now - timedelta(days=30)).delete()
     # The walk is too slow for a request; the web tier admits uploads from this measurement.
     if cache.add("video-review-usage-refresh", True, timeout=600):
         refresh_usage()

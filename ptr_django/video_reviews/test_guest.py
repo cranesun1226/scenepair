@@ -129,7 +129,7 @@ class GuestReviewTests(TestCase):
         for _ in range(2):
             self.assertEqual(self.upload(other, token).status_code, 201)
         self.assertEqual(self.upload(other, token).status_code, 429)
-        EntryLimit.objects.filter(key=fingerprint("guest-review:global")).update(count=100)
+        EntryLimit.objects.filter(key=fingerprint("guest-review:global")).update(count=30)
         third, token = self.browser("192.0.2.55")
         self.assertEqual(self.upload(third, token).status_code, 429)
 

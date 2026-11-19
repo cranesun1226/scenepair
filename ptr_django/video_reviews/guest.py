@@ -32,7 +32,7 @@ def limit(request):
     # An IP and service-wide budget also bounds cookie-reset abuse of the paid provider.
     try:
         for key, maximum in (
-            ("guest-review:global", 100),
+            ("guest-review:global", settings.VIDEO_REVIEW_GUEST_SERVICE_DAY),
             ("guest-review:ip:" + client_ip(request), 5),
             ("guest-review:browser:" + str(request.review_guest), 3),
         ):
