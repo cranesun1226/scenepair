@@ -5,7 +5,7 @@ import threading
 
 from django.db import close_old_connections, connections
 
-from . import pipeline
+from . import followups, pipeline
 from .pipeline import expire, run_one
 
 RELEASE_WAIT_SECONDS = 20
@@ -17,7 +17,7 @@ def loop():
         close_old_connections()
         try:
             expire()
-            if run_one():
+            if run_one() or followups.run_pending():
                 continue
         except Exception as exc:
             logging.getLogger(__name__).error(

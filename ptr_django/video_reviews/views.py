@@ -21,9 +21,9 @@ from django.views.decorators.http import require_http_methods
 from matching.api import surface_api
 from matching.views import require_console_access
 
-from . import exports, guest, media
+from . import exports, followups, guest, media, quotas
 from .errors import ReviewError
-from .models import ACTIVE, PROCESSING, ReviewUsage, VideoReview
+from .models import ACTIVE, PROCESSING, ReviewAction, ReviewUsage, VideoReview
 from .pipeline import ranges
 from .policy import CATEGORIES, LIMITATIONS, POLICY_VERSION, SOURCES
 from .storage import USAGE_KEY, directory, remove_files, save_upload
@@ -90,9 +90,15 @@ def api(side, methods):
                     503
                     if exc.code == "REVIEW_UNAVAILABLE"
                     else 409
-                    if exc.code in {"REVIEW_BUSY", "RETRY_LIMIT"}
+                    if exc.code in {"REVIEW_BUSY", "RETRY_LIMIT", "FOLLOWUP_BUSY"}
                     else 429
-                    if exc.code in {"REVIEW_LIMIT", "GUEST_REVIEW_LIMIT"}
+                    if exc.code
+                    in {
+                        "REVIEW_LIMIT",
+                        "GUEST_REVIEW_LIMIT",
+                        "QUESTION_LIMIT",
+                        "REEVALUATION_LIMIT",
+                    }
                     else 400
                 )
                 return JsonResponse({"error": exc.code}, status=status)
@@ -139,6 +145,26 @@ def detail(row, side):
         "frames": [{**f, "url": base + f"frame-{f['id']}/"} for f in row.frames],
         "result": row.result,
         "attempts": row.attempts,
+        "conversation": followups.public(row, base),
+        "revisions": [
+            {
+                "id": item["id"],
+                "at": item["at"],
+                "reason": item["reason"],
+                "requirement_ids": item["requirement_ids"],
+                "before": [r["state"] for r in item["before"]],
+                "after": [r["state"] for r in item["after"]],
+            }
+            for item in row.revisions
+        ],
+        "followups": (
+            {
+                "questions": quotas.remaining(row, ReviewAction.Kind.QUESTION),
+                "reevaluations": quotas.remaining(row, ReviewAction.Kind.REEVALUATION),
+            }
+            if row.status == "COMPLETED"
+            else None
+        ),
     }
 
 
@@ -308,6 +334,19 @@ def review_view(side):
             action = data.get("action")
             if row.status in PROCESSING:
                 raise ReviewError("REVIEW_BUSY")
+            if action in {"ask", "reevaluate"}:
+                if not available():
+                    raise ReviewError("REVIEW_UNAVAILABLE")
+                if action == "ask":
+                    followups.enqueue_question(row, data.get("question"))
+                else:
+                    followups.enqueue_reevaluation(
+                        row,
+                        data.get("requirement_ids"),
+                        data.get("reason"),
+                        f"user:{request.user.pk}" if row.owner_id else "guest",
+                    )
+                return JsonResponse({"review": detail(row, side)})
             if action == "delete":
                 row.delete()
                 return JsonResponse({"deleted": True})
@@ -369,6 +408,10 @@ def file_view(side):
             filename, mime = str(Path(row.frames[0]["file"]).parent / (asset + ".mp4")), "video/mp4"
         elif re.fullmatch(r"frame-\d+", asset) and int(asset[6:]) in {f["id"] for f in row.frames}:
             filename = next(f["file"] for f in row.frames if f["id"] == int(asset[6:]))
+            mime = "image/jpeg"
+        elif match := re.fullmatch(r"agent-([0-9a-f]{32})-(A\d+)", asset):
+            item = next((i for i in row.conversation if i["id"] == match.group(1)), {})
+            filename = item.get("sample_files", {}).get(match.group(2), "")
             mime = "image/jpeg"
         path = directory(row.pk) / filename
         if not filename or not path.is_file():

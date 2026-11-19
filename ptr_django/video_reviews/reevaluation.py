@@ -55,20 +55,25 @@ def select_frames(review, requirement_ids, frame_ids):
     return selected
 
 
-def reevaluate(review, requirement_ids, *, reason, actor, frame_ids=None, scope=""):
+def validate_request(review, requirement_ids, reason):
     if review.status != VideoReview.Status.COMPLETED:
         raise ReviewError("REVIEW_NOT_COMPLETED")
-    known = {row["id"]: row for row in review.requirements}
+    known = {row["id"] for row in review.requirements}
     if (
         not requirement_ids
         or len(requirement_ids) > MAX_REQUIREMENTS
         or len(set(requirement_ids)) != len(requirement_ids)
-        or not set(requirement_ids) <= known.keys()
+        or not set(requirement_ids) <= known
     ):
         raise ReviewError("INVALID_REQUIREMENT")
-    reason = reason.strip()[:500]
-    if not reason:
+    if not str(reason or "").strip():
         raise ReviewError("REASON_REQUIRED")
+
+
+def reevaluate(review, requirement_ids, *, reason, actor, frame_ids=None, scope="", admit=True):
+    validate_request(review, requirement_ids, reason)
+    known = {row["id"]: row for row in review.requirements}
+    reason = reason.strip()[:500]
     frames = select_frames(review, set(requirement_ids), frame_ids)
     subset = SimpleNamespace(
         frames=frames,
@@ -78,7 +83,8 @@ def reevaluate(review, requirement_ids, *, reason, actor, frame_ids=None, scope=
         segments=review.segments,
     )
     schema = provider.obj(checklist=provider.report_schema(subset)["properties"]["checklist"])
-    quotas.admit(review, ReviewAction.Kind.REEVALUATION)
+    if admit:
+        quotas.admit(review, ReviewAction.Kind.REEVALUATION)
     payload = {
         **report_payload(review),
         "requirements": subset.requirements,
