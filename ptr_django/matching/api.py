@@ -7,14 +7,12 @@ from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 
 from accounts.beta import public_review
+from accounts.views import has_surface_role
 from billing.errors import BillingError
 from config.performance import JsonResponse
 from config.surfaces import host_matches_surface, is_scenepair_host
 from creators import google
-from creators.models import CreatorProfile
 from creators.views import VerificationRequired, error
-
-from .models import BusinessAccount
 
 
 def discovery_user(request):
@@ -58,14 +56,13 @@ def surface_api(
             )
             if not scene_pair and not host_matches_surface(request.get_host(), expected):
                 return error("WRONG_SURFACE", 404)
-            model = BusinessAccount if side == "business" else CreatorProfile
             if (
                 authenticated
                 and not preview
                 and (
                     not request.user.is_authenticated
                     or not request.user.is_active
-                    or not model.objects.filter(user=request.user).exists()
+                    or not has_surface_role(request.user, side)
                 )
             ):
                 return error("LOGIN_REQUIRED", 401)

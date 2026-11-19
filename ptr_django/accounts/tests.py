@@ -1076,3 +1076,20 @@ class WithdrawalTests(TestCase):
         user.refresh_from_db()
         self.assertFalse(user.is_active)
         self.assertEqual(WithdrawalRecord.objects.get(user=user).reason, "운영자 강제 처리")
+
+
+class SurfaceRoleMemoTests(TestCase):
+    def test_role_is_read_once_per_user_and_only_confirmed_roles_are_kept(self):
+        from .views import has_surface_role
+
+        user = get_user_model().objects.create_user(username="surface-role-memo")
+        self.assertFalse(has_surface_role(user, "creator"))
+        CreatorProfile.objects.create(user=user, consented_at=timezone.now())
+        with self.assertNumQueries(1):
+            self.assertTrue(has_surface_role(user, "creator"))
+        with self.assertNumQueries(0):
+            self.assertTrue(has_surface_role(user, "creator"))
+        fresh = get_user_model().objects.get(pk=user.pk)
+        with self.assertNumQueries(1):
+            self.assertFalse(has_surface_role(fresh, "business"))
+        self.assertFalse(has_surface_role(fresh, "unknown"))
