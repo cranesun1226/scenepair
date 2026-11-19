@@ -41,6 +41,7 @@ from .models import (
     ContactPreference,
     DiscoveryRevision,
     DiscoverySummary,
+    DiscoveryTransactionRevision,
     InquiryThread,
     MatchOffer,
     Message,
@@ -1803,6 +1804,11 @@ class QuickPhraseAdmin(ReadOnlyAdmin):
 @admin.register(DiscoveryRevision)
 class DiscoveryRevisionAdmin(ReadOnlyAdmin):
     list_display = ["key", "catalog", "search"]
+
+
+@admin.register(DiscoveryTransactionRevision)
+class DiscoveryTransactionRevisionAdmin(ReadOnlyAdmin):
+    list_display = ["id", "catalog", "search"]
 
 
 @admin.register(OperationLog)

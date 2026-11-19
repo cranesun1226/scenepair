@@ -43,15 +43,26 @@ def has_surface_role(user, side):
     """해당 진입점의 역할 프로필을 가진 활성 사용자인지 확인한다."""
     if not user.is_authenticated or not user.is_active:
         return False
+    # The signup gate and the API decorator both ask within one request; only a
+    # confirmed role is remembered, so a profile created mid-request is still seen.
+    known = getattr(user, "_surface_roles", None)
+    if known is None:
+        known = user._surface_roles = set()
+    if side in known:
+        return True
     if side == "creator":
         from creators.models import CreatorProfile
 
-        return CreatorProfile.objects.filter(user=user).exists()
-    if side == "business":
+        found = CreatorProfile.objects.filter(user=user).exists()
+    elif side == "business":
         from matching.models import BusinessAccount
 
-        return BusinessAccount.objects.filter(user=user).exists()
-    return False
+        found = BusinessAccount.objects.filter(user=user).exists()
+    else:
+        return False
+    if found:
+        known.add(side)
+    return found
 
 
 def authenticated_surface_user(request, side):

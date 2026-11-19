@@ -91,8 +91,12 @@ class ListQueryBudgetTests(TestCase):
             )
         after, data = self.measured(self.creator_client, "/api/matching/advertisers/")
         self.assertEqual(after, count)
-        self.assertLess(after, 16)
+        # A catalog change misses the shared discovery cache: the revision check and
+        # the shared ID scan add a fixed cost. The next request reuses the cached IDs.
+        self.assertLess(after, 18)
         self.assertEqual(data["total"], 13)
+        warm, _ = self.measured(self.creator_client, "/api/matching/advertisers/")
+        self.assertLess(warm, 16)
 
     def test_creator_directory_preserves_prices_without_n_plus_one(self):
         count, _ = self.measured(self.business_client, "/api/business/creators/")
