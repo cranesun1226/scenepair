@@ -145,6 +145,14 @@ def probe(path):
         raise ReviewError("INVALID_VIDEO") from exc
 
 
+UNKNOWN_TIMING = {
+    "fps": None,
+    "variable": True,
+    "width": None,
+    "height": None,
+    "start_timecode": "",
+    "drop_frame": False,
+}
 TIMECODE = re.compile(r"^(\d{2}):([0-5]\d):([0-5]\d)([:;.,])(\d{2})$")
 
 
@@ -173,7 +181,7 @@ def timing(video):
                     "-f",
                     "matroska" if video.suffix == ".webm" else "mov",
                     "-show_entries",
-                    "format_tags=timecode:stream=codec_type,r_frame_rate,avg_frame_rate"
+                    "format_tags=timecode:stream=codec_type,width,height,r_frame_rate,avg_frame_rate"
                     ":stream_tags=timecode",
                     "-of",
                     "json",
@@ -196,6 +204,8 @@ def timing(video):
     return {
         "fps": fps,
         "variable": average != nominal,
+        "width": stream.get("width"),
+        "height": stream.get("height"),
         "start_timecode": match.group(0) if match else "",
         "drop_frame": bool(match and match.group(4) in ";,"),
     }

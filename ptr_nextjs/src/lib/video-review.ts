@@ -56,6 +56,8 @@ export type Review = ReviewSummary & {
   video_url: string;
   guideline_url: string;
   clip_urls: string[];
+  export_url: string;
+  media: { fps?: string | null; variable?: boolean; start_timecode?: string };
   requirements: ReviewRequirement[];
   transcript: (ReviewRange & { text: string })[];
   transcription_language?: string;
@@ -188,4 +190,31 @@ export function validReviewRanges(ranges: ReviewRange[], duration: number) {
     ) &&
     sorted.reduce((total, row) => total + row.end - row.start, 0) <= 600
   );
+}
+
+export type ReviewExportKind =
+  "fcpxml" | "xmeml" | "edl" | "csv" | "findings-srt" | "transcript-srt";
+export const REVIEW_EXPORTS: { kind: ReviewExportKind; label: string; hint: string }[] = [
+  { kind: "fcpxml", label: "Final Cut", hint: "FCPXML·DaVinci" },
+  { kind: "xmeml", label: "Premiere", hint: "XML 시퀀스 마커" },
+  { kind: "edl", label: "DaVinci EDL", hint: "타임라인 마커" },
+  { kind: "findings-srt", label: "지적 자막", hint: "SRT 자막 트랙" },
+  { kind: "csv", label: "표", hint: "CSV" },
+  { kind: "transcript-srt", label: "원문 자막", hint: "SRT" },
+];
+const TIMECODE = /^\d{2}:[0-5]\d:[0-5]\d[:;]\d{2}$/;
+export function validTimecode(value: string) {
+  return value === "" || TIMECODE.test(value);
+}
+export function reviewExportUrl(
+  review: Pick<Review, "export_url">,
+  kind: ReviewExportKind,
+  options: { met?: boolean; start?: string } = {},
+) {
+  const query = new URLSearchParams();
+  if (options.met && kind !== "transcript-srt") query.set("met", "1");
+  if (options.start && kind !== "findings-srt" && kind !== "transcript-srt")
+    query.set("start", options.start);
+  const suffix = query.toString();
+  return `${review.export_url}${kind}/${suffix ? `?${suffix}` : ""}`;
 }

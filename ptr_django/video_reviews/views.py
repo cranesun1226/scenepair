@@ -15,12 +15,13 @@ from django.db.models import Sum
 from django.http import FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.middleware.csrf import get_token
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.views.decorators.http import require_http_methods
 
 from matching.api import surface_api
 from matching.views import require_console_access
 
-from . import guest
+from . import exports, guest, media
 from .errors import ReviewError
 from .models import ACTIVE, PROCESSING, ReviewUsage, VideoReview
 from .pipeline import ranges
@@ -125,6 +126,8 @@ def detail(row, side):
         "video_url": base + "video/",
         "guideline_url": base + "guideline/",
         "clip_urls": [base + f"clip-{i}/" for i in range(len(row.segments))] if row.frames else [],
+        "export_url": f"/api/{prefix}/video-reviews/{row.pk}/exports/",
+        "media": row.media,
         "requirements": row.requirements,
         "transcript": row.transcript,
         "transcription_language": row.proposal.get("transcription_language", ""),
@@ -415,6 +418,39 @@ def file_view(side):
         response["Accept-Ranges"] = "bytes" if mime.startswith("video/") else "none"
         response["X-Content-Type-Options"] = "nosniff"
         response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return response
+
+    return view
+
+
+def export_view(side):
+    @api(side, ["GET"])
+    def view(request, side, review_id, kind):
+        row = owned(request, side).get(pk=review_id)
+        if kind not in exports.FORMATS:
+            return JsonResponse({"error": "NOT_FOUND"}, status=404)
+        video = directory(row.pk) / ("video" + row.video_suffix)
+        if not row.media and kind in {"fcpxml", "xmeml", "edl", "csv"} and video.is_file():
+            try:
+                row.media = media.timing(video)
+            except ReviewError:
+                row.media = media.UNKNOWN_TIMING
+            VideoReview.objects.filter(pk=row.pk, media={}).update(media=row.media)
+        body = exports.build(
+            row,
+            kind,
+            include_met=request.GET.get("met") == "1",
+            start=request.GET.get("start", "").strip(),
+        )
+        extension, mime = exports.FORMATS[kind]
+        stem = re.sub(r"[\\/:*?\"<>|\x00-\x1f]+", "_", row.title).strip(" .") or "review"
+        response = HttpResponse(body.encode("utf-8"), content_type=f"{mime}; charset=utf-8")
+        response["Content-Disposition"] = content_disposition_header(
+            True, f"{stem}-{kind}.{extension}"
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        response["Cache-Control"] = "no-store"
         return response
 
     return view

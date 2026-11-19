@@ -450,7 +450,7 @@ def process(review):
             try:
                 timing = media.timing(video)
             except ReviewError:
-                timing = {"fps": None, "variable": True, "start_timecode": "", "drop_frame": False}
+                timing = media.UNKNOWN_TIMING
             checkpoint(review, media=timing)
         if not review.guideline_text:
             checkpoint(
