@@ -50,6 +50,19 @@ class GuestReviewTests(TestCase):
             HTTP_X_CSRFTOKEN=token or self.token,
         )
 
+    def test_guest_can_download_editor_exports(self):
+        self.assertEqual(self.upload().status_code, 201)
+        row = VideoReview.objects.get()
+        row.status, row.duration = "COMPLETED", 10.0
+        row.media = {"fps": "30/1", "variable": False}
+        row.result = {"checklist": [], "checks": []}
+        row.save()
+        for kind in ("csv", "fcpxml", "transcript-srt"):
+            with self.subTest(kind=kind):
+                response = self.client.get(f"{self.base}{row.pk}/exports/{kind}/")
+                self.assertEqual(response.status_code, 200, response.content)
+        self.assertNotEqual(self.client.get(f"{self.base}{row.pk}/exports/../").status_code, 200)
+
     def test_guest_upload_resume_files_idempotency_and_delete_without_checkbox(self):
         key = uuid.uuid4()
         response = self.upload(key=key)

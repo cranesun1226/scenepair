@@ -22,7 +22,7 @@ PUBLIC_DISCOVERY = re.compile(
     r"advertisers/(?:[0-9a-f-]{36}/(?:logo/)?)?|discover/|companies/|company-directory/)$"
 )
 PUBLIC_REVIEW = re.compile(
-    r"^/api/matching/video-reviews/(?:[0-9a-f-]{36}/(?:files/[a-z0-9-]+/)?)?$"
+    r"^/api/matching/video-reviews/(?:[0-9a-f-]{36}/(?:(?:files/[A-Za-z0-9-]+|exports/[a-z-]+)/)?)?$"
 )
 
 
