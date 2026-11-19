@@ -272,12 +272,14 @@ def ground(session, value):
             )
         elif kind == "M" and 0 < number <= len(session.measurements):
             found = session.measurements[number - 1]
+            # Point at the exposure itself, not at the start of the sampled window.
+            shown = found["first_visible"] is not None
             evidence.append(
                 {
                     "ref": ref,
                     "kind": "measurement",
-                    "start": found["start"],
-                    "end": found["end"],
+                    "start": found["first_visible"] if shown else found["start"],
+                    "end": found["last_visible"] if shown else found["end"],
                     "note": note,
                 }
             )
