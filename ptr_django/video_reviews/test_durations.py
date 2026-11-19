@@ -100,7 +100,7 @@ class DurationCheckTests(TestCase):
         self.assertEqual(call.call_args_list[0].args[1], "measure")
         args = measure.call_args
         self.assertEqual(
-            (args.args[2], args.args[3], args.args[4], args.args[5]), (1.0, 8.0, "Paid", "top")
+            (args.args[2], args.args[3], args.args[4], args.args[5]), (0.0, 12.0, "Paid", "top")
         )
         r1 = out["checklist"][0]
         self.assertEqual(r1["state"], "met")
@@ -174,10 +174,24 @@ class DurationCheckTests(TestCase):
             out = durations.check(self.review, result)
         self.assertNotIn("measurement", out["checklist"][0])
 
+    def test_exposure_running_past_the_window_is_reported_as_at_least(self):
+        result = self.result(row("R1", "uncertain"))
+        with (
+            self.calls(
+                {"requirements": {"R1": plan()}},
+                {"requirements": {"R1": {"state": "met", "assessment": "충분", "suggestion": ""}}},
+            ),
+            patch(
+                "video_reviews.exposure.measure", return_value={**measured(4.0), "until_end": True}
+            ),
+        ):
+            out = durations.check(self.review, result)
+        self.assertIn("4.0초 이상(", out["checklist"][0]["evidence"])
+
     def test_window_is_clamped_and_long_enough(self):
-        self.assertEqual(durations.window(plan(start=-3, end=0.5), 12.0, 3.0), (0.0, 5.0))
-        self.assertEqual(durations.window(plan(start=4, end=40), 12.0, 3.0), (4.0, 12.0))
-        self.assertEqual(durations.window(plan(start=0, end=40), 60.0, 3.0), (0.0, 15.0))
+        self.assertEqual(durations.window(plan(start=-3, end=0.5), 12.0, 3.0), (0.0, 12.0))
+        self.assertEqual(durations.window(plan(start=4, end=5), 30.0, 3.0), (3.0, 18.0))
+        self.assertEqual(durations.window(plan(start=58, end=59), 60.0, 3.0), (57.0, 60.0))
 
 
 @skipUnless(FFMPEG, "FFmpeg is required")
@@ -229,3 +243,4 @@ class ExposureTests(TestCase):
                 )
         self.assertAlmostEqual(result["visible_seconds"], 3.0, delta=0.21)
         self.assertAlmostEqual(result["first_visible"], 2.0, delta=0.11)
+        self.assertFalse(result["until_end"])

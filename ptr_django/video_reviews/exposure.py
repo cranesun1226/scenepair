@@ -60,6 +60,8 @@ def measure(
     ]
     shown = [s for s in spans if s["visible"]]
     return {
+        # Still visible at the window end: the true exposure may be longer.
+        "until_end": bool(spans and spans[-1]["visible"] and end - spans[-1]["end"] < 2 * step),
         "text": text,
         "region": region,
         "start": start,

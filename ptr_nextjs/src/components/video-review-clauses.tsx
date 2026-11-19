@@ -117,7 +117,8 @@ export function ReviewClauses({
                         }
                         onClick={() => onPlay(row.measurement?.first_visible ?? row.start)}
                       >
-                        노출 {row.measurement.visible_seconds.toFixed(1)}초 · 기준{" "}
+                        노출 {row.measurement.visible_seconds.toFixed(1)}초
+                        {row.measurement.until_end ? " 이상" : ""} · 기준{" "}
                         {row.measurement.min_seconds}초
                       </button>
                     ) : null}

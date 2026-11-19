@@ -34,6 +34,7 @@ export type ReviewFinding = ReviewRange & {
     min_seconds: number;
     first_visible: number | null;
     last_visible: number | null;
+    until_end?: boolean;
   };
   frame_ids?: number[];
   transcript_indices?: number[];

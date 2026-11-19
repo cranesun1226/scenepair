@@ -28,9 +28,9 @@ JUDGE_PROMPT = (
 
 
 def window(plan, duration, minimum):
-    start = min(max(0.0, float(plan["start"])), max(0.0, duration - 0.1))
-    end = min(duration, max(float(plan["end"]), start + minimum + 2))
-    return start, min(end, start + exposure.MAX_SECONDS)
+    """Always the widest allowed window: a narrow guess would cut off a longer exposure."""
+    start = min(max(0.0, float(plan["start"]) - 1), max(0.0, duration - 0.1))
+    return start, min(duration, start + exposure.MAX_SECONDS)
 
 
 def check(review, result):
@@ -181,7 +181,8 @@ def run(review, result):
             else "보이지 않음"
         )
         line = (
-            f"노출 측정: '{found['text']}' {found['visible_seconds']:.1f}초({shown}, "
+            f"노출 측정: '{found['text']}' {found['visible_seconds']:.1f}초"
+            f"{' 이상' if found.get('until_end') else ''}({shown}, "
             f"기준 {found['min_seconds']:g}초, {found['method']})"
         )
         rest = row["evidence"].split("\n")[1:]
