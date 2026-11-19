@@ -28,6 +28,13 @@ export type ReviewFinding = ReviewRange & {
   observed_evidence?: { observation_id: string; evidence: string; state: ReviewState }[];
   comparison?: "resolved" | "unresolved" | "new_issue" | "unchanged";
   carried?: boolean;
+  measurement?: {
+    text: string;
+    visible_seconds: number;
+    min_seconds: number;
+    first_visible: number | null;
+    last_visible: number | null;
+  };
   frame_ids?: number[];
   transcript_indices?: number[];
   revision_id?: string;

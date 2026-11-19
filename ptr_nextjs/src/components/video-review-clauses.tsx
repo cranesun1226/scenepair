@@ -107,6 +107,20 @@ export function ReviewClauses({
                   <div>
                     <span className="review-clause-label">판단</span>
                     <p>{clauseVerdict(row)}</p>
+                    {row.measurement ? (
+                      <button
+                        type="button"
+                        className={
+                          row.measurement.visible_seconds >= row.measurement.min_seconds
+                            ? "review-clause-measure ok"
+                            : "review-clause-measure short"
+                        }
+                        onClick={() => onPlay(row.measurement?.first_visible ?? row.start)}
+                      >
+                        노출 {row.measurement.visible_seconds.toFixed(1)}초 · 기준{" "}
+                        {row.measurement.min_seconds}초
+                      </button>
+                    ) : null}
                   </div>
                 </div>
                 {evidence.length ? (
