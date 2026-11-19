@@ -116,6 +116,39 @@ class AlignmentTests(SimpleTestCase):
         self.assertGreater(result["matched_ratio"], 0.7)
         self.assertEqual(alignment.to_new(result, 4.0, 6.0)["start"], 7.0)
 
+    def test_small_overlay_change_keeps_the_mapping_and_is_marked_changed(self):
+        def boxed(path, until):
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=640x360:r=30:d=12",
+                    "-vf",
+                    f"drawbox=x=165:y=10:w=310:h=40:color=white:t=fill:enable='between(t,2,{until})'",
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(path),
+                ],
+                check=True,
+            )
+
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            boxed(folder / "old.mp4", 3.5)
+            boxed(folder / "new.mp4", 6.0)
+            result = alignment.align(
+                folder / "old.mp4", folder / "new.mp4", folder, 12.0, 12.0, [], []
+            )
+        self.assertEqual(result["matched_ratio"], 1.0)
+        self.assertEqual(len(result["changed"]), 1)
+        self.assertAlmostEqual(result["changed"][0]["start"], 3.0, delta=0.6)
+        self.assertAlmostEqual(result["changed"][0]["end"], 6.5, delta=0.6)
+
     def test_identical_cut_has_no_changes(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)

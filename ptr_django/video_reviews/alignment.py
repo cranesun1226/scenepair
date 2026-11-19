@@ -4,19 +4,36 @@ import bisect
 import re
 from difflib import SequenceMatcher
 
+from PIL import Image, ImageChops, ImageStat
+
 from . import media
 
 STEP = 0.5
-WIDTH, HEIGHT = 32, 18
+WIDTH, HEIGHT = 64, 36
+GRID = (8, 6)
 SEARCH = 2.0
-# Mean absolute difference (0-255) of brightness-normalized 32x18 thumbnails.
+# Mean absolute difference (0-255) with a uniform brightness shift counted at half weight.
 MATCH = 14.0
+# Largest mean difference of one of 8x6 screen blocks; a caption or banner change shows here.
+LOCAL = 18.0
 FLAT = 6.0
 PAD = 0.5
 
 
+class Thumb:
+    __slots__ = ("image", "mean", "key", "spread")
+
+    def __init__(self, image):
+        self.image = image
+        pixels = image.tobytes()
+        self.mean = sum(pixels) / len(pixels)
+        self.spread = sum(abs(p - self.mean) for p in pixels) / len(pixels)
+        coarse = image.resize((16, 9), Image.Resampling.BOX).tobytes()
+        self.key = bytes(1 if p > self.mean else 0 for p in coarse)
+
+
 def signatures(video, output, duration):
-    """One brightness-normalized thumbnail every STEP seconds."""
+    """One grayscale thumbnail every STEP seconds."""
     raw = output / f"align-{video.stem}.gray"
     media.ffmpeg(
         "-protocol_whitelist",
@@ -39,23 +56,24 @@ def signatures(video, output, duration):
     finally:
         raw.unlink(missing_ok=True)
     size = WIDTH * HEIGHT
-    rows = []
-    for offset in range(0, len(data) - size + 1, size):
-        pixels = data[offset : offset + size]
-        mean = sum(pixels) / size
-        rows.append((mean, [p - mean for p in pixels]))
-    limit = int(duration / STEP) + 1
-    return rows[:limit]
+    rows = [
+        Thumb(Image.frombytes("L", (WIDTH, HEIGHT), data[offset : offset + size]))
+        for offset in range(0, len(data) - size + 1, size)
+    ]
+    return rows[: int(duration / STEP) + 1]
 
 
 def distance(a, b):
-    """Shape difference plus half the brightness change, so a solid-color swap still counts."""
-    shape = sum(abs(x - y) for x, y in zip(a[1], b[1])) / len(a[1])
-    return shape + abs(a[0] - b[0]) / 2
+    """Overall difference; a uniform brightness shift (color grading) counts at half weight."""
+    total = ImageStat.Stat(ImageChops.difference(a.image, b.image)).mean[0]
+    shift = abs(a.mean - b.mean)
+    return max(0.0, total - shift) + shift / 2
 
 
-def spread(row):
-    return sum(abs(x) for x in row[1]) / len(row[1])
+def local(a, b):
+    """Largest block difference, so a small overlay change is not averaged away."""
+    blocks = ImageChops.difference(a.image, b.image).resize(GRID, Image.Resampling.BOX)
+    return blocks.getextrema()[1]
 
 
 def words(text):
@@ -85,10 +103,9 @@ def visual_anchors(old, new):
     def keys(rows):
         found = {}
         for index, row in enumerate(rows):
-            if spread(row) < FLAT:
+            if row.spread < FLAT:
                 continue
-            key = tuple(1 if x > 0 else 0 for x in row[1][:: len(row[1]) // 64 or 1])
-            found.setdefault(key, []).append(index)
+            found.setdefault(row.key, []).append(index)
         return {key: idx[0] for key, idx in found.items() if len(idx) == 1}
 
     old_keys, new_keys = keys(old), keys(new)
@@ -142,7 +159,10 @@ def align(old_video, new_video, output, old_duration, new_duration, old_transcri
             if best is None or score < best[0]:
                 best = (score, i)
         if best and best[0] < MATCH:
+            # Same footage stays mapped even when an overlay on it changed.
             mapping.append([round(j * STEP, 2), round(best[1] * STEP, 2)])
+            if local(old[best[1]], row) >= LOCAL:
+                changed.append((j * STEP, (j + 1) * STEP))
         else:
             mapping.append([round(j * STEP, 2), None])
             changed.append((j * STEP, (j + 1) * STEP))
