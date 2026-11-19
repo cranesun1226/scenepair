@@ -10,8 +10,6 @@ import {
   validTimecode,
 } from "@/lib/video-review";
 
-import { Segmented } from "./ui";
-
 export function ReviewExport({ review }: { review: Review }) {
   const [kind, setKind] = useState<ReviewExportKind>("fcpxml");
   const [met, setMet] = useState(false);
@@ -23,14 +21,21 @@ export function ReviewExport({ review }: { review: Review }) {
   const approximate = !review.media?.fps || review.media.variable;
   const selected = REVIEW_EXPORTS.find((item) => item.kind === kind);
   return (
-    <section className="review-section review-export" aria-labelledby={`${startId}-title`}>
+    <section
+      className="review-rail-section review-info-section review-export"
+      aria-labelledby={`${startId}-title`}
+    >
       <h3 id={`${startId}-title`}>편집툴로 내보내기</h3>
-      <Segmented
-        label="형식"
-        options={REVIEW_EXPORTS.map((item) => ({ value: item.kind, label: item.label }))}
-        value={kind}
-        onChange={setKind}
-      />
+      <label className="review-export-format">
+        <span>형식</span>
+        <select value={kind} onChange={(event) => setKind(event.target.value as ReviewExportKind)}>
+          {REVIEW_EXPORTS.map((item) => (
+            <option key={item.kind} value={item.kind}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="review-export-options">
         {findings ? (
           <label className="review-export-check">
@@ -65,7 +70,7 @@ export function ReviewExport({ review }: { review: Review }) {
       </p>
       <div className="review-actions">
         <a
-          className="button"
+          className="button review-export-download"
           href={valid ? reviewExportUrl(review, kind, { met, start }) : undefined}
           aria-disabled={!valid}
           download

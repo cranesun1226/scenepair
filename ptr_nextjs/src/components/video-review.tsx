@@ -28,6 +28,7 @@ import {
   REVIEW_DESCRIPTION,
 } from "./video-review-loading";
 import { ChatIcon } from "./chat-icon";
+import { ReviewClauses, StateBadge } from "./video-review-clauses";
 import { ReviewExport } from "./video-review-export";
 import { Badge, EmptyState, Segmented, Tabs, TabPanel } from "./ui";
 
@@ -77,23 +78,7 @@ function message(error: unknown) {
     ? REVIEW_ERRORS[error.message] || "처리하지 못했습니다. 잠시 후 다시 시도해 주세요."
     : "처리하지 못했습니다.";
 }
-function State({ state }: { state: ReviewState }) {
-  return (
-    <Badge
-      tone={
-        state === "issue"
-          ? "danger"
-          : state === "uncertain"
-            ? "warn"
-            : state === "not_applicable"
-              ? "neutral"
-              : "success"
-      }
-    >
-      {REVIEW_STATE_LABELS[state]}
-    </Badge>
-  );
-}
+const State = StateBadge;
 function JobStatus({ status, label }: { status: string; label: string }) {
   return (
     <Badge
@@ -395,7 +380,7 @@ export function VideoReviewWorkspace({
   const [remove, setRemove] = useState(false);
   const [version, setVersion] = useState(0);
   const [listFilter, setListFilter] = useState("all");
-  const [view, setView] = useState("shots");
+  const [view, setView] = useState("checklist");
   const [filter, setFilter] = useState("all");
   const [videoOpen, setVideoOpen] = useState(false);
   const [finding, setFinding] = useState<{
@@ -716,9 +701,7 @@ export function VideoReviewWorkspace({
           </section>
           {selectedReview.status !== "COMPLETED" ? (
             <ReviewSteps status={selectedReview.status} />
-          ) : (
-            <ReviewExport review={selectedReview} />
-          )}
+          ) : null}
           {selectedReview.duration ? (
             <section className="review-section review-player-section">
               {selectedReview.status === "COMPLETED" ? (
@@ -815,9 +798,9 @@ export function VideoReviewWorkspace({
                 }}
                 items={(selectedReview.status === "COMPLETED"
                   ? [
-                      ["shots", "컷별 검수"],
-                      ["checklist", "가이드라인"],
+                      ["checklist", "조항별"],
                       ["checks", "종합"],
+                      ["shots", "컷별"],
                       ["transcript", "자막"],
                     ]
                   : [["transcript", "자막"]]
@@ -865,16 +848,20 @@ export function VideoReviewWorkspace({
                     ))}
                   </section>
                 ) : null}
-                {selectedReview.status === "COMPLETED" &&
-                (view === "checks" || view === "checklist") ? (
+                {selectedReview.status === "COMPLETED" && view === "checklist" ? (
+                  <ReviewClauses
+                    review={selectedReview}
+                    rows={(selectedReview.result.checklist || []).filter(
+                      (row) => filter === "all" || row.state === filter,
+                    )}
+                    selected={finding?.title}
+                    onPlay={(time) => seek(time)}
+                    onInspect={inspect}
+                  />
+                ) : null}
+                {selectedReview.status === "COMPLETED" && view === "checks" ? (
                   <div className="review-findings">
-                    {(view === "checks"
-                      ? selectedReview.result.checks || []
-                      : selectedReview.result.checklist || []
-                    )
-                      .filter(
-                        (row) => view !== "checklist" || filter === "all" || row.state === filter,
-                      )
+                    {(selectedReview.result.checks || [])
                       .sort((a, b) => {
                         const order = { issue: 0, uncertain: 1, met: 2, not_applicable: 3 };
                         return order[a.state] - order[b.state];
@@ -1013,6 +1000,9 @@ export function VideoReviewWorkspace({
           <>
             {selectedReview ? (
               <>
+                {selectedReview.status === "COMPLETED" ? (
+                  <ReviewExport review={selectedReview} />
+                ) : null}
                 <section className="review-rail-section review-info-section">
                   <h3>검수 자료</h3>
                   <a className="review-document-link" href={selectedReview.guideline_url}>
