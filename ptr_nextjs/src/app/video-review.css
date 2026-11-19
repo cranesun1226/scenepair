@@ -1166,3 +1166,6 @@ button.review-time {
   background: var(--danger-soft);
   color: var(--danger);
 }
+.review-clause-compact-measure .review-clause-measure {
+  margin-top: 6px;
+}

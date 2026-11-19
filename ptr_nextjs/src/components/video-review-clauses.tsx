@@ -74,6 +74,20 @@ export function ReviewClauses({
           .map((id) => frames.get(id))
           .filter((frame) => frame !== undefined)
           .slice(0, MAX_FRAMES);
+        const measure = row.measurement ? (
+          <button
+            type="button"
+            className={
+              row.measurement.visible_seconds >= row.measurement.min_seconds
+                ? "review-clause-measure ok"
+                : "review-clause-measure short"
+            }
+            onClick={() => onPlay(row.measurement?.first_visible ?? row.start)}
+          >
+            노출 {row.measurement.visible_seconds.toFixed(1)}초
+            {row.measurement.until_end ? " 이상" : ""} · 기준 {row.measurement.min_seconds}초
+          </button>
+        ) : null;
         return (
           <article
             key={row.requirement_id}
@@ -95,6 +109,9 @@ export function ReviewClauses({
                 {row.end > row.start ? `–${reviewTime(row.end)}` : ""}
               </span>
             </header>
+            {!open && measure ? (
+              <div className="review-clause-compact-measure">{measure}</div>
+            ) : null}
             {open ? (
               <>
                 <div className="review-clause-flow">
@@ -107,21 +124,7 @@ export function ReviewClauses({
                   <div>
                     <span className="review-clause-label">판단</span>
                     <p>{clauseVerdict(row)}</p>
-                    {row.measurement ? (
-                      <button
-                        type="button"
-                        className={
-                          row.measurement.visible_seconds >= row.measurement.min_seconds
-                            ? "review-clause-measure ok"
-                            : "review-clause-measure short"
-                        }
-                        onClick={() => onPlay(row.measurement?.first_visible ?? row.start)}
-                      >
-                        노출 {row.measurement.visible_seconds.toFixed(1)}초
-                        {row.measurement.until_end ? " 이상" : ""} · 기준{" "}
-                        {row.measurement.min_seconds}초
-                      </button>
-                    ) : null}
+                    {measure}
                   </div>
                 </div>
                 {evidence.length ? (
