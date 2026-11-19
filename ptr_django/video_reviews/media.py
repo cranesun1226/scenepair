@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import re
 import selectors
 import subprocess
 import sys
@@ -142,6 +143,62 @@ def probe(path):
         return duration
     except (KeyError, TypeError, ValueError) as exc:
         raise ReviewError("INVALID_VIDEO") from exc
+
+
+TIMECODE = re.compile(r"^(\d{2}):([0-5]\d):([0-5]\d)([:;.,])(\d{2})$")
+
+
+def rate(value):
+    try:
+        numerator, denominator = (int(part) for part in str(value).split("/"))
+    except ValueError:
+        return None
+    if numerator <= 0 or denominator <= 0 or numerator / denominator > 240:
+        return None
+    divisor = math.gcd(numerator, denominator)
+    return f"{numerator // divisor}/{denominator // divisor}"
+
+
+def timing(video):
+    """Frame rate and source timecode for editor exports; the decoded duration stays in probe()."""
+    try:
+        info = json.loads(
+            run(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-protocol_whitelist",
+                    "file,pipe",
+                    "-f",
+                    "matroska" if video.suffix == ".webm" else "mov",
+                    "-show_entries",
+                    "format_tags=timecode:stream=codec_type,r_frame_rate,avg_frame_rate"
+                    ":stream_tags=timecode",
+                    "-of",
+                    "json",
+                    video,
+                ]
+            ).stdout
+        )
+    except ValueError as exc:
+        raise ReviewError("INVALID_VIDEO") from exc
+    streams = info.get("streams") or []
+    stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+    if stream is None:
+        raise ReviewError("INVALID_VIDEO")
+    average, nominal = rate(stream.get("avg_frame_rate")), rate(stream.get("r_frame_rate"))
+    fps = average or nominal
+    stamps = [(info.get("format") or {}).get("tags", {}).get("timecode")] + [
+        s.get("tags", {}).get("timecode") for s in streams
+    ]
+    match = next((TIMECODE.match(t) for t in stamps if t and TIMECODE.match(t)), None)
+    return {
+        "fps": fps,
+        "variable": average != nominal,
+        "start_timecode": match.group(0) if match else "",
+        "drop_frame": bool(match and match.group(4) in ";,"),
+    }
 
 
 def last_visual_sample(video, duration):

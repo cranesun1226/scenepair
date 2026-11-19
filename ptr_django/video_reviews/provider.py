@@ -328,7 +328,7 @@ def request_options():
     return {"reasoning": {"effort": "low"}} if settings.VIDEO_REVIEW_MODEL == "gpt-6-luna" else {}
 
 
-def structured(prompt, payload, schema, review=None, frames=None):
+def structured(prompt, payload, schema, review=None, frames=None, max_output_tokens=None):
     content = [{"type": "input_text", "text": json.dumps(payload, ensure_ascii=False)}]
     if review:
         for frame in sorted(
@@ -369,7 +369,7 @@ def structured(prompt, payload, schema, review=None, frames=None):
                     "schema": schema,
                 }
             },
-            "max_output_tokens": 20000 if review else 8000,
+            "max_output_tokens": max_output_tokens or (20000 if review else 8000),
         },
     )
     if data.get("status") != "completed":

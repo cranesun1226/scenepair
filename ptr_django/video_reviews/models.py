@@ -35,6 +35,7 @@ class VideoReview(models.Model):
         max_length=24, choices=Status.choices, default=Status.QUEUED, db_index=True
     )
     duration = models.FloatField(null=True)
+    media = models.JSONField(default=dict, db_default=models.Value({}, models.JSONField()))
     guideline_text = models.TextField(blank=True)
     requirements = models.JSONField(default=list)
     transcript = models.JSONField(default=list)
@@ -42,6 +43,7 @@ class VideoReview(models.Model):
     segments = models.JSONField(default=list)
     frames = models.JSONField(default=list)
     result = models.JSONField(default=dict)
+    revisions = models.JSONField(default=list, db_default=models.Value([], models.JSONField()))
     # Receipts contain stage/model/usage/request ID only, never input content or keys.
     receipts = models.JSONField(default=dict)
     error_code = models.CharField(max_length=64, blank=True)
@@ -77,3 +79,41 @@ class ReviewUsage(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["owner", "day"], name="video_review_daily_usage")
         ]
+
+
+class ReviewAction(models.Model):
+    # No foreign keys: deleting a review must not reset per-day counts.
+    class Kind(models.TextChoices):
+        QUESTION = "QUESTION", "질문"
+        REEVALUATION = "REEVALUATION", "재판정"
+
+    review_id = models.UUIDField(db_index=True)
+    owner_id = models.BigIntegerField(null=True, db_index=True)
+    guest_key = models.UUIDField(null=True, db_index=True)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+
+class ReviewSpend(models.Model):
+    # Cost record for monitoring only; it never blocks a user.
+    class Status(models.TextChoices):
+        RESERVED = "RESERVED", "예약"
+        SETTLED = "SETTLED", "확정"
+        RELEASED = "RELEASED", "해제"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    review_id = models.UUIDField(db_index=True)
+    owner_id = models.BigIntegerField(null=True, db_index=True)
+    guest_key = models.UUIDField(null=True, db_index=True)
+    feature = models.CharField(max_length=24)
+    scope = models.CharField(max_length=64, blank=True)
+    model = models.CharField(max_length=64)
+    reserved_usd = models.DecimalField(max_digits=10, decimal_places=6, null=True)
+    actual_usd = models.DecimalField(max_digits=10, decimal_places=6, null=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.RESERVED)
+    request_id = models.CharField(max_length=128, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    settled_at = models.DateTimeField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["feature", "created_at"], name="video_review_spend_day")]
