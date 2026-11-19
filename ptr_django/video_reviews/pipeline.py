@@ -13,7 +13,7 @@ from django.core.cache import cache
 from django.db import close_old_connections, connections, transaction
 from django.utils import timezone
 
-from . import batching, media, provider
+from . import batching, durations, media, provider
 from .errors import ReviewError
 from .guidelines import check_coverage, materialize_audit, materialize_requirements, source_units
 from .models import PROCESSING, ReviewAction, ReviewSpend, ReviewUsage, VideoReview
@@ -604,6 +604,7 @@ def process(review):
         partial = revision.inspect(review)
         if partial is not None:
             report, record = partial
+            report = durations.check(review, report)
             prune_runs(review, keep_current=False)
             receipt(
                 review,
@@ -620,6 +621,7 @@ def process(review):
     report, record = inspect_video(review)
     receipt(review, "review", record)
     report = validate_report(provider.normalize_report(report, review), review)
+    report = durations.check(review, report)
     prune_runs(review, keep_current=False)
     receipt(
         review,

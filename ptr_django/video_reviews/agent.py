@@ -6,7 +6,7 @@ import shutil
 
 from django.conf import settings
 
-from . import media, provider, spend
+from . import exposure, media, provider, spend
 from .errors import ReviewError
 from .provider import INTEGER, NUMBER, TEXT, array, obj
 from .storage import directory
@@ -20,8 +20,6 @@ MAX_SAMPLE_SECONDS = 15
 MAX_SAMPLE_FRAMES = 12
 MAX_TRANSCRIPT_SECONDS = 120
 MAX_OUTPUT_TOKENS = 2000
-MEASURE_FPS = 10
-MEASURE_SEGMENTS = 10
 QUESTION_LENGTH = 300
 UNGROUNDED = "근거를 찾지 못했습니다. 질문할 구간이나 조항을 지정해 다시 물어봐 주세요."
 
@@ -170,74 +168,19 @@ class Session:
         text = text.strip()[:80]
         if not text:
             raise ValueError("측정할 문구를 지정하세요.")
-        folder = self.folder / f"measure-{self.calls}"
-        rows = media.window_frames(self.video, folder, start, end, MEASURE_FPS)
-        if not rows:
-            raise ValueError("구간에서 화면을 추출하지 못했습니다.")
-        times = [time for time, _ in rows]
-        segments = media.region_segments(
-            [p for _, p in rows], times, region, limit=MEASURE_SEGMENTS
-        )
-        self.reserve_images(len(segments))
-        keep = {rows[(s["first"] + s["last"]) // 2][1] for s in segments}
-        frames = []
-        for index, segment in enumerate(segments):
-            time, path = rows[(segment["first"] + segment["last"]) // 2]
-            segment["ref"] = self.register(time, path)
-            frames.append(
-                {
-                    "id": index,
-                    "time": time,
-                    "scope": "agent",
-                    "file": str(path.relative_to(self.root)),
-                }
-            )
-        for _, path in rows:
-            if path not in keep:
-                path.unlink(missing_ok=True)
-        schema = obj(
-            segments=obj(
-                **{
-                    f"S{i}": obj(visible={"type": "boolean"}, note=TEXT)
-                    for i in range(len(segments))
-                }
-            )
-        )
-        judged, _ = spend.structured(
+        result = exposure.measure(
             self.review,
-            "agent",
-            f"각 이미지의 {region} 영역에 '{text}' 문구가 읽을 수 있게 보이는지 판정하라. 이미지 i는 S{{i}}다.",
-            {"text": text, "region": region},
-            schema,
-            frames=frames,
+            self.folder / f"measure-{self.calls}",
+            start,
+            end,
+            text,
+            region,
+            feature="agent",
             scope=self.item_id,
-            max_output=1500,
+            reserve=self.reserve_images,
+            register=self.register,
         )
-        step = 1 / MEASURE_FPS
-        spans = []
-        for index, segment in enumerate(segments):
-            visible = judged["segments"][f"S{index}"]["visible"]
-            spans.append(
-                {
-                    "start": segment["start"],
-                    "end": round(segment["end"] + step, 3),
-                    "visible": visible,
-                    "frame": segment["ref"],
-                }
-            )
-        shown = [s for s in spans if s["visible"]]
-        result = {
-            "ref": f"M{len(self.measurements) + 1}",
-            "text": text,
-            "region": region,
-            "start": start,
-            "end": end,
-            "visible_seconds": round(sum(s["end"] - s["start"] for s in shown), 1),
-            "first_visible": shown[0]["start"] if shown else None,
-            "last_visible": shown[-1]["end"] if shown else None,
-            "spans": spans,
-            "method": f"초당 {MEASURE_FPS}장 샘플의 화면 변화 구간별 판정(±{step:.1f}초)",
-        }
+        result = {"ref": f"M{len(self.measurements) + 1}", **result}
         self.measurements.append(result)
         return result, []
 
