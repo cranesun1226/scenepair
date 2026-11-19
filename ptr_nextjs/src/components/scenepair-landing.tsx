@@ -14,6 +14,72 @@ const advertiser = {
   action: "PPL 사례 둘러보기",
 };
 
+const REVIEW_PATH = scenePairPath("creator", "/console/review");
+
+function ReviewHome() {
+  return (
+    <>
+      <main id="main" className="scenepair-main">
+        <div className="scenepair-copy">
+          <p className="scenepair-kicker">공개 베타 · AI 영상 검수</p>
+          <h1>
+            {"캠페인 가이드와\n광고 규제를\n"}
+            <em>조항 단위로.</em>
+          </h1>
+          <p className="scenepair-lead">
+            영상의 어느 시각, 어떤 장면이 근거인지까지 짚어 드려요. 고칠 곳은 편집툴 마커로 바로
+            넘깁니다.
+          </p>
+          <ul className="scenepair-chips" aria-label="주요 기능">
+            <li>조항별 근거·시각</li>
+            <li>편집툴 마커</li>
+            <li>7일 후 자동 삭제</li>
+          </ul>
+        </div>
+        <Link className="scenepair-upload" href={`${REVIEW_PATH}?review=new`}>
+          <strong>새 검수 시작</strong>
+          <span className="scenepair-drop">
+            <span aria-hidden="true">문</span>
+            <span>
+              <b>캠페인 가이드</b>
+              <small>PDF·DOCX·TXT, 10MB까지</small>
+            </span>
+          </span>
+          <span className="scenepair-drop">
+            <span aria-hidden="true">▶</span>
+            <span>
+              <b>전체 편집본 영상</b>
+              <small>MP4·MOV·WebM, 30분·200MB까지</small>
+            </span>
+          </span>
+          <span className="scenepair-button">검수 시작</span>
+          <small className="scenepair-fine">로그인 없이 하루 3건</small>
+        </Link>
+      </main>
+      <section className="scenepair-steps" aria-label="이용 순서">
+        <div>
+          <span>1</span>
+          <h2>가이드·영상 올리기</h2>
+          <p>가이드 문서에서 확인할 조항을 원문 그대로 뽑아요.</p>
+        </div>
+        <div>
+          <span>2</span>
+          <h2>광고 구간 확인</h2>
+          <p>AI가 찾은 광고 구간을 직접 확인하고 확정해요.</p>
+        </div>
+        <div>
+          <span>3</span>
+          <h2>조항별 결과·마커</h2>
+          <p>조항마다 판정과 근거 장면, 수정 제안을 보고 편집툴로 내보내요.</p>
+        </div>
+      </section>
+      <p className="scenepair-disclaimer">
+        검토 보조 자료이며 법적 적합성이나 게시 승인을 뜻하지 않아요. 담당자 확인이 필요해요.
+      </p>
+    </>
+  );
+}
+
 export function ScenePairLanding({ role }: { role: "main" | "creator" | "advertiser" }) {
   const copy = role === "advertiser" ? advertiser : creator;
   return (
@@ -22,54 +88,39 @@ export function ScenePairLanding({ role }: { role: "main" | "creator" | "adverti
         <Link href="/" className="scenepair-wordmark" aria-label="씬페어 홈">
           씬페어 <span>ScenePair</span>
         </Link>
-        <nav aria-label="역할 선택">
-          <Link href="/advertiser" aria-current={role === "advertiser" ? "page" : undefined}>
-            광고주
+        <nav aria-label="주 메뉴">
+          <Link href="/" aria-current={role === "main" ? "page" : undefined}>
+            영상 검수
           </Link>
-          <Link href="/influencer" aria-current={role === "creator" ? "page" : undefined}>
-            인플루언서
-          </Link>
+          <Link href={REVIEW_PATH}>검수 목록</Link>
         </nav>
       </header>
-      <main id="main" className="scenepair-main">
-        <div className="scenepair-copy">
-          <p className="scenepair-kicker">
-            공개 베타{role !== "main" && (role === "advertiser" ? " · 광고주" : " · 인플루언서")}
-          </p>
-          <h1>{role === "main" ? "함께 만드는\n다음 장면." : copy.heading}</h1>
-          <p className="scenepair-lead">
-            {role === "main"
-              ? "PPL 사례를 살펴보고, 브랜드와 크리에이터가 함께할 기회를 발견하세요."
-              : copy.lead}
-          </p>
-          {role === "main" ? (
-            <div className="scenepair-actions">
-              <Link className="scenepair-button" href="/advertiser">
-                광고주로 둘러보기 <span aria-hidden="true">↗</span>
-              </Link>
-              <Link className="scenepair-button alternate" href="/influencer">
-                인플루언서로 둘러보기 <span aria-hidden="true">↗</span>
-              </Link>
-            </div>
-          ) : (
-            <>
-              <Link
-                className="scenepair-button"
-                href={scenePairPath(role, role === "advertiser" ? "/console" : "/console/discover")}
-              >
-                {copy.action} <span aria-hidden="true">↗</span>
-              </Link>
-              <p className="scenepair-note">
-                로그인 없이 둘러볼 수 있어요. 계정과 협업 제안 기능은 준비 중입니다.
-              </p>
-            </>
-          )}
-        </div>
-        <div className="scenepair-illustration" aria-hidden="true">
-          <span />
-          <span />
-        </div>
-      </main>
+      {role === "main" ? (
+        <ReviewHome />
+      ) : (
+        <main id="main" className="scenepair-main">
+          <div className="scenepair-copy">
+            <p className="scenepair-kicker">
+              공개 베타 · {role === "advertiser" ? "광고주" : "인플루언서"}
+            </p>
+            <h1>{copy.heading}</h1>
+            <p className="scenepair-lead">{copy.lead}</p>
+            <Link
+              className="scenepair-button"
+              href={scenePairPath(role, role === "advertiser" ? "/console" : "/console/discover")}
+            >
+              {copy.action} <span aria-hidden="true">↗</span>
+            </Link>
+            <p className="scenepair-note">
+              로그인 없이 둘러볼 수 있어요. 계정과 협업 제안 기능은 준비 중입니다.
+            </p>
+          </div>
+          <div className="scenepair-illustration" aria-hidden="true">
+            <span />
+            <span />
+          </div>
+        </main>
+      )}
       <MainFooter />
     </div>
   );
