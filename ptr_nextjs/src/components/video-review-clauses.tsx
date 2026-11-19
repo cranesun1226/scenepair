@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import {
+  REVIEW_COMPARISON_LABELS,
   REVIEW_STATE_LABELS,
   type Review,
   type ReviewFinding,
@@ -82,6 +83,11 @@ export function ReviewClauses({
             <header className="review-clause-head">
               <StateBadge state={row.state} />
               {row.revision_id ? <span className="review-clause-revised">재판정됨</span> : null}
+              {row.comparison ? (
+                <span className={`review-clause-compare ${row.comparison}`}>
+                  {REVIEW_COMPARISON_LABELS[row.comparison]}
+                </span>
+              ) : null}
               <span className="review-clause-id">{row.requirement_id}</span>
               <strong className="review-clause-title">{title}</strong>
               <span className="review-clause-time">

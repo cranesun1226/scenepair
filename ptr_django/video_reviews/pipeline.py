@@ -307,6 +307,23 @@ def ground_visual_plan(plan, frames, duration, transcript=()):
     return plan
 
 
+def hold_external(checks):
+    """Rights and sector rules cannot be verified from a video upload alone, even if met."""
+    for row in checks:
+        if row["category"] in {"rights", "sector"}:
+            row["state"] = "uncertain"
+            row["evidence"] = (
+                "영상만으로 사용 허락·증빙이나 업종별 적용 요건을 확정할 수 없습니다. 아래 관찰은 추가 확인 항목입니다.\n"
+                + row["evidence"]
+            )
+            if not row["suggestion"].strip():
+                row["suggestion"] = (
+                    "초상·개인정보·음악·저작물의 사용 허락과 증빙을 담당자가 확인하세요."
+                    if row["category"] == "rights"
+                    else "해당 업종의 심의·표현 제한·실증자료를 담당자가 확인하세요."
+                )
+
+
 def validate_report(report, review):
     check_coverage(
         review.requirements, review.guideline_text, review.proposal.get("source_context", [])
@@ -336,20 +353,7 @@ def validate_report(report, review):
     for row in report["checklist"] + report["checks"] + report["shots"]:
         if row["state"] not in {"met", "not_applicable"} and not row["suggestion"].strip():
             raise ReviewError("INVALID_AI_RESULT")
-    # These cannot be verified from a video upload alone, even if the provider says met.
-    for row in report["checks"]:
-        if row["category"] in {"rights", "sector"}:
-            row["state"] = "uncertain"
-            row["evidence"] = (
-                "영상만으로 사용 허락·증빙이나 업종별 적용 요건을 확정할 수 없습니다. 아래 관찰은 추가 확인 항목입니다.\n"
-                + row["evidence"]
-            )
-            if not row["suggestion"].strip():
-                row["suggestion"] = (
-                    "초상·개인정보·음악·저작물의 사용 허락과 증빙을 담당자가 확인하세요."
-                    if row["category"] == "rights"
-                    else "해당 업종의 심의·표현 제한·실증자료를 담당자가 확인하세요."
-                )
+    hold_external(report["checks"])
     return {
         **report,
         "human_review_required": True,
@@ -497,6 +501,29 @@ def process(review):
             finally:
                 audio.unlink(missing_ok=True)
         checkpoint(review, status="LOCATING")
+        if review.parent_id and not review.comparison.get("fallback"):
+            from . import revision
+
+            prepared = revision.prepare(review, output)
+            if prepared is not None:
+                comparison, segments, requirements, proposal = prepared
+                prune_runs(review, keep_current=False)
+                checkpoint(
+                    review,
+                    comparison=comparison,
+                    requirements=requirements,
+                    proposal={
+                        **review.proposal,
+                        **proposal,
+                        "segments": segments,
+                        "reason": "원본 검수의 광고 구간을 수정본의 같은 장면으로 옮겼습니다.",
+                    },
+                    status="AWAITING_SEGMENT",
+                    lease_until=None,
+                    lease_token=None,
+                )
+                return
+            checkpoint(review, comparison={"fallback": "PARENT_UNAVAILABLE"})
         cached = review.receipts.get("plan")
         if (
             cached
@@ -571,6 +598,25 @@ def process(review):
         )
         frame.update(scope="ad" if index >= 0 else "context", segment=index)
     checkpoint(review, status="REVIEWING", frames=frames)
+    if review.comparison.get("mapping"):
+        from . import revision
+
+        partial = revision.inspect(review)
+        if partial is not None:
+            report, record = partial
+            prune_runs(review, keep_current=False)
+            receipt(
+                review,
+                "review",
+                record,
+                result=report,
+                status="COMPLETED",
+                error_code="",
+                lease_until=None,
+                lease_token=None,
+            )
+            return
+        checkpoint(review, comparison={**review.comparison, "fallback": "PARENT_UNAVAILABLE"})
     report, record = inspect_video(review)
     receipt(review, "review", record)
     report = validate_report(provider.normalize_report(report, review), review)
