@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives import serialization
 
 import host
 import monitor
+from tests import scenepair_status
 from access import policies
 from recover import recover
 from seal import decrypt, digest, encrypt, generate, oaep
@@ -221,9 +222,9 @@ class MonitorTests(unittest.TestCase):
                                     for name in ("youtube-worker", "matching-worker")}}
 
     def test_missing_and_future_status_is_not_healthy(self):
-        self.assertIn("host_heartbeat_stale", monitor.issues({}, {}, [True] * 4, 10000))
-        self.assertFalse(monitor.fresh({"at": 11000}, "at", 10000, 900))
-        self.assertEqual(monitor.issues(self.healthy(10000), {"at": 10000, "restored_at": 10000}, [True] * 4, 10000), [])
+        self.assertIn("host_heartbeat_stale", scenepair_status.issues({}, {}, [True] * 4, 10000))
+        self.assertFalse(scenepair_status.fresh({"at": 11000}, "at", 10000, 900))
+        self.assertEqual(scenepair_status.issues(self.healthy(10000), {"at": 10000, "restored_at": 10000}, [True] * 4, 10000), [])
 
     def test_failures_are_debounced_and_recover_once(self):
         first, notify = monitor.transition({}, ["backup_stale"], 100)
@@ -243,7 +244,7 @@ class MonitorTests(unittest.TestCase):
         host_status = self.healthy(10000)
         host_status["services"]["matching-worker"] = False
         host_status["disk_free_pct"] = 3
-        found = monitor.issues(host_status, {"at": 10000, "restored_at": 10000}, [True, False, True, True], 10000)
+        found = scenepair_status.issues(host_status, {"at": 10000, "restored_at": 10000}, [True, False, True, True], 10000)
         self.assertEqual(found, ["container_unhealthy", "disk_low", "public_endpoint_2"])
 
     def test_other_flapping_issues_do_not_hide_persistent_worker_stall(self):
@@ -264,39 +265,56 @@ class MonitorTests(unittest.TestCase):
             status = self.healthy(10000)
             status["worker_progress"]["matching-worker"]["completed_at"] = completed
             with self.subTest(completed=completed):
-                self.assertEqual(monitor.issues(status, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000),
+                self.assertEqual(scenepair_status.issues(status, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000),
                                  ["matching_worker_stalled"])
         status = self.healthy(10000)
         del status["worker_progress"]
-        self.assertEqual(monitor.issues(status, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000),
+        self.assertEqual(scenepair_status.issues(status, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000),
                          ["matching_worker_stalled", "youtube_worker_stalled"])
 
     def test_first_batch_grace_expires_and_does_not_renew_on_process_restart(self):
         status = self.healthy(10000)
         status["worker_progress"]["youtube-worker"] = {"completed_at": 0, "created_at": 8200}
         backup = {"at": 10000, "restored_at": 10000}
-        self.assertEqual(monitor.issues(status, backup, [True] * 4, 10000), [])
-        self.assertIn("youtube_worker_stalled", monitor.issues(status, backup, [True] * 4, 10001))
+        self.assertEqual(scenepair_status.issues(status, backup, [True] * 4, 10000), [])
+        self.assertIn("youtube_worker_stalled", scenepair_status.issues(status, backup, [True] * 4, 10001))
         status["worker_progress"]["youtube-worker"]["completed_at"] = 8199
         status["worker_progress"]["youtube-worker"]["created_at"] = 9999
-        self.assertIn("youtube_worker_stalled", monitor.issues(status, backup, [True] * 4, 10000))
+        self.assertIn("youtube_worker_stalled", scenepair_status.issues(status, backup, [True] * 4, 10000))
 
-    def test_stall_email_uses_existing_topic_and_recovers_after_new_completion(self):
+    def test_handler_only_probes_company_site_and_clears_retired_issues(self):
+        s3 = MagicMock()
+        previous = {
+            "pending": ["backup_stale", "public_endpoint_2"],
+            "counts": {"backup_stale": 3, "public_endpoint_2": 3},
+            "active": ["backup_stale", "public_endpoint_2"],
+            "notified_at": 100,
+        }
+        with patch.dict(os.environ, {"BACKUP_BUCKET": "test"}), \
+                patch("monitor.boto3.client", return_value=s3) as client, \
+                patch("monitor.read_json", return_value=previous) as read, \
+                patch("monitor.probe", return_value=True) as probe:
+            self.assertEqual(monitor.handler({}, None), {"issue_count": 0, "notified": False})
+        read.assert_called_once_with(s3, "test", "monitor/state.json")
+        probe.assert_called_once_with("https://porturun.com/")
+        self.assertEqual([call.args[0] for call in client.call_args_list], ["s3"])
+        self.assertEqual(json.loads(s3.put_object.call_args.kwargs["Body"]),
+                         {"pending": [], "counts": {}, "active": [], "notified_at": 100})
+
+    def test_company_site_alert_uses_existing_topic_and_recovers(self):
         s3, sns = MagicMock(), MagicMock()
-        stalled = self.healthy(10000)
-        stalled["worker_progress"]["matching-worker"]["completed_at"] = 8000
         previous = {}
         with patch.dict(os.environ, {"BACKUP_BUCKET": "test", "ALERT_TOPIC": "existing-topic"}), \
                 patch("monitor.boto3.client", side_effect=lambda name, **kwargs: s3 if name == "s3" else sns), \
-                patch("monitor.probe", return_value=True), patch("monitor.time.time", return_value=10000):
-            for status in (stalled, stalled, self.healthy(10000)):
-                with patch("monitor.read_json", side_effect=[status, {"at": 10000, "restored_at": 10000}, previous]):
-                    monitor.handler({}, None)
+                patch("monitor.probe", side_effect=[False, False, True]):
+            for notified in (False, True, True):
+                with patch("monitor.read_json", return_value=previous):
+                    self.assertEqual(monitor.handler({}, None)["notified"], notified)
                 previous = json.loads(s3.put_object.call_args.kwargs["Body"])
         self.assertEqual(sns.publish.call_count, 2)
         messages = [call.kwargs for call in sns.publish.call_args_list]
         self.assertTrue(all(message["TopicArn"] == "existing-topic" for message in messages))
-        self.assertEqual(json.loads(messages[0]["Message"])["issues"], ["matching_worker_stalled"])
+        self.assertEqual(json.loads(messages[0]["Message"])["issues"], ["public_endpoint_1"])
         self.assertEqual(json.loads(messages[1]["Message"])["issues"], [])
 
     def test_sns_failure_does_not_mark_notification_delivered(self):
@@ -305,8 +323,8 @@ class MonitorTests(unittest.TestCase):
         previous = {"pending": ["public_endpoint_1"], "count": 1}
         with patch.dict(os.environ, {"BACKUP_BUCKET": "test", "ALERT_TOPIC": "topic"}), \
                 patch("monitor.boto3.client", side_effect=[s3, sns]), \
-                patch("monitor.read_json", side_effect=[self.healthy(10000), {"at": 10000, "restored_at": 10000}, previous]), \
-                patch("monitor.probe", side_effect=[False, True, True, True]), patch("monitor.time.time", return_value=10000):
+                patch("monitor.read_json", return_value=previous), \
+                patch("monitor.probe", return_value=False), patch("monitor.time.time", return_value=10000):
             with self.assertRaises(RuntimeError):
                 monitor.handler({}, None)
         s3.put_object.assert_not_called()
@@ -314,10 +332,9 @@ class MonitorTests(unittest.TestCase):
     def test_probe_verifies_tls_and_uses_known_health_user_agent(self):
         response = MagicMock()
         response.status = 200
-        response.read.return_value = b'{"status":"ok"}'
         response.__enter__.return_value = response
         with patch("monitor.urllib.request.urlopen", return_value=response) as open_url:
-            self.assertTrue(monitor.probe(monitor.URLS[-1]))
+            self.assertTrue(monitor.probe(monitor.PUBLIC_URL))
         args, kwargs = open_url.call_args
         self.assertEqual(args[0].get_header("User-agent"), "Porturun-Healthcheck/1.0")
         self.assertEqual(kwargs, {"timeout": 5})
@@ -386,21 +403,21 @@ class AdminSecurityMonitorTests(unittest.TestCase):
             state = self.healthy(10000)
             state["admin_security"] = value
             with self.subTest(value=value):
-                self.assertIn("admin_security_status_missing", monitor.issues(
+                self.assertIn("admin_security_status_missing", scenepair_status.issues(
                     state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000))
 
     def test_no_operators_is_incomplete_setup(self):
         state = self.healthy(10000)
         state["admin_security"].update(active_staff=0, mfa_ready=0, emergency_ready=0)
-        result = monitor.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000)
+        result = scenepair_status.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000)
         self.assertIn("admin_security_setup_incomplete", result)
 
     def test_missing_security_status_and_failed_delivery_alert(self):
         state = self.healthy(10000)
         del state["admin_security"]
-        self.assertIn("admin_security_status_missing", monitor.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000))
+        self.assertIn("admin_security_status_missing", scenepair_status.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000))
         state["admin_security"] = {"active_staff": 2, "mfa_ready": 1, "emergency_ready": 0, "alerts_configured": False, "failed_alerts": 1}
-        result = monitor.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000)
+        result = scenepair_status.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000)
         self.assertIn("admin_security_setup_incomplete", result)
         self.assertIn("admin_security_alerts_unconfigured", result)
         self.assertIn("admin_security_alert_delivery_failed", result)
@@ -460,26 +477,8 @@ class BillingMonitorTests(unittest.TestCase):
             state = self.healthy(10000)
             state["billing_health"][key] = 1
             with self.subTest(key=key):
-                self.assertEqual(monitor.issues(state, {"at": 10000, "restored_at": 10000},
+                self.assertEqual(scenepair_status.issues(state, {"at": 10000, "restored_at": 10000},
                                                [True] * 4, 10000), [code])
-
-    def test_existing_topic_debounces_financial_alert_and_notifies_recovery(self):
-        s3, sns = MagicMock(), MagicMock()
-        delayed = self.healthy(10000)
-        delayed["billing_health"]["old_pending_refunds"] = 1
-        previous = {}
-        with patch.dict(os.environ, {"BACKUP_BUCKET": "test", "ALERT_TOPIC": "existing-topic"}), \
-                patch("monitor.boto3.client", side_effect=lambda name, **kwargs: s3 if name == "s3" else sns), \
-                patch("monitor.probe", return_value=True), patch("monitor.time.time", return_value=10000):
-            for state in (delayed, delayed, self.healthy(10000)):
-                with patch("monitor.read_json", side_effect=[state, {"at": 10000, "restored_at": 10000}, previous]):
-                    monitor.handler({}, None)
-                previous = json.loads(s3.put_object.call_args.kwargs["Body"])
-        self.assertEqual(sns.publish.call_count, 2)
-        messages = [call.kwargs for call in sns.publish.call_args_list]
-        self.assertEqual(messages[0]["TopicArn"], "existing-topic")
-        self.assertEqual(json.loads(messages[0]["Message"])["issues"], ["billing_refund_delayed"])
-        self.assertEqual(json.loads(messages[1]["Message"])["issues"], [])
 
 
 class BackupCapacityTests(unittest.TestCase):
@@ -605,40 +604,19 @@ class RestoreReadinessTests(unittest.TestCase):
 
 
 class CapacityMonitorTests(unittest.TestCase):
-    def test_backup_load_with_spare_cpu_does_not_send_overload_or_recovery_email(self):
-        s3, sns = MagicMock(), MagicMock()
-        previous = {}
-        # Actual host samples from the 2026-11-15 overload/recovery incident.
-        samples = ((1.34, 74.5, 0.5), (1.08, 60.1, 0.2), (0.89, 62.5, 0.2))
-        with patch.dict(os.environ, {"BACKUP_BUCKET": "test", "ALERT_TOPIC": "existing-topic"}), \
-                patch("monitor.boto3.client", side_effect=lambda name, **kwargs: s3 if name == "s3" else sns), \
-                patch("monitor.probe", return_value=True), patch("monitor.time.time", return_value=10000):
-            for load, busy, steal in samples:
-                state = MonitorTests().healthy(10000)
-                state["cpu"] = {"load_per_cpu": load, "busy_pct": busy, "steal_pct": steal}
-                with patch("monitor.read_json", side_effect=[state, {"at": 10000, "restored_at": 10000}, previous]):
-                    monitor.handler({}, None)
-                previous = json.loads(s3.put_object.call_args.kwargs["Body"])
-        sns.publish.assert_not_called()
+    def test_high_load_with_spare_cpu_is_healthy(self):
+        state = MonitorTests().healthy(10000)
+        state["cpu"] = {"load_per_cpu": 1.2, "busy_pct": 25, "steal_pct": 0}
+        self.assertEqual(scenepair_status.issues(state, {"at": 10000, "restored_at": 10000},
+                                                [True] * 4, 10000), [])
 
-    def test_sustained_saturation_still_alerts_with_numeric_cpu_context_and_recovers(self):
-        s3, sns = MagicMock(), MagicMock()
-        previous = {}
-        with patch.dict(os.environ, {"BACKUP_BUCKET": "test", "ALERT_TOPIC": "existing-topic"}), \
-                patch("monitor.boto3.client", side_effect=lambda name, **kwargs: s3 if name == "s3" else sns), \
-                patch("monitor.probe", return_value=True), patch("monitor.time.time", return_value=10000):
-            for busy in (90, 90, 60):
-                state = MonitorTests().healthy(10000)
-                state["cpu"] = {"load_per_cpu": 1.2, "busy_pct": busy, "steal_pct": 0,
-                                "private": "must-not-leak"}
-                with patch("monitor.read_json", side_effect=[state, {"at": 10000, "restored_at": 10000}, previous]):
-                    monitor.handler({}, None)
-                previous = json.loads(s3.put_object.call_args.kwargs["Body"])
-        self.assertEqual(sns.publish.call_count, 2)
-        alarm, recovery = [json.loads(call.kwargs["Message"]) for call in sns.publish.call_args_list]
-        self.assertEqual(alarm["issues"], ["cpu_busy", "cpu_overloaded"])
-        self.assertEqual(alarm["cpu"], {"load_per_cpu": 1.2, "busy_pct": 90, "steal_pct": 0})
-        self.assertEqual(recovery["issues"], [])
+    def test_saturation_still_reports_busy_and_overloaded(self):
+        state = MonitorTests().healthy(10000)
+        state["cpu"] = {"load_per_cpu": 1.2, "busy_pct": 90, "steal_pct": 0, "private": "must-not-leak"}
+        self.assertEqual(scenepair_status.issues(state, {"at": 10000, "restored_at": 10000},
+                                                [True] * 4, 10000), ["cpu_busy", "cpu_overloaded"])
+        self.assertEqual(scenepair_status.cpu_metrics(state),
+                         {"load_per_cpu": 1.2, "busy_pct": 90, "steal_pct": 0})
 
     def test_missing_or_invalid_utilization_retains_old_host_overload_detection(self):
         for telemetry in ({}, {"busy_pct": float("nan"), "steal_pct": 0},
@@ -646,23 +624,23 @@ class CapacityMonitorTests(unittest.TestCase):
             state = MonitorTests().healthy(10000)
             state["cpu"] = {"load_per_cpu": 1.2, **telemetry}
             with self.subTest(telemetry=telemetry):
-                self.assertIn("cpu_overloaded", monitor.issues(
+                self.assertIn("cpu_overloaded", scenepair_status.issues(
                     state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000))
                 self.assertTrue(all(type(value) in (int, float) and value >= 0
-                                    for value in monitor.cpu_metrics(state).values()))
+                                    for value in scenepair_status.cpu_metrics(state).values()))
 
     def test_cpu_limit_and_slow_probe_are_reported_with_normal_business_checks(self):
         state = MonitorTests().healthy(10000)
         state.update(cpu={"load_per_cpu": 1.5, "steal_pct": 80, "busy_pct": 20},
                      operations_probe={"status": "ok", "duration_ms": 39000})
-        self.assertEqual(monitor.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000),
+        self.assertEqual(scenepair_status.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000),
                          ["cpu_capacity_limited", "cpu_overloaded", "operations_health_slow"])
 
     def test_timeout_does_not_masquerade_as_business_problem_or_leak_data(self):
         state = MonitorTests().healthy(10000)
         state["operations_probe"] = {"status": "timeout", "duration_ms": 65000}
         state["admin_security"] = {}
-        result = monitor.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000)
+        result = scenepair_status.issues(state, {"at": 10000, "restored_at": 10000}, [True] * 4, 10000)
         self.assertIn("operations_health_timeout", result)
         self.assertIn("admin_security_status_missing", result)
         self.assertNotIn("billing_review_required", result)
