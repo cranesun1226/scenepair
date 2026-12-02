@@ -7,7 +7,8 @@ import time
 from pathlib import Path
 
 from host import backup, heartbeat, restore_check, containers, service, run
-from monitor import issues, transition
+from monitor import transition
+from tests.scenepair_status import issues
 from recover import recover
 from seal import generate
 from tests.test_ops import MemoryS3
